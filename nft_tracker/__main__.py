@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -125,14 +126,20 @@ def market_worker(cfg, portals, stop, once):
         store.close()
 
 
-def run_loop(cfg, store, tg, portals, *, once=False):
+def run_loop(cfg, store, tg, portals, *, once=False, seconds=0):
+    """once: one scan + ~10 min of commands. seconds>0: serve continuously that long, then exit 0."""
     stop = Event()
+    deadline = time.monotonic() + seconds if seconds else None
     commands_ok = True
     until = time.monotonic() + ACTION_LISTEN_SECONDS
     with ThreadPoolExecutor(max_workers=1) as pool:
         worker = pool.submit(market_worker, cfg, portals, stop, once)
         try:
             while True:
+                if deadline is not None and time.monotonic() >= deadline:
+                    stop.set()
+                    worker.result()
+                    return 0 if commands_ok else 1
                 if worker.done():
                     market_ok = worker.result()
                     if not once or time.monotonic() >= until:
@@ -155,7 +162,7 @@ def run_loop(cfg, store, tg, portals, *, once=False):
 
 def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else "run"
-    if cmd not in {"run", "loop", "diagnose", "commands", "register-commands", "serve-once"}:
+    if cmd not in {"run", "loop", "diagnose", "commands", "register-commands", "serve-once", "serve"}:
         print("Использование: python -m nft_tracker {run|loop|diagnose|commands|register-commands|serve-once}")
         return 2
     try:
@@ -202,6 +209,10 @@ def main(argv: list[str]) -> int:
             ok = cycle_once(cfg, store, tg, portals)
             warm_catalog(cfg)
             return 0 if ok else 1
+        if cmd == "serve":
+            # Always-on mode for a long CI job: instant command replies, scans every SCAN_SECONDS.
+            seconds = int(os.environ.get("RUN_SECONDS", "20400") or 20400)
+            return run_loop(cfg, store, tg, portals, seconds=max(60, min(seconds, 21000)))
         return run_loop(cfg, store, tg, portals, once=cmd == "serve-once")
     except KeyboardInterrupt:
         return 0

@@ -83,3 +83,26 @@ class ExitStatuses(unittest.TestCase):
         with patch("nft_tracker.__main__.market_worker", side_effect=slow_market):
             self.assertEqual(run_loop(make_settings(), store, tg, None), 0)
         self.assertTrue(tg.sent and tg.edits and tg.callbacks)
+
+
+class AlwaysOn(unittest.TestCase):
+    def test_serve_runs_until_deadline_and_keeps_answering(self):
+        import time as _time
+        from unittest import mock
+        from nft_tracker import __main__ as cli
+        calls = []
+
+        def worker(cfg, portals, stop, once):
+            stop.wait(10)
+            return True
+
+        def updates(*a, **kw):
+            calls.append(1)
+            _time.sleep(0.05)
+            return 0
+        with mock.patch.object(cli, "market_worker", worker), mock.patch.object(cli, "process_updates", updates):
+            started = _time.monotonic()
+            code = cli.run_loop(None, None, None, None, seconds=1)
+        self.assertEqual(code, 0)
+        self.assertLess(_time.monotonic() - started, 5)
+        self.assertGreater(len(calls), 5)

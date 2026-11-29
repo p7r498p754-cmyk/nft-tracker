@@ -21,13 +21,14 @@ permissions:
 
 concurrency:
   group: nft-tracker-monitor
-  cancel-in-progress: false
+  # In always-on mode a run lasts ~5h40m; a code push or manual run replaces it at once.
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   scan:
     if: github.event.repository.private == false
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: ${{ vars.ALWAYS_ON == '1' && 350 || 14 }}
     env:
       OWNER_LIFETIME_ULTRA: '1'
     steps:
@@ -78,7 +79,10 @@ jobs:
           TIMEZONE: ${{ vars.TIMEZONE }}
           LISTING_PAGES: ${{ vars.LISTING_PAGES }}
           ALLOW_NO_LINK_ALERTS: ${{ vars.ALLOW_NO_LINK_ALERTS }}
-        run: python -m nft_tracker serve-once
+          SCAN_SECONDS: ${{ vars.SCAN_SECONDS || '300' }}
+          RUN_SECONDS: '20400'
+        # ALWAYS_ON=1: one long job (~5h40m) answers buttons instantly; the next queued run takes over.
+        run: python -m nft_tracker ${{ vars.ALWAYS_ON == '1' && 'serve' || 'serve-once' }}
       - name: Save state
         if: always()
         uses: actions/cache/save@v4
