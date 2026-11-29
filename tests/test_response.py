@@ -64,6 +64,8 @@ class ResponseTests(unittest.TestCase):
         tg = Mock()
         installed = {}
         def api(method, payload, timeout):
+            if method in ("setMyDescription", "setMyShortDescription"):
+                return True
             scope = payload["scope"]["type"]
             if method == "setMyCommands":
                 installed[scope] = payload["commands"]
@@ -71,6 +73,7 @@ class ResponseTests(unittest.TestCase):
             return installed[scope]
         tg.call.side_effect = api
         register_commands(make_settings(), tg)
-        self.assertEqual({"/" + row["command"] for row in installed["chat"]}, COMMANDS)
-        self.assertEqual({"/" + row["command"] for row in installed["all_private_chats"]}, COMMANDS - {"/admin"})
+        hidden = {"/buy", "/subscription", "/terms", "/paysupport"}
+        self.assertEqual({"/" + row["command"] for row in installed["chat"]}, COMMANDS - hidden)
+        self.assertEqual({"/" + row["command"] for row in installed["all_private_chats"]}, COMMANDS - hidden - {"/admin"})
         self.assertEqual(tg.call.call_args_list[-1].args[1]["scope"]["chat_id"], OWNER)

@@ -12,7 +12,7 @@ from . import __version__
 from .service import effective_access, prefs, threshold, view, SUB
 from .subscriptions import PLANS
 from .payments import answer_checkout, create_invoice, settle_receipt, pending_message, pending_plan
-from .channels import shop
+from . import watch
 from .config import Settings
 from .floors import floor_status
 from .storage import Storage
@@ -23,8 +23,7 @@ OWNER = "owner"
 DISCOUNT_CHOICES = (30, 40, 50)
 COMMAND_HINTS = {
     "start": "Включить уведомления и открыть меню",
-    "buy": "Выбрать тариф за Stars",
-    "subscription": "Посмотреть тариф и условия подписок",
+    "watch": "Фильтры: какие подарки присылать",
     "prices": "Открыть каталог цен",
     "gift": "Посмотреть карточку коллекции",
     "markets": "Посмотреть цены Telegram и Fragment",
@@ -39,13 +38,12 @@ COMMAND_HINTS = {
     "ping": "Проверить время ожидания команды",
     "stop": "Выключить уведомления",
     "help": "Открыть справку",
-    "terms": "Открыть условия оплаты",
-    "paysupport": "Получить помощь по платежам",
     "id": "Узнать свой Telegram ID",
     "delete": "Удалить данные с подтверждением",
     "admin": "Открыть панель владельца",
 }
-COMMANDS = {"/" + name for name in COMMAND_HINTS}
+# Payment commands stay parseable for a future paid deployment but are hidden.
+COMMANDS = {"/" + name for name in COMMAND_HINTS} | {"/buy", "/subscription", "/terms", "/paysupport"}
 SERVICE = {"/gift", "/subscription", "/admin", "/favorite", "/filter", "/summary", "/analytics", "/report", "/export", "/paysupport"}
 
 
@@ -56,6 +54,9 @@ def register_commands(cfg: Settings, tg: TelegramClient) -> None:
     if not cfg.setup_mode:
         admin = {"command": "admin", "description": COMMAND_HINTS["admin"]}
         scopes.append(({"type": "chat", "chat_id": cfg.owner_chat_id}, [*general, admin]))
+    tg.call("setMyDescription", {"description": "Бесплатный бот: присылает подарки Telegram, выставленные на Portals "
+                                                "под ваш фильтр — коллекция, модель, фон, узор, цена."}, timeout=5)
+    tg.call("setMyShortDescription", {"short_description": "Бесплатные уведомления о подарках на Portals по фильтру"}, timeout=5)
     for scope, commands in scopes:
         if tg.call("setMyCommands", {"scope": scope, "commands": commands}, timeout=5) is not True:
             raise TelegramError("Telegram не подтвердил сохранение команд")
@@ -64,7 +65,7 @@ def register_commands(cfg: Settings, tg: TelegramClient) -> None:
 
 
 MENU = [
-    *SUB,
+    [{"text": "🎯 Фильтры", "callback_data": "watch:menu"}],
     [{"text": "Все цены подарков", "callback_data": "prices:1"}],
     [{"text": "Цены Telegram и Fragment", "callback_data": "menu:markets"}],
     [{"text": "📊 Статус", "callback_data": "menu:status"}, {"text": "⚙️ Настройки", "callback_data": "menu:settings"}],
@@ -73,10 +74,11 @@ MENU = [
 ]
 BACK = [[{"text": "⬅️ Меню", "callback_data": "menu:main"}]]
 
-HELP = ("<b>NFT Tracker</b> ищет на Portals подарки дешевле рыночной оценки (по недавним продажам) "
-        "и присылает уведомление.\n\n"
+HELP = ("<b>NFT Tracker</b> — бесплатный бот. Присылает «🎯 Подарок найден», когда на Portals выставлен лот "
+        "под ваш фильтр (/watch), а также сигналы о лотах заметно дешевле недавних продаж.\n\n"
+        "/watch — фильтры: коллекция, модель, фон, узор, максимальная цена\n"
         "/ping — проверить задержку\n/start — включить уведомления\n/status — состояние\n/prices — каталог цен (обновление раз в 5 дней)\n/markets — цены Telegram и Fragment\n/settings — порог скидки\n"
-        "/gift Название — карточка коллекции · /subscription — тарифы · /favorite — избранное · /filter — фильтры\n/summary — сводка · /analytics — аналитика · /report — отчёт · /export — CSV\n/stop — выключить\n/id — ваш Telegram ID\n/delete — удалить мои данные\n\n"
+        "/gift Название — карточка коллекции · /favorite — избранное · /filter — фильтры\n/summary — сводка · /analytics — аналитика · /report — отчёт · /export — CSV\n/stop — выключить\n/id — ваш Telegram ID\n/delete — удалить мои данные\n\n"
         "Бот ничего не покупает и не просит ключи или пароли. Оценка не гарантирует прибыль.")
 
 
@@ -293,6 +295,9 @@ def handle_update(cfg: Settings, store: Storage, tg: TelegramClient, update: dic
     if command == "/id":
         tg.send(chat, f"Ваш Telegram ID: <code>{chat}</code>\nИспользуйте его только как секрет OWNER_CHAT_ID в настройках хостинга.")
         return
+    if command in ("/buy", "/subscription", "/terms", "/paysupport") and not cfg.public_users:
+        tg.send(chat, "NFT Tracker бесплатный — подписки и оплата не нужны.")
+        return
     if command == "/terms":
         terms = [[{"text": "Открыть условия покупки", "url": cfg.stars_terms}]] if cfg.stars_terms else None
         tg.send(chat, "Условия разовой оплаты подписки." if terms else "Условия оплаты пока не опубликованы.", terms)
@@ -301,11 +306,6 @@ def handle_update(cfg: Settings, store: Storage, tg: TelegramClient, update: dic
         text = (f"Поддержка по платежам: @{html.escape(cfg.stars_support)}. Укажите дату и тариф из квитанции. Обращения по покупкам принимает поддержка NFT Tracker."
                 if cfg.stars_support else "По вопросам платежей обратитесь к владельцу сервиса.")
         tg.send(chat, text)
-        return
-    storefront = shop(cfg)
-    if storefront and (command in ("/buy", "/subscription") or
-                       (chat != cfg.owner_chat_id and not cfg.public_users and command in ("/start", "/help"))):
-        tg.send(chat, *storefront)
         return
     if chat != cfg.owner_chat_id and not cfg.public_users:
         tg.send(chat, "🔒 NFT Tracker сейчас работает в закрытом режиме.")
@@ -318,6 +318,13 @@ def handle_update(cfg: Settings, store: Storage, tg: TelegramClient, update: dic
         else:
             text = "На связи. Время отправки команды недоступно."
         tg.send(chat, text)
+        return
+    if command == "/watch":
+        args = str(msg.get("text", "")).partition(" ")[2].strip()[:300]
+        if args:
+            tg.send(chat, watch.add(store, args), [[{"text": "🎯 Мои фильтры", "callback_data": "watch:menu"}]])
+        else:
+            tg.send(chat, *watch.menu(store))
         return
     if command == "/buy":
         command = "/subscription"
@@ -357,6 +364,17 @@ def _on_callback(cfg: Settings, store: Storage, tg: TelegramClient, chat: int, e
         prefix, arg = data.split(":", 1)
         text, kb = view(cfg, store, tg, chat, key, "/subscription" if prefix == "sub" else "/admin", arg, now)
         _reply(tg, chat, text, kb, edit_id)
+        return
+    if data == "watch:menu" or data.startswith("watch:del:"):
+        if chat != cfg.owner_chat_id:
+            return
+        if data.startswith("watch:del:"):
+            watch.remove(store, data.rsplit(":", 1)[1][:16])
+        text, kb = watch.menu(store)
+        if data == "watch:menu":
+            tg.send(chat, text, kb)   # the button may sit under a photo card; a new message is safer
+        else:
+            _reply(tg, chat, text, kb, edit_id)
         return
     if data.startswith("prices:"):
         number = data[7:]

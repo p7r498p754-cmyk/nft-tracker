@@ -1,4 +1,4 @@
-"""CLI: python -m nft_tracker {run|loop|diagnose|commands|register-commands|serve-once|channel-setup}"""
+"""CLI: python -m nft_tracker {run|loop|diagnose|commands|register-commands|serve-once}"""
 from __future__ import annotations
 
 import logging
@@ -58,8 +58,8 @@ def scan_market(cfg, store, tg, portals):
         raise ConfigError("Не задан PORTALS_API_KEY для мониторинга")
     LOG.info("Активных получателей: %s", len(store.active_users()))
     rep = run_cycle(cfg, store, tg, portals)
-    LOG.info("Проверка: объявлений=%s кандидатов=%s отправлено=%s в_канал=%s тизеров=%s без_ссылки=%s не_подтверждено=%s новых_продаж=%s",
-             rep.listings, rep.candidates, rep.alerts, rep.channel_posts, rep.teasers, rep.skipped_no_link,
+    LOG.info("Проверка: объявлений=%s по_фильтрам=%s кандидатов=%s отправлено=%s без_ссылки=%s не_подтверждено=%s новых_продаж=%s",
+             rep.listings, rep.found, rep.candidates, rep.alerts, rep.skipped_no_link,
              rep.skipped_unverified, rep.new_sales)
     if rep.error:
         LOG.warning("Ошибка проверки: %s", rep.error)
@@ -153,53 +153,13 @@ def run_loop(cfg, store, tg, portals, *, once=False):
             stop.set()
 
 
-def channel_setup(cfg, tg) -> int:
-    """Manual one-off: check channel rights, create missing Stars subscription
-    links for PLUS/PRO/ULTRA and put the storefront into the bot description."""
-    from dataclasses import replace
-    from . import channels
-    if cfg.setup_mode:
-        LOG.error("Сначала задайте OWNER_CHAT_ID")
-        return 2
-    try:
-        ok, lines = channels.setup_report(cfg, tg)
-        for line in lines:
-            LOG.info(line)
-        report = "🛠 <b>Настройка каналов</b>\n" + "\n".join(lines)
-        if ok:
-            created = []
-            fields = {"PLUS": "plus_channel_invite", "PRO": "paid_channel_invite", "ULTRA": "ultra_channel_invite"}
-            names = {"PLUS": "PLUS_CHANNEL_INVITE", "PRO": "PAID_CHANNEL_INVITE", "ULTRA": "ULTRA_CHANNEL_INVITE"}
-            for name, chat, invite, price in channels.tiers(cfg):
-                if invite:
-                    continue
-                link = channels.create_paid_invite(cfg, tg, chat, price, f"NFT Tracker {name}")
-                cfg = replace(cfg, **{fields[name]: link})
-                created.append(f"{names[name]} = {link}  ({price} ⭐ / 30 дней)")
-            if created:
-                report += ("\n\n⭐ Новые ссылки-подписки. Сохраните каждую в GitHub → Settings → Secrets and variables → "
-                           "Actions → Variables под указанным именем:\n" + "\n".join(created) +
-                           "\n\nПовторный запуск без этих переменных создаст новые ссылки.")
-                LOG.info("Создано ссылок-подписок: %s (отправлены владельцу в Telegram)", len(created))
-            else:
-                report += "\n\nВсе ссылки-подписки уже заданы."
-            tg.call("setMyDescription", {"description": channels.bot_description(cfg)})
-            tg.call("setMyShortDescription", {"short_description": "Сигналы о дешёвых подарках Telegram на Portals. Тарифы: /buy"})
-            report += "\nОписание бота с тарифами обновлено."
-        tg.send(cfg.owner_chat_id, report)
-    except TelegramError as error:
-        LOG.error("Настройка каналов: %s", error)
-        return 1
-    return 0 if ok else 1
-
-
 def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else "run"
-    if cmd not in {"run", "loop", "diagnose", "commands", "register-commands", "serve-once", "channel-setup"}:
-        print("Использование: python -m nft_tracker {run|loop|diagnose|commands|register-commands|serve-once|channel-setup}")
+    if cmd not in {"run", "loop", "diagnose", "commands", "register-commands", "serve-once"}:
+        print("Использование: python -m nft_tracker {run|loop|diagnose|commands|register-commands|serve-once}")
         return 2
     try:
-        cfg = Settings.from_env(need_portals=cmd not in {"commands", "register-commands", "channel-setup"})
+        cfg = Settings.from_env(need_portals=cmd not in {"commands", "register-commands"})
     except ConfigError as e:
         print(f"Ошибка настройки: {e}")
         return 2
@@ -226,8 +186,6 @@ def main(argv: list[str]) -> int:
             return 1
         LOG.info("Telegram подтвердил подсказки команд в личном чате")
         return 0
-    if cmd == "channel-setup":
-        return channel_setup(cfg, TelegramClient(cfg.telegram_token))
     if cmd == "commands":
         store = Storage(cfg.db_path)
         try:
