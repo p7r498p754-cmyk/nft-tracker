@@ -92,7 +92,7 @@ class Commands(unittest.TestCase):
         text, kb = tg.sent[-1][1], tg.sent[-1][2]
         self.assertIn("Plush Pepe</b> · до 150", text)
         fid = watch.filters(store)[0]["id"]
-        self.assertEqual(kb[0][0]["callback_data"], "watch:del:" + fid)
+        self.assertEqual(kb[1][0]["callback_data"], "watch:del:" + fid)
         handle_update(cfg, store, tg, callback("watch:del:" + fid, update_id=3), NOW)
         self.assertEqual(watch.filters(store), [])
 
@@ -110,6 +110,67 @@ class Commands(unittest.TestCase):
         cfg, store, tg = make_settings(), Storage(":memory:"), FakeTelegram()
         handle_update(cfg, store, tg, message("/buy"), NOW)
         self.assertIn("бесплатный", tg.sent[-1][1])
+
+
+class Buttons(unittest.TestCase):
+    def press(self, store, data):
+        return watch.on_callback(store, data)
+
+    def store_with_market(self):
+        store = Storage(":memory:")
+        watch.learn(store, [lot(), lot(gift="g2", name="Toy Bear", backdrop="Black", symbol="Star"),
+                            lot(gift="g3", backdrop="Amber", symbol="Moon")])
+        store.set("price_catalog", '{"at": "x", "rows": [{"name": "Astral Shard"}]}')
+        return store
+
+    def test_editor_has_five_buttons(self):
+        text, kb = self.press(Storage(":memory:"), "wf:home")
+        labels = [b["text"] for row in kb[:2] for b in row]
+        self.assertEqual(labels, ["🎁 НФТ", "🎨 Фон", "🔹 Узор", "📉 Скидка", "🏪 Маркет"])
+
+    def test_pick_collection_backdrop_symbol_discount_and_save(self):
+        store = self.store_with_market()
+        text, kb = self.press(store, "wf:list:nft:0")
+        names = [b["text"] for row in kb[1:-2] for b in row]
+        self.assertEqual(names, ["Astral Shard", "Plush Pepe", "Toy Bear"])
+        self.press(store, "wf:pick:nft:1")
+        text, kb = self.press(store, "wf:list:sym:0")
+        self.assertEqual([b["text"] for row in kb[1:-2] for b in row], ["Coconut", "Moon"])  # only Plush Pepe patterns
+        self.press(store, "wf:pick:sym:1")
+        self.press(store, "wf:list:bd:0")
+        self.press(store, "wf:pick:bd:0")          # Amber
+        self.press(store, "wf:d:30")
+        text, _ = self.press(store, "wf:save")
+        self.assertIn("Plush Pepe</b> · фон Amber · узор Moon · скидка от 30%", text)
+        self.assertEqual(watch.draft(store).get("name"), None)
+
+    def test_unavailable_market_and_empty_filter(self):
+        store = Storage(":memory:")
+        self.assertIn("пока не подключён", self.press(store, "wf:m:fragment")[0])
+        self.assertIn("хотя бы одно условие", self.press(store, "wf:save")[0])
+
+    def test_pagination(self):
+        store = Storage(":memory:")
+        watch.learn(store, [lot(gift=f"g{i}", backdrop=f"Color {i:02}") for i in range(30)])
+        text, kb = self.press(store, "wf:list:bd:2")
+        self.assertIn("3/3", [b["text"] for b in kb[-2]])
+        self.assertEqual([b["text"] for row in kb[1:-2] for b in row], [f"Color {i}" for i in range(24, 30)])
+
+    def test_discount_filter_uses_market_estimate(self):
+        from tests.helpers import sales
+        cfg, store, tg, pt = setup([lot("60"), lot("95", "g2")], filters=())
+        pt._p = sales(["100", "100", "100"], model="Pepe with Heart", backdrop="Dusty Rose", symbol="Coconut")
+        watch.on_callback(store, "wf:d:30")
+        watch.on_callback(store, "wf:save")
+        self.assertEqual(monitor.run_cycle(cfg, store, tg, pt, NOW).found, 1)
+        self.assertIn("60 GRAM", tg.photos[0][2])
+
+    def test_buttons_owner_only(self):
+        cfg, store, tg = make_settings(), Storage(":memory:"), FakeTelegram()
+        handle_update(cfg, store, tg, callback("wf:home", chat=999), NOW)
+        self.assertEqual(tg.sent + tg.edits, [])
+        handle_update(cfg, store, tg, callback("wf:home", update_id=2), NOW)
+        self.assertIn("Новый фильтр", tg.edits[-1][2])
 
 
 if __name__ == "__main__":

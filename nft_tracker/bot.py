@@ -365,6 +365,13 @@ def _on_callback(cfg: Settings, store: Storage, tg: TelegramClient, chat: int, e
         text, kb = view(cfg, store, tg, chat, key, "/subscription" if prefix == "sub" else "/admin", arg, now)
         _reply(tg, chat, text, kb, edit_id)
         return
+    if data.startswith("wf:"):
+        if chat != cfg.owner_chat_id:
+            return
+        screen = watch.on_callback(store, data[:64])
+        if screen:
+            _reply(tg, chat, screen[0], screen[1], edit_id)
+        return
     if data == "watch:menu" or data.startswith("watch:del:"):
         if chat != cfg.owner_chat_id:
             return
