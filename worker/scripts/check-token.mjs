@@ -29,7 +29,9 @@ if (accounts.ok) {
   console.log("ℹ️ Список аккаунтов токену недоступен (это нормально, если не выдано право Account Settings → Read).");
 }
 const d1 = await call(`/accounts/${account}/d1/database`);
-say(d1.ok, d1.ok ? "Право на D1 есть." : "У токена нет права D1 → Edit для этого аккаунта (Cloudflare вернул отказ).");
+if (d1.ok) say(true, "Право на D1 есть.");
+else if (process.env.D1_DATABASE_ID) console.log("ℹ️ У токена нет права D1, но база задана переменной D1_DATABASE_ID — это нормально.");
+else say(false, "У токена нет права D1 → Edit, и переменная D1_DATABASE_ID не задана. Либо добавьте право D1, либо создайте базу вручную в панели Cloudflare и сохраните её ID в GitHub Variables как D1_DATABASE_ID.");
 const scripts = await call(`/accounts/${account}/workers/scripts`);
 say(scripts.ok, scripts.ok ? "Право на Workers Scripts есть." : "У токена нет права Workers Scripts → Edit.");
 if (failed) {
