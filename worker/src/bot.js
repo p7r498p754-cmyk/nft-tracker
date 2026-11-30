@@ -39,6 +39,9 @@ async function status(env, now) {
     ? `Каталог: ${cat.collections.length} коллекций, ${cat.allBackdrops.length} фонов, узоров для ${Object.keys(cat.symbols).length} коллекций (от ${String(cat.at).slice(0, 10)})`
     : "Каталог ещё не загружен: в кнопках только то, что бот увидел на рынке.");
   if (meta.error) lines.push(`⚠️ Последняя ошибка (${meta.failures} подряд): ${esc(meta.error)}`);
+  const fr = await kvJson(env, "fragment", null);
+  if (fr) lines.push(fr.error ? `⚠️ Fragment (${fr.failures} ошибок подряд): ${esc(fr.error)}`
+    : `Fragment: проверено ${fr.listings} лотов, ${Math.max(0, Math.floor((now - fr.ok_at) / 60e3))} мин назад`);
   return lines.join("\n");
 }
 

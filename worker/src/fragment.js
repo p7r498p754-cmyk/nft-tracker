@@ -29,15 +29,14 @@ export function parseList(html, now = Date.now()) {
   return out;
 }
 
-// Pure: gift page -> attributes. Rows look like <th>Model</th><td>Name <span>0.5%</span></td>.
+// Pure: gift page -> attributes. Real markup:
+// <div class="table-cell">Model</div></td><td><div class="table-cell"><div class="table-cell-value tm-value">
+//   <a class="table-cell-value-link">Skeleton</a> <span class="tm-rarity"> 3% </span>
 export function parseAttributes(html) {
   const out = {};
   for (const [key, label] of [["model", "Model"], ["backdrop", "Backdrop"], ["symbol", "Symbol"]]) {
-    const row = html.match(new RegExp(`<th[^>]*>\\s*${label}\\s*</th>\\s*<td[^>]*>([\\s\\S]*?)</td>`, "i"));
-    if (!row) continue;
-    const first = row[1].match(/>([^<>]+)</) ?? [null, row[1]];
-    const value = text(String(first[1])).replace(/\s*\d+(\.\d+)?%$/, "").trim();
-    if (value) out[key] = value.slice(0, 80);
+    const row = html.match(new RegExp(`<div class="table-cell">${label}</div>\\s*</td>\\s*<td>[\\s\\S]{0,500}?table-cell-value-link">([^<]+)<`));
+    if (row) out[key] = decode(row[1]).trim().slice(0, 80);
   }
   return out;
 }

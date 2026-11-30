@@ -37,8 +37,9 @@ export function action({ id = "g1", name = "Plush Pepe", model = "Pepe with Hear
 }
 
 // Routes fetch() by URL. Records Telegram calls in `tgCalls`.
-export function mockNetwork({ listings = [], purchases = [], listed = null, tgFail = {}, portalsStatus = 200 } = {}) {
-  const net = { tgCalls: [], portalsCalls: [] };
+export function mockNetwork({ listings = [], purchases = [], listed = null, tgFail = {}, portalsStatus = 200,
+  fragmentList = "", fragmentPages = {}, fragmentStatus = 200 } = {}) {
+  const net = { tgCalls: [], portalsCalls: [], fragmentCalls: [] };
   globalThis.fetch = async (url, init = {}) => {
     url = String(url);
     const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -66,6 +67,13 @@ export function mockNetwork({ listings = [], purchases = [], listed = null, tgFa
         return json({ results, total_count: results.length });
       }
     }
+    if (url.startsWith("https://fragment.com/")) {
+      net.fragmentCalls.push(url);
+      if (fragmentStatus !== 200) return new Response("x", { status: fragmentStatus });
+      if (url.includes("/gifts?")) return new Response(fragmentList, { status: 200 });
+      const slug = url.split("/gift/")[1];
+      return new Response(fragmentPages[slug] ?? "<html></html>", { status: 200 });
+    }
     if (url.includes("starprice.net")) return json({ gifts: [{ name: "Astral Shard" }, { name: "Toy Bear" }] });
     return new Response("not found", { status: 404 });
   };
@@ -83,3 +91,15 @@ export const message = (text, chat = OWNER, id = 1) =>
 export const callback = (data, chat = OWNER, id = 1) =>
   ({ update_id: id, callback_query: { id: "cb" + id, data, from: { id: chat },
      message: { message_id: 5, chat: { id: chat, type: "private" } } } });
+
+// Markup copied from the real Fragment pages.
+export const fragItem = (slug, num, name, price, { avail = true } = {}) => `<a href="/gift/${slug}-${num}?collection=all&sort=listed&filter=sale" class="tm-grid-item">
+ <div class="tm-grid-item-thumb"><img src="https://nft.fragment.com/gift/${slug}-${num}.medium.jpg" class="tm-grid-thumb"/>
+ <div class="tm-grid-item-num thin-only"> #${num} </div></div>
+ <div class="tm-grid-item-content"><div class="tm-grid-item-name wide-only"><span class="item-name">${name}</span> <span class="item-num">&nbsp;#${num}</span></div>
+ <div class="tm-grid-item-values"><div class="tm-grid-item-value tm-value icon-before icon-ton">${price}</div>
+ <div class="tm-grid-item-status ${avail ? "tm-status-avail" : "tm-status-sold"}">${avail ? "For sale" : "Sold"}</div></div></div></a>`;
+export const fragPage = (model, backdrop, symbol) => ["Model", "Backdrop", "Symbol"].map((label, i) =>
+  `<tr><td><div class="table-cell">${label}</div></td><td><div class="table-cell"><div class="table-cell-value tm-value">
+   <a href="/gifts/x?attr%5B${label}%5D=%5B%22v%22%5D" class="table-cell-value-link">${[model, backdrop, symbol][i]}</a>
+   <span class="tm-rarity"> 3% </span></div></div></td></tr>`).join("");

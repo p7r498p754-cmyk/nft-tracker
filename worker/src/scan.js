@@ -1,7 +1,8 @@
 // One monitoring cycle, run by the cron trigger every minute.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { Portals } from "./portals.js";
-import { learn, run as runWatch } from "./watch.js";
+import { learn, run as runWatch, filters as loadFilters, sidOf } from "./watch.js";
+import * as fragment from "./fragment.js";
 import { HISTORY_DAYS } from "./valuation.js";
 import { send, TgError } from "./telegram.js";
 
@@ -104,5 +105,44 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     Object.assign(meta, { error: null, failures: 0, ok_at: now, listings: rep.listings, sent: rep.sent });
   }
   await kvSetJson(env, "cycle", meta);
+  return rep;
+}
+
+// Fragment: separate invocation (own CPU budget), every second minute, only if a filter can match it.
+export async function scanFragment(env, now = Date.now(), listFn = fragment.listings) {
+  const owner = Number(env.OWNER_CHAT_ID);
+  if (!owner) return { skipped: "no owner" };
+  await ensureSchema(env);
+  const items = await loadFilters(env);
+  if (!items.some((f) => ["fragment", "any"].includes(f.market || "portals"))) return { skipped: "no fragment filters" };
+  if ((await kvGet(env, "active", "1")) !== "1") return { skipped: "stopped" };
+  const meta = await kvJson(env, "fragment", {});
+  const rep = { listings: 0, sent: 0, error: null };
+  try {
+    const events = await listFn(now);
+    rep.listings = events.length;
+    await learn(env, events);
+    const first = (await kvGet(env, "fragment_init", "0")) !== "1";
+    const needDiscount = items.some((f) => f.discount);
+    const sales = needDiscount ? await loadSales(env, now) : null;
+    const out = await runWatch(env, null, events, sales, now, owner, { silent: first });
+    rep.sent = out.sent;
+    if (first) {      // baseline: everything listed right now counts as already seen, not as news
+      const { markSent } = await import("./db.js");
+      for (const ev of events) await markSent(env, sidOf(ev), now);
+      await kvSet(env, "fragment_init", "1");
+    }
+    if (out.error) rep.error = out.error;
+  } catch (e) {
+    rep.error = e?.message ?? String(e);
+  }
+  if (rep.error) {
+    meta.failures = (meta.failures ?? 0) + 1;
+    meta.error = rep.error;
+    if (meta.failures === 10) await notice(env, "fragment_error", `⚠️ Fragment недоступен уже ${meta.failures} проверок подряд: ${rep.error}`, now);
+  } else {
+    Object.assign(meta, { error: null, failures: 0, ok_at: now, listings: rep.listings, sent: rep.sent });
+  }
+  await kvSetJson(env, "fragment", meta);
   return rep;
 }

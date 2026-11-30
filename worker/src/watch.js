@@ -3,6 +3,7 @@ import { kvSet, kvJson, kvSetJson, wasSent, markSent } from "./db.js";
 import { evaluate } from "./valuation.js";
 import { esc, send, sendPhoto } from "./telegram.js";
 import bundled from "./catalog.json" with { type: "json" };
+import { enrich as enrichFragment } from "./fragment.js";
 
 export const MAX_FILTERS = 20;
 export const MAX_PER_CYCLE = 25;
@@ -12,8 +13,10 @@ const FIELDS = { "модель": "model", model: "model", "фон": "backdrop", 
                  "узор": "symbol", "символ": "symbol", symbol: "symbol", "до": "max", max: "max" };
 export const KINDS = { nft: ["name", "🎁 НФТ", "коллекцию"], bd: ["backdrop", "🎨 Фон", "фон"], sym: ["symbol", "🔹 Узор", "узор"] };
 export const DISCOUNTS = [10, 20, 30, 40, 50, 60];
-export const MARKETS = { portals: "Portals", telegram: "Telegram Маркет", fragment: "Fragment" };
-const AVAILABLE = new Set(["portals"]);
+export const MARKETS = { portals: "Portals", fragment: "Fragment", any: "Все маркеты", telegram: "Telegram Маркет" };
+const AVAILABLE = new Set(["portals", "fragment", "any"]);
+const UNITS = { portals: "GRAM", fragment: "TON" };
+const MAX_ENRICH = 8;
 export const USAGE = "Добавить фильтр:\n<code>/watch Plush Pepe</code>\n" +
   "<code>/watch Plush Pepe | модель Pepe with Heart | фон Dusty Rose | узор Coconut | до 150</code>\n" +
   "<code>/watch * | до 5</code> — любая коллекция дешевле 5\n" +
@@ -73,7 +76,7 @@ export function describe(item) {
   }
   if (item.max) bits.push(`до ${esc(item.max)}`);
   if (item.discount) bits.push(`скидка от ${Number(item.discount)}%`);
-  if (item.market && item.market !== "portals") bits.push(MARKETS[item.market] ?? esc(item.market));
+  if (item.market && item.market !== "portals") bits.push(esc(MARKETS[item.market] ?? item.market));
   return bits.join(" · ");
 }
 
@@ -91,12 +94,22 @@ export async function menu(env) {
 
 const norm = (s) => String(s ?? "").trim().toLowerCase();
 
+const marketOk = (ev, f) => (f.market || "portals") === "any" || (f.market || "portals") === ev.market;
+const needsAttrs = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discount);
+
+// Name, market and price only: decides whether fetching a lot's attributes is worth a request.
+export function matchesBasic(ev, f) {
+  if (!marketOk(ev, f)) return false;
+  if (f.name && norm(ev.name) !== norm(f.name)) return false;
+  return !(f.max && ev.price > Number(f.max));
+}
+
 export function matches(ev, f, sales, now, margin = 10) {
-  if ((f.market || "portals") !== ev.market) return false;
-  for (const [field, attr] of [["name", "name"], ["model", "model"], ["backdrop", "backdrop"], ["symbol", "symbol"]]) {
-    if (f[field] && norm(ev[attr]) !== norm(f[field])) return false;
+  if (!matchesBasic(ev, f)) return false;
+  for (const field of ["model", "backdrop", "symbol"]) {
+    if (f[field] && norm(ev[field]) !== norm(f[field])) return false;
   }
-  if (f.max && ev.price > Number(f.max)) return false;
+  // The discount is measured against recent Portals sales (Portals and Fragment price in the same coin).
   if (f.discount && !(sales && evaluate(ev, sales, Number(f.discount), now, margin))) return false;
   return true;
 }
@@ -104,14 +117,15 @@ export function matches(ev, f, sales, now, margin = 10) {
 const fmtPrice = (p, unit) => `${+p} ${unit}`;
 
 export function card(ev, unit) {
+  unit = UNITS[ev.market] ?? unit;
   return ["🎯 <b>Подарок найден</b>",
     `<b>${esc(ev.name)}</b>${ev.number ? " #" + esc(ev.number) : ""}`,
     `<b>${esc(fmtPrice(ev.price, unit))}</b>`, "",
     `🎨 Фон: ${esc(ev.backdrop || "—")}`, `🧩 Модель: ${esc(ev.model || "—")}`,
-    `🔹 Узор: ${esc(ev.symbol || "—")}`, "🏪 Маркет: Portals"].join("\n");
+    `🔹 Узор: ${esc(ev.symbol || "—")}`, `🏪 Маркет: ${MARKETS[ev.market] ?? esc(ev.market)}`].join("\n");
 }
 
-const cardKeyboard = () => [[{ text: "Открыть на Portals ↗", url: MARKET_URL }],
+const cardKeyboard = (ev) => [[{ text: `Открыть на ${MARKETS[ev.market] ?? "маркете"} ↗`, url: ev.link || MARKET_URL }],
   [{ text: "⚙️ Изменить фильтр", callback_data: "watch:menu" }]];
 
 // --- catalog of names for the pickers -------------------------------------------------
@@ -160,8 +174,8 @@ export async function editor(env) {
     ["📉 Скидка", d.discount ? `от ${d.discount}%` : "не важна"], ["🏪 Маркет", MARKETS[d.market] ?? "Portals"]];
   let text = "🎯 <b>Новый фильтр</b>\n\n" + rows.map(([k, v]) => `${k}: <b>${esc(v)}</b>`).join("\n");
   if (d.max) text += `\n💰 Цена: до <b>${esc(d.max)}</b>`;
-  text += "\n\nВыберите условия кнопками и нажмите «Сохранить». Скидка считается к медиане недавних продаж " +
-    "такой же модели; если продаж мало, лот с фильтром по скидке не придёт.";
+  text += "\n\nВыберите условия кнопками и нажмите «Сохранить». Скидка считается к медиане недавних продаж на Portals " +
+    "такой же модели; если продаж мало, лот с фильтром по скидке не придёт. Цена «до» — в валюте маркета (Portals GRAM, Fragment TON).";
   return [text, [
     [{ text: "🎁 НФТ", callback_data: "wf:list:nft:0" }, { text: "🎨 Фон", callback_data: "wf:list:bd:0" },
      { text: "🔹 Узор", callback_data: "wf:list:sym:0" }],
@@ -223,7 +237,7 @@ export async function onCallback(env, data) {
     return editor(env);
   }
   if (data === "wf:mkt") {
-    return ["🏪 Маркет. Сейчас подключён Portals. Telegram Маркет и Fragment появятся позже.",
+    return ["🏪 Маркет. Подключены Portals и Fragment. Telegram Маркет появится позже: он доступен только через личный аккаунт.",
       [...Object.entries(MARKETS).map(([m, label]) => [{ text: (AVAILABLE.has(m) ? "" : "⏳ ") + label, callback_data: "wf:m:" + m }]), BACK]];
   }
   if (p.length === 3 && p[1] === "m" && MARKETS[p[2]]) {
@@ -256,31 +270,46 @@ export async function onCallback(env, data) {
 }
 
 // --- alerts ------------------------------------------------------------------------------
-export async function run(env, portals, listings, sales, now, chat, { maxAgeMin = 45, unit = "GRAM" } = {}) {
+export const sidOf = (ev) => `watch:${ev.market}:${ev.id}:${+ev.price}`;
+
+export async function run(env, portals, listings, sales, now, chat, { maxAgeMin = 45, unit = "GRAM", enrich = enrichFragment, silent = false } = {}) {
   const items = await filters(env);
   if (!items.length || !chat) return { sent: 0, error: null };
   const maxAge = maxAgeMin * 60e3;
   const found = new Map();
+  let budget = MAX_ENRICH;
   for (const ev of [...listings].sort((a, b) => a.at - b.at)) {
     if (now - ev.at > maxAge || ev.at > now + 5 * 60e3) continue;
-    const sid = `watch:${ev.market}:${ev.id}:${+ev.price}`;
+    const sid = sidOf(ev);
     if (found.has(sid) || (await wasSent(env, sid))) continue;
+    const basic = items.filter((f) => matchesBasic(ev, f));
+    if (!basic.length) continue;
+    if (ev.market === "fragment" && !ev.enriched && basic.some(needsAttrs) && budget > 0) {
+      budget--;
+      await enrich(ev);
+    }
     if (items.some((f) => matches(ev, f, sales, now))) found.set(sid, ev);
   }
   const pending = [...found].slice(0, MAX_PER_CYCLE);
   if (!pending.length) return { sent: 0, error: null };
-  let verified;
+  if (silent) {                      // first Fragment pass: remember what is already listed, announce nothing
+    for (const [sid] of pending) await markSent(env, sid, now);
+    return { sent: 0, error: null };
+  }
+  const verified = new Map();
+  const portalsLots = pending.map(([, e]) => e).filter((e) => e.market === "portals");
   try {
-    verified = await portals.verify(pending.map(([, e]) => e));
+    if (portalsLots.length) for (const [k, v] of await portals.verify(portalsLots)) verified.set(k, v);
   } catch (e) {
     return { sent: 0, error: `Проверка лотов для фильтров: ${e.message}` };
   }
+  for (const [, e] of pending) if (e.market !== "portals") verified.set(`${e.id}|${e.price}`, true);   // read live from the page
   let sent = 0;
   let error = null;
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
     const text = card(ev, unit);
-    const kb = cardKeyboard();
+    const kb = cardKeyboard(ev);
     try {
       if (ev.photo) {
         try { await sendPhoto(env, chat, ev.photo, text, kb); }

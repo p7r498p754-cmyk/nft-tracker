@@ -152,7 +152,8 @@ test("editor: five buttons, pickers, save", async () => {
   [text] = await watch.onCallback(env, "wf:save");
   assert.match(text, /Plush Pepe<\/b> · узор Moon · скидка от 30%/);
   assert.match((await watch.onCallback(env, "wf:save"))[0], /хотя бы одно условие/);
-  assert.match((await watch.onCallback(env, "wf:m:fragment"))[0], /пока не подключён/);
+  assert.match((await watch.onCallback(env, "wf:m:telegram"))[0], /пока не подключён/);
+  assert.doesNotMatch((await watch.onCallback(env, "wf:m:fragment"))[0], /пока не подключён/);
 });
 
 test("picker pagination", async () => {
