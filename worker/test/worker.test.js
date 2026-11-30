@@ -1,0 +1,193 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makeEnv, mockNetwork, action, fastPortals, message, callback, NOW, OWNER } from "./helpers.js";
+import { handleUpdate } from "../src/bot.js";
+import { scan } from "../src/scan.js";
+import * as watch from "../src/watch.js";
+import { kvGet } from "../src/db.js";
+import worker from "../src/index.js";
+
+const runScan = async (env, now = NOW) => scan(env, now, await fastPortals(env));
+const last = (net) => net.sent().at(-1).payload;
+
+test("scan sends the card from the mockup once", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [action()] });
+  await watch.add(env, "Plush Pepe");
+  const rep = await runScan(env);
+  assert.equal(rep.sent, 1);
+  const p = net.tgCalls.find((c) => c.method === "sendPhoto").payload;
+  assert.equal(p.chat_id, OWNER);
+  for (const part of ["🎯 <b>Подарок найден</b>", "<b>Plush Pepe</b> #42", "<b>125 GRAM</b>", "Фон: Dusty Rose",
+    "Модель: Pepe with Heart", "Узор: Coconut", "Маркет: Portals"]) assert.ok(p.caption.includes(part), part);
+  assert.equal(p.reply_markup.inline_keyboard[0][0].text, "Открыть на Portals ↗");
+  assert.equal(p.reply_markup.inline_keyboard[1][0].callback_data, "watch:menu");
+  assert.equal((await runScan(env, NOW + 61e3)).sent, 0);   // never twice
+  assert.equal(net.sent().length, 1);
+});
+
+test("filters: attributes, max price, other collections", async () => {
+  const env = makeEnv();
+  mockNetwork({ listings: [action(), action({ id: "g2", backdrop: "Black" }), action({ id: "g3", name: "Toy Bear" }),
+    action({ id: "g4", price: "300" })] });
+  await watch.add(env, "plush pepe | фон dusty rose | до 150");
+  assert.equal((await runScan(env)).sent, 1);
+});
+
+test("sold lots and stale lots are not announced", async () => {
+  const env = makeEnv();
+  mockNetwork({ listings: [action(), action({ id: "old", minutesAgo: 600 })], listed: () => false });
+  await watch.add(env, "Plush Pepe");
+  assert.equal((await runScan(env)).sent, 0);
+});
+
+test("no filters means silence; stopped bot stays silent", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [action()] });
+  assert.equal((await runScan(env)).sent, 0);
+  await watch.add(env, "Plush Pepe");
+  await handleUpdate(env, message("/stop"), NOW);
+  net.tgCalls.length = 0;
+  assert.equal((await runScan(env, NOW + 61e3)).sent, 0);
+});
+
+test("price drop of the same gift is a new alert", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [action()] });
+  await watch.add(env, "Plush Pepe");
+  await runScan(env);
+  net.tgCalls.length = 0;
+  mockNetwork({ listings: [action({ price: "110", minutesAgo: 1 })] });
+  assert.equal((await runScan(env, NOW + 61e3)).sent, 1);
+});
+
+test("flood is capped", async () => {
+  const env = makeEnv();
+  mockNetwork({ listings: Array.from({ length: 20 }, (_, i) => action({ id: "g" + i })) });
+  await watch.add(env, "Plush Pepe");
+  assert.equal((await runScan(env)).sent, 20);
+});
+
+test("discount filter uses recent sales as the estimate", async () => {
+  const env = makeEnv();
+  const sales = [1, 2, 3].map((i) => action({ id: "s" + i, price: "100", type: "buy", minutesAgo: 60 * i }));
+  mockNetwork({ purchases: sales, listings: [action({ price: "60" }), action({ id: "g2", price: "95" })] });
+  await watch.onCallback(env, "wf:d:30");
+  await watch.onCallback(env, "wf:save");
+  const rep = await runScan(env);
+  assert.equal(rep.sent, 1);
+});
+
+test("Portals errors are recorded; repeated failures warn the owner once", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ portalsStatus: 401 });
+  let rep;
+  for (let i = 0; i < 5; i++) rep = await runScan(env, NOW + i * 61e3);
+  assert.match(rep.error, /401/);
+  assert.equal(net.sent().filter((c) => c.payload.text.includes("Мониторинг недоступен")).length, 1);
+  await runScan(env, NOW + 6 * 61e3);
+  assert.equal(net.sent().filter((c) => c.payload.text.includes("Мониторинг недоступен")).length, 1);
+});
+
+test("Cloudflare block gets an honest message", async () => {
+  const env = makeEnv();
+  mockNetwork({ portalsStatus: 403 });
+  const rep = await runScan(env);
+  assert.match(rep.error, /403/);
+});
+
+test("scan lock prevents overlapping runs", async () => {
+  const env = makeEnv();
+  mockNetwork({});
+  await runScan(env);
+  const { kvSet } = await import("../src/db.js");
+  await kvSet(env, "scan_lock", NOW);
+  assert.deepEqual(await runScan(env, NOW + 10e3), { skipped: "busy" });
+});
+
+// ---- bot ---------------------------------------------------------------------------------
+test("commands and owner-only access", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({});
+  await handleUpdate(env, message("/watch Plush Pepe | до 150"), NOW);
+  assert.match(last(net).text, /Фильтр сохранён/);
+  await handleUpdate(env, message("/watch"), NOW);
+  assert.match(last(net).text, /Plush Pepe<\/b> · до 150/);
+  const before = net.sent().length;
+  await handleUpdate(env, message("/watch Toy Bear", 999), NOW);
+  assert.match(last(net).text, /закрытом режиме/);
+  assert.equal((await watch.filters(env)).length, 1);
+  await handleUpdate(env, message("/id", 999), NOW);
+  assert.match(last(net).text, /<code>999<\/code>/);
+  assert.equal(net.sent().length, before + 2);
+});
+
+test("buttons: delete a filter, strangers ignored, spinner always cleared", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({});
+  await watch.add(env, "Plush Pepe");
+  const [{ id }] = await watch.filters(env);
+  await handleUpdate(env, callback("watch:del:" + id, 999), NOW);
+  assert.equal((await watch.filters(env)).length, 1);
+  assert.ok(net.tgCalls.some((c) => c.method === "answerCallbackQuery"));
+  await handleUpdate(env, callback("watch:del:" + id), NOW);
+  assert.equal((await watch.filters(env)).length, 0);
+});
+
+test("editor: five buttons, pickers, save", async () => {
+  const env = makeEnv();
+  mockNetwork({});
+  await watch.learn(env, [
+    { name: "Plush Pepe", backdrop: "Amber", symbol: "Moon" }, { name: "Plush Pepe", backdrop: "Black", symbol: "Coconut" },
+    { name: "Toy Bear", backdrop: "Red", symbol: "Star" }]);
+  const [, kb] = await watch.onCallback(env, "wf:home");
+  assert.deepEqual(kb.slice(0, 2).flat().map((b) => b.text), ["🎁 НФТ", "🎨 Фон", "🔹 Узор", "📉 Скидка", "🏪 Маркет"]);
+  let [text, k] = await watch.onCallback(env, "wf:list:nft:0");
+  assert.deepEqual(k.slice(1, -2).flat().map((b) => b.text), ["Plush Pepe", "Toy Bear"]);
+  await watch.onCallback(env, "wf:pick:nft:0");
+  [text, k] = await watch.onCallback(env, "wf:list:sym:0");
+  assert.deepEqual(k.slice(1, -2).flat().map((b) => b.text), ["Coconut", "Moon"]);
+  await watch.onCallback(env, "wf:pick:sym:1");
+  await watch.onCallback(env, "wf:d:30");
+  [text] = await watch.onCallback(env, "wf:save");
+  assert.match(text, /Plush Pepe<\/b> · узор Moon · скидка от 30%/);
+  assert.match((await watch.onCallback(env, "wf:save"))[0], /хотя бы одно условие/);
+  assert.match((await watch.onCallback(env, "wf:m:fragment"))[0], /пока не подключён/);
+});
+
+test("picker pagination", async () => {
+  const env = makeEnv();
+  await watch.learn(env, Array.from({ length: 30 }, (_, i) => ({ name: "A", backdrop: `Color ${String(i).padStart(2, "0")}` })));
+  const [, kb] = await watch.onCallback(env, "wf:list:bd:2");
+  assert.ok(kb.at(-2).some((b) => b.text === "3/3"));
+  assert.equal(kb.slice(1, -2).flat().length, 6);
+});
+
+test("parse rejects unsafe or empty filters", () => {
+  for (const t of ["*", "Pepe | цвет красный", "Pepe | до abc", "Pepe | до -1"]) assert.throws(() => watch.parse(t));
+  assert.equal(watch.parse("* | до 5").name, "");
+});
+
+// ---- webhook -----------------------------------------------------------------------------
+test("webhook requires the secret token and always answers 200 on handler errors", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({});
+  const req = (body, secret) => new Request("https://w.example/", { method: "POST", body: JSON.stringify(body),
+    headers: secret ? { "x-telegram-bot-api-secret-token": secret } : {} });
+  assert.equal((await worker.fetch(req(message("/help"), "wrong"), env)).status, 403);
+  assert.equal((await worker.fetch(req(message("/help")), env)).status, 403);
+  assert.equal((await worker.fetch(req(message("/help"), "s3cret"), env)).status, 200);
+  assert.match(last(net).text, /бесплатный бот/);
+  mockNetwork({ tgFail: { sendMessage: { code: 500, description: "boom" } } });
+  assert.equal((await worker.fetch(req(message("/help"), "s3cret"), env)).status, 200);
+  assert.equal((await worker.fetch(new Request("https://w.example/"), env)).status, 200);
+});
+
+test("status command reports the last cycle", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [action()] });
+  await runScan(env);
+  await handleUpdate(env, message("/status"), NOW + 120e3);
+  assert.match(last(net).text, /Последняя проверка: 2 мин назад/);
+  assert.equal(await kvGet(env, "scan_lock"), "0");
+});

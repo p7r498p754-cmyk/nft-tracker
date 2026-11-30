@@ -1,0 +1,67 @@
+name: worker
+# Deploys the always-on bot to Cloudflare Workers (free plan, no card).
+# Needs two GitHub Secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - '.github/workflows/worker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nft-tracker-worker-deploy
+  cancel-in-progress: false
+
+env:
+  WRANGLER: wrangler@4.20.0
+
+jobs:
+  deploy:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      PORTALS_API_KEY: ${{ secrets.PORTALS_API_KEY }}
+      OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Cloudflare secrets
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Добавьте секреты CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+      - name: Tests
+        run: npm test
+      - name: Create database (once) and apply schema
+        run: |
+          npx --yes $WRANGLER d1 create nft-tracker || echo "база уже существует"
+          ID=$(npx --yes $WRANGLER d1 list --json | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=l.find(x=>x.name==="nft-tracker");if(!d){process.exit(1)}console.log(d.uuid)')
+          sed -i "s/REPLACED_BY_DEPLOY/$ID/" wrangler.toml
+          npx --yes $WRANGLER d1 execute nft-tracker --remote --file=schema.sql
+      - name: Deploy Worker
+        id: deploy
+        run: |
+          npx --yes $WRANGLER deploy 2>&1 | tee deploy.log
+          URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          [ -n "$URL" ] || { echo "::error::Не удалось определить адрес Worker. Откройте dash.cloudflare.com → Workers & Pages один раз, чтобы создать поддомен workers.dev"; exit 1; }
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+      - name: Set Worker secrets
+        run: |
+          node scripts/secrets.mjs > secrets.json
+          npx --yes $WRANGLER secret bulk secrets.json
+          rm -f secrets.json
+      - name: Connect Telegram to the Worker
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.url }}
+        run: node scripts/webhook.mjs
