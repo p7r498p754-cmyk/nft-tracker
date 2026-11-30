@@ -41,6 +41,8 @@ jobs:
       - name: Check Cloudflare secrets
         run: |
           [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Добавьте секреты CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+      - name: Check Cloudflare token and permissions
+        run: node scripts/check-token.mjs
       - name: Tests
         run: npm test
       - name: Create database (once) and apply schema
