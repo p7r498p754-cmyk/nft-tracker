@@ -1,0 +1,66 @@
+// Fragment: newest fixed-price gift listings from the public page (read-only, no login, no private API).
+const LIST_URL = "https://fragment.com/gifts?sort=listed&filter=sale";
+const HEADERS = { "user-agent": "Mozilla/5.0 (compatible; NFTTracker/1 read-only monitor)", accept: "text/html" };
+
+const decode = (s) => s.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"')
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+const text = (html) => decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+
+// Pure: HTML of the list page -> events. Auctions and sold items are skipped.
+export function parseList(html, now = Date.now()) {
+  const out = [];
+  for (const m of html.matchAll(/<a\s[^>]*class="[^"]*tm-grid-item[^"]*"[^>]*>[\s\S]*?<\/a>/g)) {
+    const block = m[0];
+    if (!block.includes("tm-status-avail")) continue;                       // only "For sale"
+    const href = block.match(/href="\/gift\/([a-z0-9_]+)-(\d+)/i);
+    const name = block.match(/class="item-name">([^<]+)</);
+    const price = block.match(/tm-grid-item-value[^"]*"[^>]*>\s*([\d.,\s]+)\s*</);
+    if (!href || !name || !price) continue;
+    const value = Number(price[1].replace(/[,\s]/g, ""));
+    if (!Number.isFinite(value) || value <= 0) continue;
+    const [, slug, number] = href;
+    out.push({
+      market: "fragment", id: `${slug}-${number}`, name: decode(name[1]).trim(), number, price: value,
+      model: "", backdrop: "", symbol: "", at: now, type: "listing", enriched: false,
+      photo: `https://nft.fragment.com/gift/${slug}-${number}.medium.jpg`,
+      link: `https://fragment.com/gift/${slug}-${number}`,
+    });
+  }
+  return out;
+}
+
+// Pure: gift page -> attributes. Real markup:
+// <div class="table-cell">Model</div></td><td><div class="table-cell"><div class="table-cell-value tm-value">
+//   <a class="table-cell-value-link">Skeleton</a> <span class="tm-rarity"> 3% </span>
+export function parseAttributes(html) {
+  const out = {};
+  for (const [key, label] of [["model", "Model"], ["backdrop", "Backdrop"], ["symbol", "Symbol"]]) {
+    const row = html.match(new RegExp(`<div class="table-cell">${label}</div>\\s*</td>\\s*<td>[\\s\\S]{0,500}?table-cell-value-link">([^<]+)<`));
+    if (row) out[key] = decode(row[1]).trim().slice(0, 80);
+  }
+  return out;
+}
+
+export async function listings(now = Date.now()) {
+  let res;
+  try {
+    res = await fetch(LIST_URL, { headers: HEADERS });
+  } catch {
+    throw new Error("Fragment: сеть недоступна");
+  }
+  if (!res.ok) throw new Error(`Fragment: HTTP ${res.status}`);
+  const events = parseList(await res.text(), now);
+  if (!events.length) throw new Error("Fragment: на странице не найдено ни одного лота (формат мог измениться)");
+  return events;
+}
+
+export async function enrich(ev) {
+  try {
+    const res = await fetch(ev.link, { headers: HEADERS });
+    if (!res.ok) return false;
+    Object.assign(ev, parseAttributes(await res.text()), { enriched: true });
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,5 +1,7 @@
 import { handleUpdate } from "./bot.js";
-import { scan } from "./scan.js";
+import { scan, scanFragment } from "./scan.js";
+
+export const FRAGMENT_CRON = "1-59/2 * * * *";
 
 export default {
   // Telegram webhook: instant replies to commands and buttons.
@@ -23,8 +25,9 @@ export default {
     return new Response("ok");
   },
 
-  // Cron trigger, every minute: scan Portals and send matching lots.
-  async scheduled(_event, env, ctx) {
-    ctx.waitUntil(scan(env).catch((e) => console.log("scan failed:", e?.message ?? e)));
+  // Cron triggers: every minute Portals, every second minute Fragment (separate invocations, separate CPU budgets).
+  async scheduled(event, env, ctx) {
+    const job = event.cron === FRAGMENT_CRON ? scanFragment(env) : scan(env);
+    ctx.waitUntil(job.catch((e) => console.log("scan failed:", e?.message ?? e)));
   },
 };
