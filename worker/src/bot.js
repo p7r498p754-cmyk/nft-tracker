@@ -34,6 +34,10 @@ async function status(env, now) {
     `Фильтров: ${filters.length}`,
     `Последняя проверка: ${mins === null ? "ещё не было успешной" : `${mins} мин назад (${meta.listings} объявл., ${meta.sent} отправлено)`}`,
     `Продаж в истории оценки: ${sales}`];
+  const cat = watch.catalogOf(env);
+  lines.push(cat.collections?.length
+    ? `Каталог: ${cat.collections.length} коллекций, ${cat.allBackdrops.length} фонов, узоров для ${Object.keys(cat.symbols).length} коллекций (от ${String(cat.at).slice(0, 10)})`
+    : "Каталог ещё не загружен: в кнопках только то, что бот увидел на рынке.");
   if (meta.error) lines.push(`⚠️ Последняя ошибка (${meta.failures} подряд): ${esc(meta.error)}`);
   return lines.join("\n");
 }

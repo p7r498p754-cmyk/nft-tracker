@@ -2,6 +2,7 @@
 import { kvSet, kvJson, kvSetJson, wasSent, markSent } from "./db.js";
 import { evaluate } from "./valuation.js";
 import { esc, send, sendPhoto } from "./telegram.js";
+import bundled from "./catalog.json" with { type: "json" };
 
 export const MAX_FILTERS = 20;
 export const MAX_PER_CYCLE = 25;
@@ -129,12 +130,25 @@ export async function learn(env, events) {
 }
 
 const byName = (a, b) => a.localeCompare(b, "en", { sensitivity: "base" });
+export const catalogOf = (env) => env.CATALOG ?? bundled;
 
+const ci = (o, name) => {   // case-insensitive lookup of a collection in a name -> list map
+  const key = Object.keys(o ?? {}).find((k) => k.toLowerCase() === String(name).toLowerCase());
+  return key ? o[key] : [];
+};
+
+// Full lists come from the bundled Portals catalog; names seen on the market are added on top.
 export async function options(env, kind, collection = "") {
-  const q = collection
+  const cat = catalogOf(env);
+  let base;
+  if (kind === "nft") base = cat.collections ?? [];
+  else if (kind === "bd") base = collection && ci(cat.backdropsBy, collection).length ? ci(cat.backdropsBy, collection) : cat.allBackdrops ?? [];
+  else base = collection ? ci(cat.symbols, collection) : Object.values(cat.symbols ?? {}).flat();
+  const q = kind !== "nft" && collection
     ? env.DB.prepare("SELECT DISTINCT value FROM catalog WHERE kind=? AND lower(collection)=lower(?)").bind(kind, collection)
     : env.DB.prepare("SELECT DISTINCT value FROM catalog WHERE kind=?").bind(kind);
-  return (await q.all()).results.map((r) => r.value).sort(byName);
+  const learned = (await q.all()).results.map((r) => r.value);
+  return [...new Set([...base, ...learned])].sort(byName);
 }
 
 const draftOf = async (env) => ({ market: "portals", ...(await kvJson(env, "watch_draft", {})) });
@@ -158,7 +172,7 @@ export async function editor(env) {
 
 async function picker(env, kind, page) {
   const [, title, what] = KINDS[kind];
-  const collection = kind === "sym" ? (await draftOf(env)).name || "" : "";
+  const collection = kind === "nft" ? "" : (await draftOf(env)).name || "";
   let values = await options(env, kind, collection);
   if (kind === "sym" && !values.length && collection) values = await options(env, kind);
   await kvSetJson(env, "watch_list:" + kind, values);
@@ -176,7 +190,7 @@ async function picker(env, kind, page) {
   kb.push(nav, BACK);
   const note = kind === "sym" && collection ? ` для ${esc(collection)}` : "";
   let text = `${title}: выберите ${what}${note}. Всего вариантов: ${values.length}.`;
-  if (kind !== "nft") text += "\nСписок собран из продаж и объявлений Portals и пополняется каждую минуту.";
+  if (kind !== "nft" && !collection) text += "\nЧтобы увидеть варианты именно этой коллекции, сначала выберите её кнопкой «НФТ».";
   return [text, kb];
 }
 

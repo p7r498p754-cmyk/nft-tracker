@@ -7,6 +7,8 @@ on:
     paths:
       - 'worker/**'
       - '.github/workflows/worker.yml'
+  schedule:
+    - cron: "17 3 * * *"     # daily redeploy refreshes the catalog of collections, backdrops and patterns
   workflow_dispatch:
 
 permissions:
@@ -44,6 +46,10 @@ jobs:
           [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Добавьте секреты CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID"; exit 1; }
       - name: Check Cloudflare token and permissions
         run: node scripts/check-token.mjs
+      - name: Build catalog of collections, backdrops and patterns
+        env:
+          PORTALS_API_KEY: ${{ secrets.PORTALS_API_KEY }}
+        run: node scripts/build-catalog.mjs
       - name: Tests
         run: npm test
       - name: Prepare database
