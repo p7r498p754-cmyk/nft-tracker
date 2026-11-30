@@ -1,0 +1,21 @@
+name: explore
+# Manual, read-only: lists what the public sources and the Portals partner API offer
+# (collections, backdrops, patterns). Prints structure only, never secrets.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  explore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node worker/scripts/explore.mjs
+        env:
+          PORTALS_API_KEY: ${{ secrets.PORTALS_API_KEY }}
