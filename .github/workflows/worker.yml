@@ -30,6 +30,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       PORTALS_API_KEY: ${{ secrets.PORTALS_API_KEY }}
       OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
@@ -45,12 +46,20 @@ jobs:
         run: node scripts/check-token.mjs
       - name: Tests
         run: npm test
-      - name: Create database (once) and apply schema
+      - name: Prepare database
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
         run: |
-          npx --yes $WRANGLER d1 create nft-tracker || echo "база уже существует"
-          ID=$(npx --yes $WRANGLER d1 list --json | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=l.find(x=>x.name==="nft-tracker");if(!d){process.exit(1)}console.log(d.uuid)')
+          ID="$D1_DATABASE_ID"
+          if [ -z "$ID" ]; then
+            npx --yes $WRANGLER d1 create nft-tracker || echo "создание базы не удалось или она уже есть"
+            ID=$(npx --yes $WRANGLER d1 list --json 2>/dev/null | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=l.find(x=>x.name==="nft-tracker");if(d)console.log(d.uuid)' || true)
+          fi
+          if [ -z "$ID" ]; then
+            echo "::error::Нет базы D1. Создайте её вручную: dash.cloudflare.com → Storage & databases → D1 SQL database → Create database (имя nft-tracker), скопируйте её ID и сохраните в GitHub Variables как D1_DATABASE_ID"
+            exit 1
+          fi
           sed -i "s/REPLACED_BY_DEPLOY/$ID/" wrangler.toml
-          npx --yes $WRANGLER d1 execute nft-tracker --remote --file=schema.sql
       - name: Deploy Worker
         id: deploy
         run: |

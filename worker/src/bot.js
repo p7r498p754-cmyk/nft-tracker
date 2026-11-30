@@ -1,5 +1,5 @@
 // Telegram update handling: commands and buttons. Owner-only, like the Python bot.
-import { kvGet, kvSet, kvJson } from "./db.js";
+import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
 import * as watch from "./watch.js";
 import { answerCallback, esc, reply, send, TgError } from "./telegram.js";
 
@@ -47,6 +47,7 @@ async function screen(env, action, now) {
 }
 
 export async function handleUpdate(env, update, now = Date.now()) {
+  await ensureSchema(env);
   const owner = Number(env.OWNER_CHAT_ID);
   const cb = update.callback_query;
   if (cb) {

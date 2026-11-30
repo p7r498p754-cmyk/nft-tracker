@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { SCHEMA } from "../src/schema.js";
 
 // Minimal D1 look-alike on node:sqlite: prepare().bind().first()/all()/run() and batch().
 class Stmt {
@@ -10,9 +10,9 @@ class Stmt {
   async run() { const r = this.db.prepare(this.sql).run(...this.args); return { meta: { changes: r.changes } }; }
 }
 
-export function makeDB() {
+export function makeDB({ empty = false } = {}) {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+  if (!empty) for (const s of SCHEMA) db.exec(s);
   return {
     prepare: (sql) => new Stmt(db, sql),
     batch: async (stmts) => { for (const s of stmts) await s.run(); return []; },
@@ -22,7 +22,7 @@ export function makeDB() {
 export const OWNER = 777;
 export const NOW = Date.parse("2026-11-30T12:00:00Z");
 export const makeEnv = (extra = {}) => ({
-  DB: makeDB(), TELEGRAM_BOT_TOKEN: "123:TEST", PORTALS_API_KEY: "key", OWNER_CHAT_ID: String(OWNER),
+  DB: makeDB({ empty: extra.emptyDB }), TELEGRAM_BOT_TOKEN: "123:TEST", PORTALS_API_KEY: "key", OWNER_CHAT_ID: String(OWNER),
   WEBHOOK_SECRET: "s3cret", ...extra,
 });
 

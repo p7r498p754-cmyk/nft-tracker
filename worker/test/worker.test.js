@@ -191,3 +191,11 @@ test("status command reports the last cycle", async () => {
   assert.match(last(net).text, /Последняя проверка: 2 мин назад/);
   assert.equal(await kvGet(env, "scan_lock"), "0");
 });
+
+test("the Worker creates its own tables on first use", async () => {
+  const env = makeEnv({ emptyDB: true });
+  const net = mockNetwork({ listings: [action()] });
+  await handleUpdate(env, message("/watch Plush Pepe"), NOW);
+  assert.match(net.sent().at(-1).payload.text, /Фильтр сохранён/);
+  assert.equal((await scan(env, NOW, await fastPortals(env))).sent, 1);
+});

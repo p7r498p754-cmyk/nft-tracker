@@ -1,5 +1,5 @@
 // One monitoring cycle, run by the cron trigger every minute.
-import { kvGet, kvSet, kvJson, kvSetJson } from "./db.js";
+import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { Portals } from "./portals.js";
 import { learn, run as runWatch } from "./watch.js";
 import { HISTORY_DAYS } from "./valuation.js";
@@ -60,6 +60,7 @@ async function refreshCollections(env, now) {
 export async function scan(env, now = Date.now(), portals = new Portals(env)) {
   const owner = Number(env.OWNER_CHAT_ID);
   if (!owner) return { skipped: "no owner" };
+  await ensureSchema(env);
   const lock = Number(await kvGet(env, "scan_lock", "0"));
   if (now - lock < LOCK_MS) return { skipped: "busy" };
   await kvSet(env, "scan_lock", now);

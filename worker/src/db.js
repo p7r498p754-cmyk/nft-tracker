@@ -1,4 +1,15 @@
 // Small helpers over Cloudflare D1.
+import { SCHEMA } from "./schema.js";
+
+const ready = new WeakMap();
+// Idempotent; runs once per Worker instance.
+export function ensureSchema(env) {
+  if (!ready.has(env.DB)) {
+    const p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).catch((e) => { ready.delete(env.DB); throw e; });
+    ready.set(env.DB, p);
+  }
+  return ready.get(env.DB);
+}
 export async function kvGet(env, key, dflt = null) {
   const row = await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind(key).first();
   return row ? row.v : dflt;
