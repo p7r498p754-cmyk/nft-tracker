@@ -1,41 +1,33 @@
-// Read-only exploration: the Portals docs pages for collection/backdrop/attribute lists, plus throttled GET probes.
-const KEY = process.env.PORTALS_API_KEY ?? "";
+// Read-only exploration of Fragment and StarPrice data (structure only).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const shape = (v, depth = 0) => {
-  if (Array.isArray(v)) return `array(${v.length})` + (v.length && depth < 3 ? " of " + shape(v[0], depth + 1) : "");
-  if (v && typeof v === "object") return "{" + Object.entries(v).slice(0, 16).map(([k, x]) => `${k}: ${depth < 3 ? shape(x, depth + 1) : typeof x}`).join(", ") + "}";
-  return typeof v === "string" ? `string(${JSON.stringify(v.slice(0, 40))})` : typeof v;
-};
-const get = async (url, headers = {}) => {
+const get = async (url, opts = {}) => {
   try {
-    const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker explore)", ...headers }, redirect: "follow" });
+    const res = await fetch(url, { redirect: "follow", ...opts, headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker explore)", ...(opts.headers ?? {}) } });
     return { status: res.status, text: await res.text() };
-  } catch (e) {
-    return { status: 0, text: String(e.message ?? e) };
-  }
+  } catch (e) { return { status: 0, text: String(e.message ?? e) }; }
 };
-const strip = (html) => html
-  .replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<style[\s\S]*?<\/style>/g, " ")
-  .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-  .replace(/\s+/g, " ").trim();
 
-console.log("== DOCS ==");
-for (const page of ["get-collections-floors", "get-collections-backdrops-floors", "get-collections-attribute-floors",
-                    "get-collections-models-backgrounds-floors", "get-collections-preview"]) {
-  const r = await get(`https://docs.portals.tg/developers/api/${page}`);
-  const text = strip(r.text);
-  const at = text.search(/\b(GET|POST)\s+\/?/);
-  console.log(`\n--- ${page} (${r.status}) ---`);
-  console.log(text.slice(Math.max(0, at - 40), Math.max(0, at - 40) + 1500));
+console.log("== STARPRICE one gift (full) ==");
+{
+  const r = await get("https://starprice.net/api/v1/gifts");
+  const d = JSON.parse(r.text);
+  console.log(JSON.stringify(d.gifts[0]).slice(0, 1800));
+  console.log("rates:", JSON.stringify(d.rates));
+  console.log("size bytes:", r.text.length);
+  const markets = new Set();
+  for (const g of d.gifts) for (const o of g.offers ?? []) markets.add(o.market + "/" + o.currency);
+  console.log("markets:", [...markets].join(", "));
 }
 
-console.log("\n== PROBES (throttled) ==");
-for (const path of ["/collections/floors", "/collections/backdrops/floors", "/collections/backdrops-floors", "/collections/attribute-floors",
-                    "/collections/attributes/floors", "/collections/models-backgrounds/floors", "/collections/models-backgrounds-floors",
-                    "/collections/preview"]) {
-  await sleep(1300);
-  const r = await get("https://portal-market.com/partners" + path, { accept: "application/json", authorization: "partners " + KEY });
-  let info;
-  try { info = shape(JSON.parse(r.text)); } catch { info = r.text.slice(0, 80).replace(/\s+/g, " "); }
-  console.log(`${r.status} ${path} -> ${info.slice(0, 700)}`);
+console.log("\n== FRAGMENT list pages ==");
+for (const url of ["https://fragment.com/gifts?sort=listed&filter=sale", "https://fragment.com/gifts/plushpepe?sort=listed&filter=sale"]) {
+  const r = await get(url);
+  console.log(`\n--- ${url} -> ${r.status}, ${r.text.length} bytes`);
+  const items = r.text.match(/<a[^>]*class="[^"]*tm-grid-item[^"]*"[\s\S]*?<\/a>/g) ?? [];
+  console.log("grid items:", items.length);
+  for (const it of items.slice(0, 2)) console.log(it.replace(/\s+/g, " ").slice(0, 900));
+  const api = r.text.match(/"apiUrl"\s*:\s*"[^"]+"/);
+  console.log("apiUrl:", api ? api[0] : "none");
+  const hash = r.text.match(/hash=([0-9a-f]{10,})/);
+  console.log("page has api hash:", Boolean(hash));
 }
