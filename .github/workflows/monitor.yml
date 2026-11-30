@@ -1,14 +1,9 @@
 name: monitor
+# LEGACY: the bot now runs on Cloudflare Workers (see worker.yml). This job polls Telegram with
+# getUpdates, which conflicts with the Worker's webhook, so it only runs when started by hand.
 # Free hosting: GitHub Actions on a PUBLIC repository (standard runners are free there).
 # GitHub schedules are best-effort: runs can be delayed and are NOT real-time.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'nft_tracker/**'
-      - '.github/workflows/monitor.yml'
-  schedule:
-    - cron: "4-59/10 * * * *"     # about every 10 minutes (off the congested :00 slot)
   workflow_dispatch:
     inputs:
       check_delivery:

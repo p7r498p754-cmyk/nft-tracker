@@ -1,0 +1,107 @@
+// One monitoring cycle, run by the cron trigger every minute.
+import { kvGet, kvSet, kvJson, kvSetJson } from "./db.js";
+import { Portals } from "./portals.js";
+import { learn, run as runWatch } from "./watch.js";
+import { HISTORY_DAYS } from "./valuation.js";
+import { send, TgError } from "./telegram.js";
+
+const LISTING_PAGES = 5;
+const NOTICE_COOLDOWN = 12 * 3600e3;
+const FAILURES_BEFORE_NOTICE = 5;
+const LOCK_MS = 120e3;
+const DAY = 86400e3;
+
+async function addSales(env, sold) {
+  let stmts = sold.map((s) => env.DB.prepare("INSERT OR IGNORE INTO sales VALUES (?,?,?,?,?,?,?,?)")
+    .bind(`${s.id}|${s.at}|${s.price}`, s.id, s.name, s.model, s.backdrop, s.symbol, s.price, s.at));
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
+
+export async function loadSales(env, now) {
+  const rows = (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE at>? LIMIT 6000")
+    .bind(now - HISTORY_DAYS * DAY).all()).results;
+  return rows.map((r) => ({ id: r.gift_id, name: r.name, model: r.model, backdrop: r.backdrop, symbol: r.symbol,
+                            price: r.price, at: r.at, type: "purchase", market: "portals" }));
+}
+
+async function notice(env, key, text, now) {
+  const last = Number(await kvGet(env, "notice:" + key, "0"));
+  if (now - last < NOTICE_COOLDOWN) return;
+  try {
+    await send(env, Number(env.OWNER_CHAT_ID), text);
+    await kvSet(env, "notice:" + key, now);
+  } catch (e) {
+    if (!(e instanceof TgError)) throw e;
+  }
+}
+
+async function prune(env, now) {
+  if (now - Number(await kvGet(env, "pruned_at", "0")) < 6 * 3600e3) return;
+  const cutoff = now - (HISTORY_DAYS + 1) * DAY;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sales WHERE at<?").bind(cutoff),
+    env.DB.prepare("DELETE FROM sent WHERE at<?").bind(Math.floor(cutoff / 1000)),
+  ]);
+  await kvSet(env, "pruned_at", now);
+}
+
+// Collection names from the public StarPrice catalog (daily, best effort).
+async function refreshCollections(env, now) {
+  if (now - Number(await kvGet(env, "collections_at", "0")) < DAY) return;
+  await kvSet(env, "collections_at", now);
+  try {
+    const res = await fetch("https://starprice.net/api/v1/gifts");
+    const data = await res.json();
+    const names = (data?.gifts ?? []).map((g) => g?.name).filter((n) => typeof n === "string" && n);
+    await learn(env, names.map((name) => ({ name })));
+  } catch { /* the catalog also fills from market data */ }
+}
+
+export async function scan(env, now = Date.now(), portals = new Portals(env)) {
+  const owner = Number(env.OWNER_CHAT_ID);
+  if (!owner) return { skipped: "no owner" };
+  const lock = Number(await kvGet(env, "scan_lock", "0"));
+  if (now - lock < LOCK_MS) return { skipped: "busy" };
+  await kvSet(env, "scan_lock", now);
+  const meta = await kvJson(env, "cycle", {});
+  const rep = { listings: 0, sent: 0, newSales: 0, error: null };
+  try {
+    const sold = await portals.purchases(2);
+    await addSales(env, sold);
+    rep.newSales = sold.length;
+    const checkpoint = Number(await kvGet(env, "last_listing_at", "0"));
+    const maxAge = 45 * 60e3;
+    const since = Math.max(now - maxAge, checkpoint);
+    const listings = await portals.listings(LISTING_PAGES, since);
+    rep.listings = listings.length;
+    await learn(env, [...listings, ...sold]);
+    await refreshCollections(env, now);
+    const active = (await kvGet(env, "active", "1")) === "1";
+    let failed = false;
+    if (active) {
+      const needDiscount = (await kvJson(env, "watch_filters", [])).some((f) => f.discount);
+      const sales = needDiscount ? await loadSales(env, now) : null;
+      const out = await runWatch(env, portals, listings, sales, now, owner);
+      rep.sent = out.sent;
+      if (out.error) { rep.error = out.error; failed = true; }
+    }
+    const newest = Math.max(0, ...listings.filter((e) => e.at <= now).map((e) => e.at));
+    if (!portals.truncated && !failed && newest >= since) await kvSet(env, "last_listing_at", newest);
+    await prune(env, now);
+  } catch (e) {
+    rep.error = e?.message ?? String(e);
+  } finally {
+    await kvSet(env, "scan_lock", 0);
+  }
+  if (rep.error) {
+    meta.failures = (meta.failures ?? 0) + 1;
+    meta.error = rep.error;
+    if (meta.failures >= FAILURES_BEFORE_NOTICE) {
+      await notice(env, "scan_error", `⚠️ Мониторинг недоступен уже ${meta.failures} проверок подряд: ${rep.error}`, now);
+    }
+  } else {
+    Object.assign(meta, { error: null, failures: 0, ok_at: now, listings: rep.listings, sent: rep.sent });
+  }
+  await kvSetJson(env, "cycle", meta);
+  return rep;
+}

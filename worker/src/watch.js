@@ -1,0 +1,284 @@
+// Filters («Подарок найден»), button editor, cards. Port of watch.py.
+import { kvSet, kvJson, kvSetJson, wasSent, markSent } from "./db.js";
+import { evaluate } from "./valuation.js";
+import { esc, send, sendPhoto } from "./telegram.js";
+
+export const MAX_FILTERS = 20;
+export const MAX_PER_CYCLE = 25;
+const PAGE = 12;
+const MARKET_URL = "https://t.me/portals";
+const FIELDS = { "модель": "model", model: "model", "фон": "backdrop", backdrop: "backdrop",
+                 "узор": "symbol", "символ": "symbol", symbol: "symbol", "до": "max", max: "max" };
+export const KINDS = { nft: ["name", "🎁 НФТ", "коллекцию"], bd: ["backdrop", "🎨 Фон", "фон"], sym: ["symbol", "🔹 Узор", "узор"] };
+export const DISCOUNTS = [10, 20, 30, 40, 50, 60];
+export const MARKETS = { portals: "Portals", telegram: "Telegram Маркет", fragment: "Fragment" };
+const AVAILABLE = new Set(["portals"]);
+export const USAGE = "Добавить фильтр:\n<code>/watch Plush Pepe</code>\n" +
+  "<code>/watch Plush Pepe | модель Pepe with Heart | фон Dusty Rose | узор Coconut | до 150</code>\n" +
+  "<code>/watch * | до 5</code> — любая коллекция дешевле 5\n" +
+  "Названия пишутся так же, как на Portals (обычно по-английски). Регистр не важен.";
+
+const BACK = [{ text: "⬅️ Назад", callback_data: "wf:home" }];
+const rand = () => Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+export const filters = (env) => kvJson(env, "watch_filters", []).then((v) => (Array.isArray(v) ? v : []));
+const saveFilters = (env, items) => kvSetJson(env, "watch_filters", items);
+
+export function parse(text) {
+  const parts = text.replaceAll(";", "|").split("|").map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) throw new Error("Укажите коллекцию или «*».");
+  const name = parts[0].slice(0, 64);
+  const item = { id: rand(), name: name === "*" ? "" : name };
+  for (const part of parts.slice(1)) {
+    const space = part.indexOf(" ");
+    const word = space < 0 ? part : part.slice(0, space);
+    const value = space < 0 ? "" : part.slice(space + 1).trim();
+    const field = FIELDS[word.toLowerCase()];
+    if (!field || !value) throw new Error(`Не понял «${esc(part.slice(0, 40))}». Поля: модель, фон, узор, до.`);
+    if (field === "max") {
+      const n = Number(value.replace(",", "."));
+      if (!Number.isFinite(n) || n <= 0) throw new Error("После «до» нужно положительное число.");
+      item.max = String(n);
+    } else item[field] = value.slice(0, 64);
+  }
+  if (!item.name && !item.max && !item.model && !item.backdrop && !item.symbol) {
+    throw new Error("Фильтр «*» без условий присылал бы каждый лот. Добавьте хотя бы «до цена».");
+  }
+  return item;
+}
+
+export async function add(env, text) {
+  const items = await filters(env);
+  if (items.length >= MAX_FILTERS) return `Можно сохранить до ${MAX_FILTERS} фильтров. Удалите лишние в /watch.`;
+  let item;
+  try {
+    item = parse(text);
+  } catch (e) {
+    return `⚠️ ${e.message}\n\n${USAGE}`;
+  }
+  items.push(item);
+  await saveFilters(env, items);
+  return "✅ Фильтр сохранён: " + describe(item) + "\nНовые подходящие лоты придут в течение минуты.";
+}
+
+export async function remove(env, id) {
+  await saveFilters(env, (await filters(env)).filter((f) => f.id !== id));
+}
+
+export function describe(item) {
+  const bits = [`<b>${esc(item.name || "любая коллекция")}</b>`];
+  for (const [f, label] of [["model", "модель"], ["backdrop", "фон"], ["symbol", "узор"]]) {
+    if (item[f]) bits.push(`${label} ${esc(item[f])}`);
+  }
+  if (item.max) bits.push(`до ${esc(item.max)}`);
+  if (item.discount) bits.push(`скидка от ${Number(item.discount)}%`);
+  if (item.market && item.market !== "portals") bits.push(MARKETS[item.market] ?? esc(item.market));
+  return bits.join(" · ");
+}
+
+export async function menu(env) {
+  const items = await filters(env);
+  const lines = items.length
+    ? ["🎯 <b>Ваши фильтры</b>", "", ...items.map((f, i) => `${i + 1}. ${describe(f)}`)]
+    : ["🎯 <b>Фильтров пока нет</b>"];
+  lines.push("", "Нажмите «➕ Новый фильтр» или добавьте текстом:", USAGE);
+  const kb = [[{ text: "➕ Новый фильтр", callback_data: "wf:home" }],
+    ...items.map((f, i) => [{ text: `❌ Удалить ${i + 1}`, callback_data: "watch:del:" + f.id }]),
+    [{ text: "⬅️ Меню", callback_data: "menu:main" }]];
+  return [lines.join("\n"), kb];
+}
+
+const norm = (s) => String(s ?? "").trim().toLowerCase();
+
+export function matches(ev, f, sales, now, margin = 10) {
+  if ((f.market || "portals") !== ev.market) return false;
+  for (const [field, attr] of [["name", "name"], ["model", "model"], ["backdrop", "backdrop"], ["symbol", "symbol"]]) {
+    if (f[field] && norm(ev[attr]) !== norm(f[field])) return false;
+  }
+  if (f.max && ev.price > Number(f.max)) return false;
+  if (f.discount && !(sales && evaluate(ev, sales, Number(f.discount), now, margin))) return false;
+  return true;
+}
+
+const fmtPrice = (p, unit) => `${+p} ${unit}`;
+
+export function card(ev, unit) {
+  return ["🎯 <b>Подарок найден</b>",
+    `<b>${esc(ev.name)}</b>${ev.number ? " #" + esc(ev.number) : ""}`,
+    `<b>${esc(fmtPrice(ev.price, unit))}</b>`, "",
+    `🎨 Фон: ${esc(ev.backdrop || "—")}`, `🧩 Модель: ${esc(ev.model || "—")}`,
+    `🔹 Узор: ${esc(ev.symbol || "—")}`, "🏪 Маркет: Portals"].join("\n");
+}
+
+const cardKeyboard = () => [[{ text: "Открыть на Portals ↗", url: MARKET_URL }],
+  [{ text: "⚙️ Изменить фильтр", callback_data: "watch:menu" }]];
+
+// --- catalog of names for the pickers -------------------------------------------------
+export async function learn(env, events) {
+  const stmts = [];
+  const add = (kind, collection, value) => stmts.push(
+    env.DB.prepare("INSERT OR IGNORE INTO catalog VALUES (?,?,?)").bind(kind, collection, value));
+  for (const e of events) {
+    const name = (e.name || "").trim();
+    if (!name || name.toLowerCase() === "unknown") continue;
+    add("nft", "", name);
+    if (e.backdrop?.trim()) add("bd", name, e.backdrop.trim());
+    if (e.symbol?.trim()) add("sym", name, e.symbol.trim());
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
+
+const byName = (a, b) => a.localeCompare(b, "en", { sensitivity: "base" });
+
+export async function options(env, kind, collection = "") {
+  const q = collection
+    ? env.DB.prepare("SELECT DISTINCT value FROM catalog WHERE kind=? AND lower(collection)=lower(?)").bind(kind, collection)
+    : env.DB.prepare("SELECT DISTINCT value FROM catalog WHERE kind=?").bind(kind);
+  return (await q.all()).results.map((r) => r.value).sort(byName);
+}
+
+const draftOf = async (env) => ({ market: "portals", ...(await kvJson(env, "watch_draft", {})) });
+const saveDraft = (env, d) => kvSetJson(env, "watch_draft", d);
+
+export async function editor(env) {
+  const d = await draftOf(env);
+  const rows = [["🎁 НФТ", d.name || "любая коллекция"], ["🎨 Фон", d.backdrop || "любой"], ["🔹 Узор", d.symbol || "любой"],
+    ["📉 Скидка", d.discount ? `от ${d.discount}%` : "не важна"], ["🏪 Маркет", MARKETS[d.market] ?? "Portals"]];
+  let text = "🎯 <b>Новый фильтр</b>\n\n" + rows.map(([k, v]) => `${k}: <b>${esc(v)}</b>`).join("\n");
+  if (d.max) text += `\n💰 Цена: до <b>${esc(d.max)}</b>`;
+  text += "\n\nВыберите условия кнопками и нажмите «Сохранить». Скидка считается к медиане недавних продаж " +
+    "такой же модели; если продаж мало, лот с фильтром по скидке не придёт.";
+  return [text, [
+    [{ text: "🎁 НФТ", callback_data: "wf:list:nft:0" }, { text: "🎨 Фон", callback_data: "wf:list:bd:0" },
+     { text: "🔹 Узор", callback_data: "wf:list:sym:0" }],
+    [{ text: "📉 Скидка", callback_data: "wf:disc" }, { text: "🏪 Маркет", callback_data: "wf:mkt" }],
+    [{ text: "✅ Сохранить фильтр", callback_data: "wf:save" }, { text: "♻️ Сбросить", callback_data: "wf:reset" }],
+    [{ text: "📋 Мои фильтры", callback_data: "watch:menu" }]]];
+}
+
+async function picker(env, kind, page) {
+  const [, title, what] = KINDS[kind];
+  const collection = kind === "sym" ? (await draftOf(env)).name || "" : "";
+  let values = await options(env, kind, collection);
+  if (kind === "sym" && !values.length && collection) values = await options(env, kind);
+  await kvSetJson(env, "watch_list:" + kind, values);
+  const pages = Math.max(1, Math.ceil(values.length / PAGE));
+  page = Math.min(Math.max(page, 0), pages - 1);
+  const chunk = values.slice(page * PAGE, (page + 1) * PAGE);
+  const kb = [[{ text: kind === "nft" ? "Любая" : "Любой", callback_data: `wf:pick:${kind}:-1` }]];
+  for (let i = 0; i < chunk.length; i += 2) {
+    kb.push(chunk.slice(i, i + 2).map((v, j) => ({ text: v.slice(0, 30), callback_data: `wf:pick:${kind}:${page * PAGE + i + j}` })));
+  }
+  const nav = [];
+  if (page > 0) nav.push({ text: "◀️", callback_data: `wf:list:${kind}:${page - 1}` });
+  nav.push({ text: `${page + 1}/${pages}`, callback_data: `wf:list:${kind}:${page}` });
+  if (page < pages - 1) nav.push({ text: "▶️", callback_data: `wf:list:${kind}:${page + 1}` });
+  kb.push(nav, BACK);
+  const note = kind === "sym" && collection ? ` для ${esc(collection)}` : "";
+  let text = `${title}: выберите ${what}${note}. Всего вариантов: ${values.length}.`;
+  if (kind !== "nft") text += "\nСписок собран из продаж и объявлений Portals и пополняется каждую минуту.";
+  return [text, kb];
+}
+
+// Returns [text, keyboard] for wf:* buttons, or null.
+export async function onCallback(env, data) {
+  const p = data.split(":");
+  if (data === "wf:home") return editor(env);
+  if (data === "wf:reset") { await kvSet(env, "watch_draft", "{}"); return editor(env); }
+  if (p.length === 4 && p[1] === "list" && KINDS[p[2]] && /^\d+$/.test(p[3])) return picker(env, p[2], Number(p[3]));
+  if (p.length === 4 && p[1] === "pick" && KINDS[p[2]]) {
+    const field = KINDS[p[2]][0];
+    const idx = Number(p[3]);
+    const values = await kvJson(env, "watch_list:" + p[2], []);
+    if (!Number.isInteger(idx) || idx >= values.length) return editor(env);
+    const d = await draftOf(env);
+    if (idx >= 0) d[field] = values[idx]; else delete d[field];
+    if (p[2] === "nft") delete d.symbol;   // patterns differ between collections
+    await saveDraft(env, d);
+    return editor(env);
+  }
+  if (data === "wf:disc") {
+    const kb = [[{ text: "Не важна", callback_data: "wf:d:0" }],
+      ...[0, 3].map((i) => DISCOUNTS.slice(i, i + 3).map((v) => ({ text: `от ${v}%`, callback_data: `wf:d:${v}` }))), BACK];
+    return ["📉 Минимальная скидка к рыночной оценке:", kb];
+  }
+  if (p.length === 3 && p[1] === "d" && /^\d+$/.test(p[2])) {
+    const d = await draftOf(env);
+    if (DISCOUNTS.includes(Number(p[2]))) d.discount = Number(p[2]); else delete d.discount;
+    await saveDraft(env, d);
+    return editor(env);
+  }
+  if (data === "wf:mkt") {
+    return ["🏪 Маркет. Сейчас подключён Portals. Telegram Маркет и Fragment появятся позже.",
+      [...Object.entries(MARKETS).map(([m, label]) => [{ text: (AVAILABLE.has(m) ? "" : "⏳ ") + label, callback_data: "wf:m:" + m }]), BACK]];
+  }
+  if (p.length === 3 && p[1] === "m" && MARKETS[p[2]]) {
+    if (!AVAILABLE.has(p[2])) {
+      const [text, kb] = await editor(env);
+      return [`⏳ ${MARKETS[p[2]]} пока не подключён.\n\n${text}`, kb];
+    }
+    const d = await draftOf(env);
+    d.market = p[2];
+    await saveDraft(env, d);
+    return editor(env);
+  }
+  if (data === "wf:save") {
+    const d = await draftOf(env);
+    if (!["name", "backdrop", "symbol", "discount", "max"].some((k) => d[k])) {
+      const [text, kb] = await editor(env);
+      return ["⚠️ Выберите хотя бы одно условие, иначе бот присылал бы каждый лот.\n\n" + text, kb];
+    }
+    const items = await filters(env);
+    if (items.length >= MAX_FILTERS) return [`Можно сохранить до ${MAX_FILTERS} фильтров. Удалите лишние.`, (await menu(env))[1]];
+    const item = { id: rand() };
+    for (const k of ["name", "backdrop", "symbol", "discount", "max", "market"]) if (d[k]) item[k] = d[k];
+    items.push(item);
+    await saveFilters(env, items);
+    await kvSet(env, "watch_draft", "{}");
+    const [text, kb] = await menu(env);
+    return ["✅ Фильтр сохранён: " + describe(item) + "\n\n" + text, kb];
+  }
+  return null;
+}
+
+// --- alerts ------------------------------------------------------------------------------
+export async function run(env, portals, listings, sales, now, chat, { maxAgeMin = 45, unit = "GRAM" } = {}) {
+  const items = await filters(env);
+  if (!items.length || !chat) return { sent: 0, error: null };
+  const maxAge = maxAgeMin * 60e3;
+  const found = new Map();
+  for (const ev of [...listings].sort((a, b) => a.at - b.at)) {
+    if (now - ev.at > maxAge || ev.at > now + 5 * 60e3) continue;
+    const sid = `watch:${ev.market}:${ev.id}:${+ev.price}`;
+    if (found.has(sid) || (await wasSent(env, sid))) continue;
+    if (items.some((f) => matches(ev, f, sales, now))) found.set(sid, ev);
+  }
+  const pending = [...found].slice(0, MAX_PER_CYCLE);
+  if (!pending.length) return { sent: 0, error: null };
+  let verified;
+  try {
+    verified = await portals.verify(pending.map(([, e]) => e));
+  } catch (e) {
+    return { sent: 0, error: `Проверка лотов для фильтров: ${e.message}` };
+  }
+  let sent = 0;
+  let error = null;
+  for (const [sid, ev] of pending) {
+    if (!verified.get(`${ev.id}|${ev.price}`)) continue;
+    const text = card(ev, unit);
+    const kb = cardKeyboard();
+    try {
+      if (ev.photo) {
+        try { await sendPhoto(env, chat, ev.photo, text, kb); }
+        catch (e) { if (e.code !== 400) throw e; await send(env, chat, text, kb); }
+      } else await send(env, chat, text, kb);
+    } catch (e) {
+      error = e.message;
+      if (e.code === null) await markSent(env, sid, now);   // unknown outcome: never risk a duplicate
+      break;
+    }
+    await markSent(env, sid, now);
+    sent++;
+  }
+  return { sent, error };
+}

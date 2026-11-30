@@ -1,11 +1,5 @@
 name: telegram-commands
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'nft_tracker/bot.py'
-      - 'nft_tracker/__main__.py'
-      - '.github/workflows/telegram-commands.yml'
   workflow_dispatch:
 
 permissions:
