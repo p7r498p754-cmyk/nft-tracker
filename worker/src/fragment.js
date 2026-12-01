@@ -14,7 +14,8 @@ export function parseList(html, now = Date.now()) {
     if (!block.includes("tm-status-avail")) continue;                       // only "For sale"
     const href = block.match(/href="\/gift\/([a-z0-9_]+)-(\d+)/i);
     const name = block.match(/class="item-name">([^<]+)</);
-    const price = block.match(/tm-grid-item-value[^"]*"[^>]*>\s*([\d.,\s]+)\s*</);
+    // The price cell is `tm-grid-item-value tm-value ...` (not the `...-values` container) and must start with a digit.
+    const price = block.match(/class="tm-grid-item-value tm-value[^"]*"[^>]*>\s*(\d[\d.,\s]*?)\s*</);
     if (!href || !name || !price) continue;
     const value = Number(price[1].replace(/[,\s]/g, ""));
     if (!Number.isFinite(value) || value <= 0) continue;

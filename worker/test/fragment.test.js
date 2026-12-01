@@ -116,3 +116,19 @@ test("an unexpected Fragment page is described in the error (title, size, start 
   assert.match(rep.error, /Checking your browser/);
   assert.doesNotMatch(rep.error, /x\(\)/);
 });
+
+// Exact markup copied from the live page (whitespace collapsed to single spaces, as logged by the explore run).
+const REAL_ITEMS = `<a href="/gift/luckylocket-3005?collection=all&sort=listed&filter=sale" class="tm-grid-item"> <div class="tm-grid-item-thumb"> <img src="https://nft.fragment.com/gift/luckylocket-3005.medium.jpg" class="tm-grid-thumb"/> <div class="tm-grid-item-num thin-only"> #3005 </div> <div class="tm-grid-item-desc thin-only"></div> </div> <div class="tm-grid-item-content"> <div class="tm-grid-item-name wide-only"> <span class="item-name">Lucky Locket</span> <span class="item-num">&nbsp;#3005</span> </div> <div class="tm-grid-item-desc wide-only"> </div> <div class="tm-grid-item-values"> <div class="tm-grid-item-value tm-value icon-before icon-ton">48</div> <div class="tm-grid-item-status tm-status-avail">For sale</div> </div> </div> </a>
+<a href="/gift/moodpack-48447?collection=all&sort=listed&filter=sale" class="tm-grid-item"> <div class="tm-grid-item-thumb"> <div class="tm-grid-item-num thin-only"> #48447 </div> </div> <div class="tm-grid-item-content"> <div class="tm-grid-item-name wide-only"> <span class="item-name">Mood Pack</span> <span class="item-num">&nbsp;#48447</span> </div> <div class="tm-grid-item-values"> <div class="tm-grid-item-value tm-value icon-before icon-ton">1 250.5</div> <div class="tm-grid-item-status tm-status-avail">For sale</div> </div> </div> </a>`;
+
+test("parseList handles the live page whitespace (regression: price parsed as empty)", () => {
+  const events = parseList(`<div class="tm-grid">\n  ${REAL_ITEMS.replace(/<\/a>\n/, "</a>\n\n   ")}\n</div>`, NOW);
+  assert.equal(events.length, 2);
+  assert.deepEqual([events[0].id, events[0].name, events[0].price], ["luckylocket-3005", "Lucky Locket", 48]);
+  assert.deepEqual([events[1].id, events[1].price], ["moodpack-48447", 1250.5]);
+});
+
+test("parseList: newlines and indentation between tags do not break the price", () => {
+  const spaced = REAL_ITEMS.replaceAll("> <", ">\n      <");
+  assert.equal(parseList(spaced, NOW).map((e) => e.price).join(), "48,1250.5");
+});
