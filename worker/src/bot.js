@@ -62,7 +62,7 @@ async function homeScreen(env, now, notice = "") {
 
 async function statusScreen(env, now) {
   const h = await health(env, now);
-  const sales = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;
+  const sales = (await kvJson(env, "sales_count", null))?.n ?? "—";    // counted every 6 hours, not on every /status
   const cat = watch.catalogOf(env);
   const floors = await kvJson(env, "floors", null);
   const rates = await kvJson(env, "rates", null);
@@ -75,7 +75,7 @@ async function statusScreen(env, now) {
   else if (h.fr?.error) lines.push(`⚠️ ${esc(h.fr.error)} (${h.fr.failures} подряд)`);
   else if (h.fr?.ok_at) lines.push(`Проверка ${minutes(now - h.fr.ok_at)} мин назад · лотов на странице ${h.fr.listings}`);
   lines.push("", "<b>Данные</b>",
-    `Продаж для оценки: ${sales}`,
+    `Продаж для оценки: ≈${sales}`,
     cat.collections?.length
       ? `Каталог: ${cat.collections.length} коллекций, ${cat.allBackdrops.length} фонов, узоры для ${Object.keys(cat.symbols).length} коллекций (от ${String(cat.at).slice(0, 10)})`
       : "Каталог ещё не загружен: в кнопках только то, что бот увидел на рынке.",

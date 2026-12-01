@@ -35,6 +35,18 @@ export async function wasSent(env, sid) {
   return (await env.DB.prepare("SELECT 1 AS x FROM sent WHERE sid=?").bind(sid).first()) !== null;
 }
 
+// Which of these sids were already sent: one indexed query per 50 instead of one per lot.
+export async function sentSet(env, sids) {
+  const out = new Set();
+  const list = [...new Set(sids)];
+  for (let i = 0; i < list.length; i += 50) {
+    const part = list.slice(i, i + 50);
+    const rows = (await env.DB.prepare(`SELECT sid FROM sent WHERE sid IN (${part.map(() => "?").join(",")})`).bind(...part).all()).results;
+    for (const r of rows) out.add(r.sid);
+  }
+  return out;
+}
+
 export async function markSent(env, sid, now) {
   await env.DB.prepare("INSERT OR IGNORE INTO sent(sid,at) VALUES(?,?)").bind(sid, Math.floor(now / 1000)).run();
 }

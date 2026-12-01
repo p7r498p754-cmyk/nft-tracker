@@ -18,12 +18,13 @@ async function addSales(env, sold) {
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
 }
 
-export async function loadSales(env, now) {
-  const rows = (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE at>? LIMIT 6000")
-    .bind(now - HISTORY_DAYS * DAY).all()).results;
+// Recent sales of one collection (indexed by name, at): only for lots that a discount filter is considering.
+export const salesLoader = (env, now) => async (name) => {
+  const rows = (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE name=? AND at>? LIMIT 2000")
+    .bind(name, now - HISTORY_DAYS * DAY).all()).results;
   return rows.map((r) => ({ id: r.gift_id, name: r.name, model: r.model, backdrop: r.backdrop, symbol: r.symbol,
                             price: r.price, at: r.at, type: "purchase", market: "portals" }));
-}
+};
 
 async function notice(env, key, text, now) {
   const last = Number(await kvGet(env, "notice:" + key, "0"));
@@ -43,6 +44,8 @@ async function prune(env, now) {
     env.DB.prepare("DELETE FROM sales WHERE at<?").bind(cutoff),
     env.DB.prepare("DELETE FROM sent WHERE at<?").bind(Math.floor(cutoff / 1000)),
   ]);
+  const n = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;     // once per 6 hours, shown in /status
+  await kvSetJson(env, "sales_count", { n, at: now });
   await kvSet(env, "pruned_at", now);
 }
 
@@ -94,9 +97,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     const active = (await kvGet(env, "active", "1")) === "1";
     let failed = false;
     if (active) {
-      const needDiscount = (await kvJson(env, "watch_filters", [])).some((f) => f.discount);
-      const sales = needDiscount ? await loadSales(env, now) : null;
-      const out = await runWatch(env, portals, listings, sales, now, owner);
+      const out = await runWatch(env, portals, listings, salesLoader(env, now), now, owner);
       rep.sent = out.sent;
       if (out.error) { rep.error = out.error; failed = true; }
     }
@@ -136,9 +137,7 @@ export async function scanFragment(env, now = Date.now(), listFn = fragment.list
     rep.listings = events.length;
     await learn(env, events);
     const first = (await kvGet(env, "fragment_init", "0")) !== "1";
-    const needDiscount = items.some((f) => f.discount);
-    const sales = needDiscount ? await loadSales(env, now) : null;
-    const out = await runWatch(env, null, events, sales, now, owner, { silent: first });
+    const out = await runWatch(env, null, events, salesLoader(env, now), now, owner, { silent: first });
     rep.sent = out.sent;
     if (first) {      // baseline: everything listed right now counts as already seen, not as news
       const { markSent } = await import("./db.js");

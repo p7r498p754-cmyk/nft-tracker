@@ -1,7 +1,23 @@
 import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
+import { answerCallback, send } from "./telegram.js";
 
 export const FRAGMENT_CRON = "1-59/2 * * * *";
+
+// When the free database refuses work (daily limit), still tell the owner what is going on.
+async function explainOutage(env, update, error) {
+  if (!/D1_ERROR/.test(String(error?.message ?? ""))) return;
+  const chat = update.message?.chat?.id ?? update.callback_query?.message?.chat?.id;
+  if (chat !== Number(env.OWNER_CHAT_ID)) return;
+  const limit = /limit/i.test(error.message);
+  const text = limit
+    ? "⚠️ Бесплатная база Cloudflare исчерпала дневной лимит чтения. Меню и уведомления вернутся после 00:00 UTC (03:00 МСК). Расход базы уже уменьшен, чтобы это не повторялось."
+    : "⚠️ База Cloudflare временно не отвечает. Попробуйте через минуту.";
+  try {
+    if (update.callback_query?.id) await answerCallback(env, String(update.callback_query.id), "⚠️ База временно недоступна");
+    await send(env, chat, text);
+  } catch { /* nothing more we can do */ }
+}
 
 export default {
   // Telegram webhook: instant replies to commands and buttons.
@@ -21,6 +37,7 @@ export default {
     } catch (e) {
       // Answer 200 anyway: a retry storm from Telegram is worse than one lost reply.
       console.log("update failed:", e?.message ?? e);
+      await explainOutage(env, update, e);
     }
     return new Response("ok");
   },

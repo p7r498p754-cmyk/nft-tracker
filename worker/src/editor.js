@@ -87,10 +87,34 @@ const ci = (o, name) => {
   return key ? o[key] : [];
 };
 
+// The bundled catalog already lists almost everything, so only names it lacks are written (D1 has a daily row budget).
+const knownSets = new Map();
+const rememberedBy = new WeakMap();    // per database and Worker instance: rows already written
+function known(cat, kind, collection, value) {
+  const key = `${kind}|${collection}`;
+  let set = knownSets.get(key);
+  if (!set || set.cat !== cat) {
+    const list = kind === "nft" ? cat.collections : kind === "bd" ? cat.allBackdrops
+      : kind === "sym" ? cat.symbols?.[collection] : cat.models?.[collection];
+    set = new Set((list ?? []).map((v) => String(v).toLowerCase()));
+    set.cat = cat;
+    knownSets.set(key, set);
+  }
+  return set.has(String(value).toLowerCase());
+}
+
 export async function learn(env, events) {
+  const cat = catalogOf(env);
+  let remembered = rememberedBy.get(env.DB);
+  if (!remembered) rememberedBy.set(env.DB, remembered = new Set());
   const stmts = [];
-  const put = (kind, collection, value) => stmts.push(
-    env.DB.prepare("INSERT OR IGNORE INTO catalog VALUES (?,?,?)").bind(kind, collection, value));
+  const keys = [];
+  const put = (kind, collection, value) => {
+    const key = `${kind}|${collection}|${value}`;
+    if (remembered.has(key) || keys.includes(key) || known(cat, kind, collection, value)) return;
+    keys.push(key);
+    stmts.push(env.DB.prepare("INSERT OR IGNORE INTO catalog VALUES (?,?,?)").bind(kind, collection, value));
+  };
   for (const e of events) {
     const name = (e.name || "").trim();
     if (!name || name.toLowerCase() === "unknown") continue;
@@ -99,7 +123,10 @@ export async function learn(env, events) {
     if (e.symbol?.trim()) put("sym", name, e.symbol.trim());
     if (e.model?.trim()) put("mdl", name, e.model.trim());
   }
-  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  for (let i = 0; i < stmts.length; i += 50) {
+    await env.DB.batch(stmts.slice(i, i + 50));
+    for (const k of keys.slice(i, i + 50)) remembered.add(k);       // only after the write succeeded
+  }
 }
 
 // Full lists come from the bundled Portals catalog; names seen on the market are added on top.
@@ -110,8 +137,8 @@ export async function options(env, kind, collection = "") {
   else if (kind === "bd") base = collection && ci(cat.backdropsBy, collection).length ? ci(cat.backdropsBy, collection) : cat.allBackdrops ?? [];
   else if (kind === "mdl") base = collection ? ci(cat.models, collection) : [];
   else base = collection ? ci(cat.symbols, collection) : Object.values(cat.symbols ?? {}).flat();
-  const q = kind !== "nft" && collection
-    ? env.DB.prepare("SELECT DISTINCT value FROM catalog WHERE kind=? AND lower(collection)=lower(?)").bind(kind, collection)
+  const q = kind === "nft" || collection      // exact match: uses the primary key, reads only the matching rows
+    ? env.DB.prepare("SELECT value FROM catalog WHERE kind=? AND collection=?").bind(kind, kind === "nft" ? "" : collection)
     : env.DB.prepare("SELECT DISTINCT value FROM catalog WHERE kind=?").bind(kind);
   const learned = kind === "mdl" && !collection ? [] : (await q.all()).results.map((r) => r.value);
   return [...new Set([...base, ...learned])].sort(byName);
