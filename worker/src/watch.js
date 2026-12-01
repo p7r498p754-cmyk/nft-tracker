@@ -1,11 +1,11 @@
 // Matching lots against filters and sending «🎯 Подарок найден» cards; the /example preview.
-import { kvGet, kvJson, wasSent, markSent } from "./db.js";
+import { kvGet, kvJson, sentSet, markSent } from "./db.js";
 import { evaluate } from "./valuation.js";
 import { esc, send } from "./telegram.js";
 import { Portals } from "./portals.js";
 import { enrich as enrichFragment } from "./fragment.js";
 import { animationOn, cardKeyboard, cardText, context, deliver, linkTemplate } from "./card.js";
-import { filters } from "./editor.js";
+import { filters, catalogOf } from "./editor.js";
 
 export * from "./editor.js";
 export { MARKETS, DEFAULT_LINK, validateTemplate, linkTemplate, lotUrl, stars, card, cardText, cardKeyboard } from "./card.js";
@@ -42,22 +42,29 @@ export async function pausedUntil(env, now = Date.now()) {
 
 export const sidOf = (ev) => `watch:${ev.market}:${ev.id}:${+ev.price}`;
 
-export async function run(env, portals, listings, sales, now, chat, { maxAgeMin = 45, enrich = enrichFragment, silent = false } = {}) {
+// salesFor: (collection name) → recent sales of that collection, loaded only when a discount filter needs them.
+export async function run(env, portals, listings, salesFor, now, chat, { maxAgeMin = 45, enrich = enrichFragment, silent = false } = {}) {
   const items = await filters(env);
   if (!items.some((f) => !f.paused) || !chat) return { sent: 0, error: null };
   const maxAge = maxAgeMin * 60e3;
+  const loader = typeof salesFor === "function" ? salesFor : async () => salesFor;
+  const memo = new Map();
+  const salesOf = async (name) => { if (!memo.has(name)) memo.set(name, await loader(name)); return memo.get(name); };
+  // Only lots that pass the cheap checks touch the database, and in one query.
+  const hits = [...listings].sort((a, b) => a.at - b.at)
+    .filter((ev) => now - ev.at <= maxAge && ev.at <= now + 5 * 60e3)
+    .map((ev) => ({ ev, sid: sidOf(ev), basic: items.filter((f) => matchesBasic(ev, f)) }))
+    .filter((x) => x.basic.length);
+  const already = hits.length ? await sentSet(env, hits.map((x) => x.sid)) : new Set();
   const found = new Map();
   let budget = MAX_ENRICH;
-  for (const ev of [...listings].sort((a, b) => a.at - b.at)) {
-    if (now - ev.at > maxAge || ev.at > now + 5 * 60e3) continue;
-    const sid = sidOf(ev);
-    if (found.has(sid) || (await wasSent(env, sid))) continue;
-    const basic = items.filter((f) => matchesBasic(ev, f));
-    if (!basic.length) continue;
+  for (const { ev, sid, basic } of hits) {
+    if (found.has(sid) || already.has(sid)) continue;
     if (ev.market === "fragment" && !ev.enriched && basic.some(needsAttrs) && budget > 0) {
       budget--;
       await enrich(ev);
     }
+    const sales = basic.some((f) => f.discount) ? await salesOf(ev.name) : null;
     if (items.some((f) => matches(ev, f, sales, now))) found.set(sid, ev);
   }
   const pending = [...found].slice(0, MAX_PER_CYCLE);
@@ -109,8 +116,9 @@ export async function example(env, name, chat, portals = new Portals(env), now =
     if (ev) note = "🧪 <i>Пример уведомления — это реальный лот на Portals прямо сейчас.</i>";
   } catch { /* fall back to the recorded sales below */ }
   if (!ev) {
+    const canonical = (catalogOf(env).collections ?? []).find((c) => norm(c) === want) ?? name;   // exact name → index lookup
     const row = await env.DB.prepare(
-      "SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE lower(name)=? ORDER BY at DESC LIMIT 1").bind(want).first();
+      "SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE name=? ORDER BY at DESC LIMIT 1").bind(canonical).first();
     if (row) {
       ev = { market: "portals", id: row.gift_id, name: row.name, model: row.model, backdrop: row.backdrop, symbol: row.symbol,
              price: row.price, at: row.at, type: "listing", number: "", photo: null, link: null };
