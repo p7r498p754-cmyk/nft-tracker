@@ -375,6 +375,8 @@ export async function example(env, name, chat, portals = new Portals(env)) {
     if (row) {
       ev = { market: "portals", id: row.gift_id, name: row.name, model: row.model, backdrop: row.backdrop, symbol: row.symbol,
              price: row.price, at: row.at, type: "listing", number: "", photo: null, link: null };
+      const more = await portals.details?.(row.gift_id);        // fills in the photo and number, if Portals still has them
+      if (more) Object.assign(ev, { photo: more.photo ?? null, number: more.number ?? "" });
       note = "🧪 <i>Пример уведомления. Свободных лотов этой коллекции сейчас не видно, поэтому цена и характеристики — по последней продаже.</i>";
     }
   }
