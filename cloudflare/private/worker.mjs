@@ -62,14 +62,19 @@ export async function recentListings(key, now, load=fetch) {
     return {status:"ok",listings:[...verified.values()],observed:latest.size};
 }
 
+// Scheduled invocations may finish out of order after network delays.
+const saveLatest = `INSERT INTO state(key,value) VALUES (?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value
+    WHERE json_extract(excluded.value,'$.at') >= json_extract(state.value,'$.at')`;
+
 const worker = {
     async scheduled(event, env) {
         let market;
         try { market = await recentListings(env.PORTALS_API_KEY,event.scheduledTime); }
         catch { market = {status:"request_failed"}; }
-        await env.DB.prepare("INSERT OR REPLACE INTO state(key,value) VALUES (?,?)")
+        await env.DB.prepare(saveLatest)
             .bind("rc_portals_attempt",JSON.stringify({at:event.scheduledTime,status:market.status,code:market.code})).run();
-        if (market.status === "ok") await env.DB.prepare("INSERT OR REPLACE INTO state(key,value) VALUES (?,?)")
+        if (market.status === "ok") await env.DB.prepare(saveLatest)
             .bind("rc_portals_page", JSON.stringify({at:event.scheduledTime,listings:market.listings,observed:market.observed})).run();
         const probe = name => worker.fetch(new Request("https://internal/command?name="+name, {
             method:"POST", headers:{"X-NFT-Internal-Token":env.INTERNAL_TOKEN}
@@ -82,7 +87,7 @@ const worker = {
             result.prices = prices.status;
             if (prices.ok) result.rows = (await prices.json()).rows.length;
         } finally {
-            await env.DB.prepare("INSERT OR REPLACE INTO state(key,value) VALUES (?,?)")
+            await env.DB.prepare(saveLatest)
                 .bind("rc_route_health", JSON.stringify(result)).run();
         }
     },
