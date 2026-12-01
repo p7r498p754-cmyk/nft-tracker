@@ -26,6 +26,27 @@ test("scan sends the card from the mockup once", async () => {
   assert.equal(net.sent().length, 1);
 });
 
+test("card shows the approximate price in Stars when rates are known", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [action()] });
+  const { kvSetJson } = await import("../src/db.js");
+  await kvSetJson(env, "rates", { gram_rub: 80, star_rub: 1.6 });          // 50 stars per GRAM
+  await watch.add(env, "Plush Pepe");
+  await runScan(env);
+  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /<b>125 GRAM \(≈6 250 ⭐\)<\/b>/);
+});
+
+test("StarPrice rates are stored by the scan", async () => {
+  const env = makeEnv();
+  mockNetwork({});
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (u, i) => String(u).includes("starprice.net")
+    ? new Response(JSON.stringify({ gifts: [{ name: "Toy Bear" }], rates: { gram_rub: 80.34, star_rub: 1.4 } })) : orig(u, i);
+  await runScan(env);
+  const { kvJson } = await import("../src/db.js");
+  assert.equal((await kvJson(env, "rates", null)).gram_rub, 80.34);
+});
+
 test("filters: attributes, max price, other collections", async () => {
   const env = makeEnv();
   mockNetwork({ listings: [action(), action({ id: "g2", backdrop: "Black" }), action({ id: "g3", name: "Toy Bear" }),
