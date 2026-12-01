@@ -41,6 +41,14 @@ export function parseAttributes(html) {
   return out;
 }
 
+// Short, secret-free description of an unexpected answer, shown in /status to diagnose blocks or format changes.
+export function describe(res, html) {
+  const title = html.match(/<title[^>]*>([^<]{0,80})/i)?.[1]?.trim() ?? "нет";
+  const body = text(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")).slice(0, 140);
+  const server = res.headers?.get?.("server") ?? "";
+  return `[HTTP ${res.status}, ${html.length} байт, сервер: ${server || "?"}, лотов-блоков: ${(html.match(/tm-grid-item/g) ?? []).length}, заголовок: «${title}», начало: «${body}»]`;
+}
+
 export async function listings(now = Date.now()) {
   let res;
   try {
@@ -49,8 +57,9 @@ export async function listings(now = Date.now()) {
     throw new Error("Fragment: сеть недоступна");
   }
   if (!res.ok) throw new Error(`Fragment: HTTP ${res.status}`);
-  const events = parseList(await res.text(), now);
-  if (!events.length) throw new Error("Fragment: на странице не найдено ни одного лота (формат мог измениться)");
+  const html = await res.text();
+  const events = parseList(html, now);
+  if (!events.length) throw new Error(`Fragment: на странице не найдено ни одного лота. ${describe(res, html)}`);
   return events;
 }
 

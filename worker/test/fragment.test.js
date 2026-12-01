@@ -88,7 +88,7 @@ test("Fragment failures are recorded and shown in /status, not thrown", async ()
   await handleUpdate(env, message("/status"), NOW);
   assert.match(net.sent().at(-1).payload.text, /Fragment \(1 ошибок подряд\)/);
   net = mockNetwork({ fragmentList: "<html>changed</html>" });
-  assert.match((await run(env, NOW + 1)).error, /формат мог измениться/);
+  assert.match((await run(env, NOW + 1)).error, /не найдено ни одного лота/);
 });
 
 test("discount filter works for Fragment lots against Portals sales", async () => {
@@ -104,4 +104,15 @@ test("discount filter works for Fragment lots against Portals sales", async () =
     fragmentPages: { "luckylocket-2": fragPage("Skeleton", "Purple", "Moon"), "luckylocket-3": fragPage("Skeleton", "Purple", "Moon") } });
   assert.equal((await run(env, NOW + 120e3)).sent, 1);
   assert.match(sent(net)[0].payload.caption, /<b>60 TON<\/b>/);
+});
+
+test("an unexpected Fragment page is described in the error (title, size, start of text)", async () => {
+  const env = makeEnv();
+  const { kvSetJson } = await import("../src/db.js");
+  await kvSetJson(env, "watch_filters", [{ id: "a1", name: "Lucky Locket", market: "fragment" }]);
+  mockNetwork({ fragmentList: "<html><head><title>Just a moment...</title></head><body>Checking your browser <script>x()</script></body></html>" });
+  const rep = await run(env, NOW);
+  assert.match(rep.error, /заголовок: «Just a moment\.\.\.»/);
+  assert.match(rep.error, /Checking your browser/);
+  assert.doesNotMatch(rep.error, /x\(\)/);
 });
