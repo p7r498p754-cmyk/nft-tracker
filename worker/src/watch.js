@@ -2,6 +2,7 @@
 import { kvSet, kvJson, kvSetJson, wasSent, markSent } from "./db.js";
 import { evaluate } from "./valuation.js";
 import { esc, send, sendPhoto } from "./telegram.js";
+import { Portals } from "./portals.js";
 import bundled from "./catalog.json" with { type: "json" };
 import { enrich as enrichFragment } from "./fragment.js";
 
@@ -86,7 +87,7 @@ export async function menu(env) {
     ? ["🎯 <b>Ваши фильтры</b>", "", ...items.map((f, i) => `${i + 1}. ${describe(f)}`)]
     : ["🎯 <b>Фильтров пока нет</b>"];
   lines.push("", "Нажмите «➕ Новый фильтр» или добавьте текстом:", USAGE);
-  const kb = [[{ text: "➕ Новый фильтр", callback_data: "wf:home" }],
+  const kb = [[{ text: "➕ Новый фильтр", callback_data: "wf:home" }, { text: "🧪 Пример", callback_data: "watch:example" }],
     ...items.map((f, i) => [{ text: `❌ Удалить ${i + 1}`, callback_data: "watch:del:" + f.id }]),
     [{ text: "⬅️ Меню", callback_data: "menu:main" }]];
   return [lines.join("\n"), kb];
@@ -334,4 +335,51 @@ export async function run(env, portals, listings, sales, now, chat, { maxAgeMin 
     sent++;
   }
   return { sent, error };
+}
+
+// --- example notification ------------------------------------------------------------
+const EXAMPLE_PAGES = 5;
+
+// Sends a sample card for `name`: the newest real listing if one is in the latest feed,
+// otherwise a card built from the latest recorded sale. Marked as an example; nothing is stored as "sent".
+export async function example(env, name, chat, portals = new Portals(env)) {
+  const want = norm(name);
+  let ev = null;
+  let note = "";
+  try {
+    const recent = await portals.listings(EXAMPLE_PAGES, null);
+    ev = recent.filter((e) => norm(e.name) === want).sort((a, b) => b.at - a.at)[0] ?? null;
+    if (ev) note = "🧪 <i>Пример уведомления — это реальный лот на Portals прямо сейчас.</i>";
+  } catch { /* fall back to the recorded sales below */ }
+  if (!ev) {
+    const row = await env.DB.prepare(
+      "SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE lower(name)=? ORDER BY at DESC LIMIT 1").bind(want).first();
+    if (row) {
+      ev = { market: "portals", id: row.gift_id, name: row.name, model: row.model, backdrop: row.backdrop, symbol: row.symbol,
+             price: row.price, at: row.at, type: "listing", number: "", photo: null, link: null };
+      note = "🧪 <i>Пример уведомления. Свободных лотов этой коллекции сейчас не видно, поэтому цена и характеристики — по последней продаже.</i>";
+    }
+  }
+  if (!ev) {
+    await send(env, chat, `🧪 По «${esc(name)}» нет данных: такой коллекции не видно ни среди лотов, ни среди продаж. ` +
+      "Проверьте название кнопкой «🎁 НФТ» в фильтрах.");
+    return null;
+  }
+  const rates = await kvJson(env, "rates", null);
+  const text = note + "\n\n" + card(ev, "GRAM", rates);
+  const kb = cardKeyboard(ev);
+  try {
+    if (ev.photo) await sendPhoto(env, chat, ev.photo, text, kb);
+    else await send(env, chat, text, kb);
+  } catch (e) {
+    if (e.code !== 400 || !ev.photo) throw e;
+    await send(env, chat, text, kb);
+  }
+  return ev;
+}
+
+// Which collection to show: the one in the command, else the first filter with a name, else a popular default.
+export async function exampleName(env, requested) {
+  if (requested) return requested.slice(0, 64);
+  return (await filters(env)).find((f) => f.name)?.name ?? "Plush Pepe";
 }

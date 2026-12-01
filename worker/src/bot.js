@@ -13,6 +13,7 @@ const BACK = [[{ text: "⬅️ Меню", callback_data: "menu:main" }]];
 export const COMMANDS = [
   ["start", "Включить уведомления и открыть меню"],
   ["watch", "Фильтры: какие подарки присылать"],
+  ["example", "Показать пример уведомления: /example Pet Snake"],
   ["status", "Проверить мониторинг"],
   ["stop", "Выключить уведомления"],
   ["help", "Справка"],
@@ -21,7 +22,7 @@ export const COMMANDS = [
 
 const HELP = "<b>NFT Tracker</b> — бесплатный бот. Присылает «🎯 Подарок найден», когда на Portals выставлен лот " +
   "под ваш фильтр.\n\n/watch — фильтры: коллекция, модель, фон, узор, цена, скидка\n/status — состояние\n" +
-  "/stop и /start — выключить и включить уведомления\n/id — ваш Telegram ID\n\n" +
+  "/example Pet Snake — показать, как выглядит уведомление\n/stop и /start — выключить и включить уведомления\n/id — ваш Telegram ID\n\n" +
   "Бот ничего не покупает и не просит ключи или пароли. Оценка по скидке не гарантирует прибыль.";
 
 async function status(env, now) {
@@ -80,6 +81,11 @@ export async function handleUpdate(env, update, now = Date.now()) {
     if (text) await send(env, chat, "🔒 NFT Tracker сейчас работает в закрытом режиме.");
     return;
   }
+  if (command === "/example") {
+    const name = await watch.exampleName(env, text.slice(command.length).trim());
+    await watch.example(env, name, chat);
+    return;
+  }
   if (command === "/watch") {
     const args = text.slice(command.length).trim().slice(0, 300);
     if (args) await send(env, chat, await watch.add(env, args), [[{ text: "🎯 Мои фильтры", callback_data: "watch:menu" }]]);
@@ -95,6 +101,10 @@ async function handleCallback(env, chat, messageId, data, now) {
   if (data.startsWith("wf:")) {
     const out = await watch.onCallback(env, data);
     if (out) await reply(env, chat, messageId, out[0], out[1]);
+    return;
+  }
+  if (data === "watch:example") {
+    await watch.example(env, await watch.exampleName(env, ""), chat);
     return;
   }
   if (data === "watch:menu") {
