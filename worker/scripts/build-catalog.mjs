@@ -39,11 +39,16 @@ export const summary = (c) => `коллекций ${c.collections.length}, фо�
 if (process.argv[1]?.endsWith("build-catalog.mjs")) {
   const key = process.env.PORTALS_API_KEY;
   if (!key) { console.log("::warning::PORTALS_API_KEY не задан, каталог остаётся прежним"); process.exit(0); }
+  // The key is shared with the live Worker (1 request/second in total), so rate limits are normal: wait and retry.
   const get = async (path) => {
-    await sleep(1300);
-    const res = await fetch(BASE + path, { headers: { accept: "application/json", authorization: "partners " + key } });
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-    return res.json();
+    for (let attempt = 1; ; attempt++) {
+      await sleep(1300);
+      const res = await fetch(BASE + path, { headers: { accept: "application/json", authorization: "partners " + key } });
+      if (res.ok) return res.json();
+      if (res.status !== 429 || attempt >= 8) throw new Error(`${path}: HTTP ${res.status}`);
+      console.log(`${path}: лимит запросов, повтор ${attempt}/7 через ${attempt * 10} с`);
+      await sleep(attempt * 10000);
+    }
   };
   try {
     const preview = await get("/collections/preview");
