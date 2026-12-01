@@ -46,10 +46,28 @@ jobs:
           [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Добавьте секреты CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID"; exit 1; }
       - name: Check Cloudflare token and permissions
         run: node scripts/check-token.mjs
+      - name: Restore last good catalog
+        uses: actions/cache/restore@v4
+        with:
+          path: worker/src/catalog.json
+          key: catalog-${{ github.run_id }}
+          restore-keys: catalog-
       - name: Build catalog of collections, backdrops and patterns
         env:
           PORTALS_API_KEY: ${{ secrets.PORTALS_API_KEY }}
         run: node scripts/build-catalog.mjs
+      - name: Check catalog is usable
+        id: catalog
+        run: |
+          N=$(node -e 'console.log((JSON.parse(require("fs").readFileSync("src/catalog.json","utf8")).collections||[]).length)')
+          echo "Коллекций в каталоге: $N"
+          if [ "$N" -ge 20 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::warning::Каталог пуст: в кнопках будет только то, что бот увидел на рынке"; fi
+      - name: Remember good catalog
+        if: steps.catalog.outputs.ok == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: worker/src/catalog.json
+          key: catalog-${{ github.run_id }}
       - name: Tests
         run: npm test
       - name: Prepare database
