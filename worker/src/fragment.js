@@ -36,8 +36,11 @@ export function parseList(html, now = Date.now()) {
 export function parseAttributes(html) {
   const out = {};
   for (const [key, label] of [["model", "Model"], ["backdrop", "Backdrop"], ["symbol", "Symbol"]]) {
-    const row = html.match(new RegExp(`<div class="table-cell">${label}</div>\\s*</td>\\s*<td>[\\s\\S]{0,500}?table-cell-value-link">([^<]+)<`));
-    if (row) out[key] = decode(row[1]).trim().slice(0, 80);
+    const row = html.match(new RegExp(`<div class="table-cell">${label}</div>\\s*</td>\\s*<td>[\\s\\S]{0,500}?table-cell-value-link">([^<]+)<([\\s\\S]{0,120})`));
+    if (!row) continue;
+    out[key] = decode(row[1]).trim().slice(0, 80);
+    const r = row[2].match(/tm-rarity">\s*([\d.]+)\s*%/);
+    if (r) (out.rarity ??= {})[key] = Number(r[1]);
   }
   return out;
 }

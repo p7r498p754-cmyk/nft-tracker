@@ -6,6 +6,7 @@ export const SCHEMA = [
     sale_key TEXT PRIMARY KEY, gift_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
     backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL)`,
   "CREATE INDEX IF NOT EXISTS sales_at ON sales(at)",
+  "CREATE INDEX IF NOT EXISTS sales_name ON sales(name, at)",
   `CREATE TABLE IF NOT EXISTS catalog (
     kind TEXT NOT NULL, collection TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, collection, value))`,
 ];

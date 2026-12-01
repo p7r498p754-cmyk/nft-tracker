@@ -18,10 +18,10 @@ test("scan sends the card from the mockup once", async () => {
   assert.equal(rep.sent, 1);
   const p = net.tgCalls.find((c) => c.method === "sendPhoto").payload;
   assert.equal(p.chat_id, OWNER);
-  for (const part of ["🎯 <b>Подарок найден</b>", "<b>Plush Pepe</b> #42", "<b>125 GRAM</b>", "Фон: Dusty Rose",
-    "Модель: Pepe with Heart", "Узор: Coconut", "Маркет: Portals"]) assert.ok(p.caption.includes(part), part);
+  for (const part of ["🎯 <b>Подарок найден</b>", "<b>Plush Pepe</b> #42", "<b>125 GRAM</b>", "Фон: <b>Dusty Rose</b>",
+    "Модель: <b>Pepe with Heart</b>", "Узор: <b>Coconut</b>", "🏪 Portals"]) assert.ok(p.caption.includes(part), part);
   assert.equal(p.reply_markup.inline_keyboard[0][0].text, "Открыть на Portals ↗");
-  assert.equal(p.reply_markup.inline_keyboard[1][0].callback_data, "watch:menu");
+  assert.equal(p.reply_markup.inline_keyboard[1][0].callback_data, "c:filters");
   assert.equal((await runScan(env, NOW + 61e3)).sent, 0);   // never twice
   assert.equal(net.sent().length, 1);
 });
@@ -33,7 +33,7 @@ test("card shows the approximate price in Stars when rates are known", async () 
   await kvSetJson(env, "rates", { gram_rub: 80, star_rub: 1.6 });          // 50 stars per GRAM
   await watch.add(env, "Plush Pepe");
   await runScan(env);
-  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /<b>125 GRAM \(≈6 250 ⭐\)<\/b>/);
+  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /<b>125 GRAM<\/b> \(≈6 250 ⭐\)/);
 });
 
 test("StarPrice rates are stored by the scan", async () => {
@@ -162,7 +162,7 @@ test("editor: five buttons, pickers, save", async () => {
     { name: "Plush Pepe", backdrop: "Amber", symbol: "Moon" }, { name: "Plush Pepe", backdrop: "Black", symbol: "Coconut" },
     { name: "Toy Bear", backdrop: "Red", symbol: "Star" }]);
   const [, kb] = await watch.onCallback(env, "wf:home");
-  assert.deepEqual(kb.slice(0, 2).flat().map((b) => b.text), ["🎁 НФТ", "🎨 Фон", "🔹 Узор", "📉 Скидка", "🏪 Маркет"]);
+  assert.deepEqual(kb.slice(0, 4).flat().map((b) => b.text), ["🎁 НФТ", "🧩 Модель", "🎨 Фон", "🔹 Узор", "💰 Цена", "📉 Скидка", "🏪 Маркет"]);
   let [text, k] = await watch.onCallback(env, "wf:list:nft:0");
   assert.deepEqual(k.slice(1, -2).flat().map((b) => b.text), ["Plush Pepe", "Toy Bear"]);
   await watch.onCallback(env, "wf:pick:nft:0");
@@ -199,7 +199,7 @@ test("webhook requires the secret token and always answers 200 on handler errors
   assert.equal((await worker.fetch(req(message("/help"), "wrong"), env)).status, 403);
   assert.equal((await worker.fetch(req(message("/help")), env)).status, 403);
   assert.equal((await worker.fetch(req(message("/help"), "s3cret"), env)).status, 200);
-  assert.match(last(net).text, /бесплатный бот/);
+  assert.match(last(net).text, /Как пользоваться/);
   mockNetwork({ tgFail: { sendMessage: { code: 500, description: "boom" } } });
   assert.equal((await worker.fetch(req(message("/help"), "s3cret"), env)).status, 200);
   assert.equal((await worker.fetch(new Request("https://w.example/"), env)).status, 200);
@@ -210,7 +210,7 @@ test("status command reports the last cycle", async () => {
   const net = mockNetwork({ listings: [action()] });
   await runScan(env);
   await handleUpdate(env, message("/status"), NOW + 120e3);
-  assert.match(last(net).text, /Последняя проверка: 2 мин назад/);
+  assert.match(last(net).text, /Проверка 2 мин назад/);
   assert.equal(await kvGet(env, "scan_lock"), "0");
 });
 

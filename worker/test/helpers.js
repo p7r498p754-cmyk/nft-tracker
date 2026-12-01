@@ -28,26 +28,31 @@ export const makeEnv = (extra = {}) => ({
 
 // A Portals action as the API returns it.
 export function action({ id = "g1", name = "Plush Pepe", model = "Pepe with Heart", backdrop = "Dusty Rose",
-  symbol = "Coconut", price = "125", minutesAgo = 5, type = "listing", number = 42 } = {}) {
+  symbol = "Coconut", price = "125", minutesAgo = 5, type = "listing", number = 42,
+  photo = "https://cdn.portals.tg/p.png", rarity = {} } = {}) {
+  const at = (t, v) => ({ type: t, value: v, ...(rarity[t] ? { rarity_per_mille: rarity[t] } : {}) });
   return {
     type, amount: String(price), created_at: new Date(NOW - minutesAgo * 60e3).toISOString(),
-    nft: { id, name, external_collection_number: number, photo_url: "https://cdn.portals.tg/p.png",
-           attributes: [{ type: "model", value: model }, { type: "backdrop", value: backdrop }, { type: "symbol", value: symbol }] },
+    nft: { id, name, external_collection_number: number, photo_url: photo,
+           attributes: [at("model", model), at("backdrop", backdrop), at("symbol", symbol)] },
   };
 }
 
 // Routes fetch() by URL. Records Telegram calls in `tgCalls`.
 export function mockNetwork({ listings = [], purchases = [], listed = null, tgFail = {}, portalsStatus = 200,
-  fragmentList = "", fragmentPages = {}, fragmentStatus = 200, extraSearch = null } = {}) {
-  const net = { tgCalls: [], portalsCalls: [], fragmentCalls: [] };
+  fragmentList = "", fragmentPages = {}, fragmentStatus = 200, extraSearch = null, tgs = {}, floors = null } = {}) {
+  const net = { tgCalls: [], portalsCalls: [], fragmentCalls: [], tgsCalls: [] };
   globalThis.fetch = async (url, init = {}) => {
     url = String(url);
     const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (url.startsWith("https://api.telegram.org/")) {
       const method = url.split("/").pop();
-      const payload = JSON.parse(init.body ?? "{}");
+      const payload = init.body instanceof FormData
+        ? { chat_id: Number(init.body.get("chat_id")), sticker: "<upload>", bytes: (await init.body.get("sticker").arrayBuffer()).byteLength }
+        : JSON.parse(init.body ?? "{}");
       net.tgCalls.push({ method, payload });
       if (tgFail[method]) return json({ ok: false, description: tgFail[method].description }, tgFail[method].code);
+      if (method === "sendSticker") return json({ ok: true, result: { message_id: 9, sticker: { file_id: "FILE_" + (net.tgCalls.length) } } });
       return json({ ok: true, result: true });
     }
     if (url.startsWith("https://portal-market.com/partners")) {
@@ -60,6 +65,7 @@ export function mockNetwork({ listings = [], purchases = [], listed = null, tgFa
         const offset = Number(u.searchParams.get("offset"));
         return json({ actions: pool.slice(offset, offset + 20) });
       }
+      if (u.pathname.endsWith("/collections/floors")) return floors ? json({ floorPrices: floors }) : json({ message: "Not Found" }, 404);
       if (u.pathname.endsWith("/nfts/search")) {
         const ids = u.searchParams.getAll("ids");
         const results = listings.filter((a) => ids.includes(a.nft.id)).map((a) => ({
@@ -70,6 +76,11 @@ export function mockNetwork({ listings = [], purchases = [], listed = null, tgFa
         }
         return json({ results, total_count: results.length });
       }
+    }
+    if (url.startsWith("https://nft.fragment.com/gift/") && url.endsWith(".tgs")) {
+      const slug = url.slice("https://nft.fragment.com/gift/".length, -4);
+      net.tgsCalls.push(slug);
+      return tgs[slug] ? new Response(tgs[slug], { status: 200 }) : new Response("nf", { status: 404 });
     }
     if (url.startsWith("https://fragment.com/")) {
       net.fragmentCalls.push(url);
@@ -107,3 +118,6 @@ export const fragPage = (model, backdrop, symbol) => ["Model", "Backdrop", "Symb
   `<tr><td><div class="table-cell">${label}</div></td><td><div class="table-cell"><div class="table-cell-value tm-value">
    <a href="/gifts/x?attr%5B${label}%5D=%5B%22v%22%5D" class="table-cell-value-link">${[model, backdrop, symbol][i]}</a>
    <span class="tm-rarity"> 3% </span></div></div></td></tr>`).join("");
+
+// A tiny gzip-looking .tgs payload (Telegram animated stickers are gzipped Lottie).
+export const TGS = new Uint8Array([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 1, 2, 3]);
