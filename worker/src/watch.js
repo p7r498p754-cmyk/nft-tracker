@@ -116,11 +116,20 @@ export function matches(ev, f, sales, now, margin = 10) {
 
 const fmtPrice = (p, unit) => `${+p} ${unit}`;
 
-export function card(ev, unit) {
+const grouped = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
+// Approximate price in Telegram Stars from the StarPrice exchange rates (RUB per GRAM and per star).
+export function stars(price, rates) {
+  const g = Number(rates?.gram_rub), s = Number(rates?.star_rub);
+  return g > 0 && s > 0 ? (price * g) / s : null;
+}
+
+export function card(ev, unit, rates = null) {
   unit = UNITS[ev.market] ?? unit;
+  const st = stars(ev.price, rates);
   return ["🎯 <b>Подарок найден</b>",
     `<b>${esc(ev.name)}</b>${ev.number ? " #" + esc(ev.number) : ""}`,
-    `<b>${esc(fmtPrice(ev.price, unit))}</b>`, "",
+    `<b>${esc(fmtPrice(ev.price, unit))}${st ? ` (≈${grouped(st)} ⭐)` : ""}</b>`, "",
     `🎨 Фон: ${esc(ev.backdrop || "—")}`, `🧩 Модель: ${esc(ev.model || "—")}`,
     `🔹 Узор: ${esc(ev.symbol || "—")}`, `🏪 Маркет: ${MARKETS[ev.market] ?? esc(ev.market)}`].join("\n");
 }
@@ -306,9 +315,10 @@ export async function run(env, portals, listings, sales, now, chat, { maxAgeMin 
   for (const [, e] of pending) if (e.market !== "portals") verified.set(`${e.id}|${e.price}`, true);   // read live from the page
   let sent = 0;
   let error = null;
+  const rates = await kvJson(env, "rates", null);
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
-    const text = card(ev, unit);
+    const text = card(ev, unit, rates);
     const kb = cardKeyboard(ev);
     try {
       if (ev.photo) {

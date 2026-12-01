@@ -46,15 +46,17 @@ async function prune(env, now) {
   await kvSet(env, "pruned_at", now);
 }
 
-// Collection names from the public StarPrice catalog (daily, best effort).
+// StarPrice: collection names and RUB rates for GRAM and Stars (every 6 hours, best effort).
 async function refreshCollections(env, now) {
-  if (now - Number(await kvGet(env, "collections_at", "0")) < DAY) return;
+  if (now - Number(await kvGet(env, "collections_at", "0")) < 6 * 3600e3) return;
   await kvSet(env, "collections_at", now);
   try {
     const res = await fetch("https://starprice.net/api/v1/gifts");
     const data = await res.json();
     const names = (data?.gifts ?? []).map((g) => g?.name).filter((n) => typeof n === "string" && n);
     await learn(env, names.map((name) => ({ name })));
+    const { gram_rub: g, star_rub: s } = data?.rates ?? {};
+    if (g > 0 && s > 0) await kvSetJson(env, "rates", { gram_rub: g, star_rub: s, at: now });
   } catch { /* the catalog also fills from market data */ }
 }
 
