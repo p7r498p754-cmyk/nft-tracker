@@ -38,7 +38,7 @@ export function action({ id = "g1", name = "Plush Pepe", model = "Pepe with Hear
 
 // Routes fetch() by URL. Records Telegram calls in `tgCalls`.
 export function mockNetwork({ listings = [], purchases = [], listed = null, tgFail = {}, portalsStatus = 200,
-  fragmentList = "", fragmentPages = {}, fragmentStatus = 200 } = {}) {
+  fragmentList = "", fragmentPages = {}, fragmentStatus = 200, extraSearch = null } = {}) {
   const net = { tgCalls: [], portalsCalls: [], fragmentCalls: [] };
   globalThis.fetch = async (url, init = {}) => {
     url = String(url);
@@ -63,7 +63,11 @@ export function mockNetwork({ listings = [], purchases = [], listed = null, tgFa
       if (u.pathname.endsWith("/nfts/search")) {
         const ids = u.searchParams.getAll("ids");
         const results = listings.filter((a) => ids.includes(a.nft.id)).map((a) => ({
-          id: a.nft.id, status: (listed ?? (() => true))(a) ? "listed" : "sold", price: a.amount }));
+          id: a.nft.id, status: (listed ?? (() => true))(a) ? "listed" : "sold", price: a.amount,
+          photo_url: a.nft.photo_url, external_collection_number: a.nft.external_collection_number }));
+        if (!ids.length || (extraSearch && ids.some((i) => extraSearch[i]))) {
+          for (const i of ids) if (extraSearch?.[i]) results.push({ id: i, status: "withdrawn", ...extraSearch[i] });
+        }
         return json({ results, total_count: results.length });
       }
     }

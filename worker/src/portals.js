@@ -146,6 +146,18 @@ export class Portals {
       (r) => r.filter((e) => e.type === "listing" || e.type === "price_update"));
   }
 
+  // Photo and number of one gift by id (any status). Best effort: null if Portals does not return it.
+  async details(id) {
+    try {
+      const data = await this.get("/nfts/search", { ids: [id], limit: 1 });
+      const n = Array.isArray(data.results) ? data.results.find((r) => r && r.id === id) : null;
+      if (!n) return null;
+      return { photo: safeImage(n.photo_url), number: String(n.external_collection_number ?? n.tg_id ?? "").slice(0, 20) };
+    } catch {
+      return null;
+    }
+  }
+
   // One GET /nfts/search for up to 20 gifts: is each still listed at exactly this price?
   async verify(events) {
     const result = new Map();

@@ -111,3 +111,23 @@ test("only the owner can change the link format", async () => {
   await handleUpdate(env, message("/link https://t.me/x/{id}", 999), NOW);
   assert.equal(await (await import("../src/db.js")).kvGet(env, "link_template", ""), "");
 });
+
+test("a sale-based example gets the photo and number from the gift details", async () => {
+  const env = makeEnv();
+  await env.DB.prepare("INSERT INTO sales VALUES (?,?,?,?,?,?,?,?)").bind("k1", "old-1", "Pet Snake", "Black Mamba", "Desert Sand", "Bowtie", 7.91, NOW - 3600e3).run();
+  const net = mockNetwork({ listings: [action()], extraSearch: { "old-1": { photo_url: "https://cdn.portals.tg/snake.png", external_collection_number: 157702, price: "7.91" } } });
+  await handleUpdate(env, message("/example Pet Snake"), NOW);
+  const p = net.tgCalls.find((c) => c.method === "sendPhoto").payload;
+  assert.equal(p.photo, "https://cdn.portals.tg/snake.png");
+  assert.match(p.caption, /<b>Pet Snake<\/b> #157702/);
+  assert.match(p.caption, /по последней продаже/);
+});
+
+test("a sale-based example still works when gift details are unavailable", async () => {
+  const env = makeEnv();
+  await env.DB.prepare("INSERT INTO sales VALUES (?,?,?,?,?,?,?,?)").bind("k1", "old-1", "Pet Snake", "Black Mamba", "Desert Sand", "Bowtie", 7.91, NOW - 3600e3).run();
+  const net = mockNetwork({ listings: [action()] });
+  await handleUpdate(env, message("/example Pet Snake"), NOW);
+  assert.match(net.sent().at(-1).payload.text, /<b>7\.91 GRAM<\/b>/);
+  assert.ok(!net.tgCalls.some((c) => c.method === "sendPhoto"));
+});
