@@ -33,6 +33,7 @@ test("private controls preserve settings and failed catalog reads record partial
     assert.equal(failed.verified_count,null);
     assert.equal(failed.last_success_at,at);
     await assert.rejects(worker.scheduled({scheduledTime:1},env));
+    assert.equal((await (await call("markets","fixture")).json()).code,401);
     assert.deepEqual(JSON.parse(sql.prepare("SELECT value FROM state WHERE key='rc_route_health'").get().value),{at:1,status:200,prices:null,rows:0});
 });
 
