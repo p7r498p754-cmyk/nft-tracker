@@ -14,6 +14,7 @@ export const COMMANDS = [
   ["start", "Включить уведомления и открыть меню"],
   ["watch", "Фильтры: какие подарки присылать"],
   ["example", "Показать пример уведомления: /example Pet Snake"],
+  ["link", "Формат ссылки на лот Portals"],
   ["status", "Проверить мониторинг"],
   ["stop", "Выключить уведомления"],
   ["help", "Справка"],
@@ -79,6 +80,22 @@ export async function handleUpdate(env, update, now = Date.now()) {
   }
   if (chat !== owner) {
     if (text) await send(env, chat, "🔒 NFT Tracker сейчас работает в закрытом режиме.");
+    return;
+  }
+  if (command === "/link") {
+    const arg = text.slice(command.length).trim();
+    if (!arg) {
+      await send(env, chat, `Ссылка на лот Portals сейчас: <code>${esc(await watch.linkTemplate(env))}</code>\n\n` +
+        "Если кнопка «Открыть на Portals» открывает не сам лот, пришлите <code>/link ссылка</code>, где вместо идентификатора лота стоит {id}. " +
+        "Например: <code>/link https://t.me/portals/market?startapp=gift_{id}</code>\n<code>/link reset</code> — вернуть стандартную.");
+    } else if (arg.toLowerCase() === "reset") {
+      await kvSet(env, "link_template", "");
+      await send(env, chat, "Вернул стандартную ссылку на лот.");
+    } else {
+      const problem = watch.validateTemplate(arg);
+      if (problem) await send(env, chat, "⚠️ " + esc(problem));
+      else { await kvSet(env, "link_template", arg); await send(env, chat, "✅ Сохранил. Проверьте кнопку на примере: /example"); }
+    }
     return;
   }
   if (command === "/example") {
