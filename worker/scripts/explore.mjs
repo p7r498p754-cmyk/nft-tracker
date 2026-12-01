@@ -1,24 +1,34 @@
-// Read-only: structure of a single Fragment gift page (attributes, price).
-const get = async (url) => {
+// Read-only: what animation formats Portals and Fragment expose for gifts (URL shape, content type, size).
+const KEY = process.env.PORTALS_API_KEY ?? "";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const head = async (url) => {
   try {
-    const res = await fetch(url, { redirect: "follow", headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker explore)" } });
-    return { status: res.status, text: await res.text() };
-  } catch (e) { return { status: 0, text: String(e.message ?? e) }; }
+    const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker explore)" } });
+    const buf = new Uint8Array(await r.arrayBuffer());
+    const magic = Array.from(buf.slice(0, 8)).map((b) => b.toString(16).padStart(2, "0")).join(" ");
+    return `${r.status} ${r.headers.get("content-type")} ${buf.length} bytes, first bytes: ${magic}, text start: ${JSON.stringify(new TextDecoder().decode(buf.slice(0, 40)))}`;
+  } catch (e) { return "error " + e.message; }
 };
-const list = await get("https://fragment.com/gifts?sort=listed&filter=sale");
-const items = list.text.match(/<a[^>]*class="[^"]*tm-grid-item[^"]*"[\s\S]*?<\/a>/g) ?? [];
-const sale = items.filter((i) => i.includes("For sale"));
-console.log("items:", items.length, "for sale:", sale.length);
-console.log("status classes:", [...new Set(items.flatMap((i) => [...i.matchAll(/tm-status-(\w+)/g)].map((m) => m[1])))].join(", "));
-const pick = sale[0] ?? items[0];
-const href = pick.match(/href="([^"?]+)/)[1];
-console.log("item:", href);
-const page = await get("https://fragment.com" + href);
-console.log("status", page.status, "bytes", page.text.length);
-for (const word of ["Model", "Backdrop", "Symbol", "Price", "Owner"]) {
-  const i = page.text.indexOf(">" + word + "<");
-  console.log(`\n--- around ${word} (${i}) ---`);
-  if (i >= 0) console.log(page.text.slice(Math.max(0, i - 120), i + 520).replace(/\s+/g, " "));
+await sleep(1500);
+const res = await fetch("https://portal-market.com/partners/market/actions/?action_types=listing&limit=20&offset=0&sort_by=created_at+desc",
+  { headers: { accept: "application/json", authorization: "partners " + KEY } });
+const data = await res.json().catch(() => ({}));
+const acts = (data.actions ?? []).filter((a) => a?.nft);
+console.log("portals status", res.status, "actions", acts.length);
+for (const a of acts.slice(0, 3)) {
+  const n = a.nft;
+  console.log("\n", n.name, "#" + n.external_collection_number, "has_animation:", n.has_animation);
+  console.log(" photo_url:", n.photo_url);
+  console.log(" animation_url:", n.animation_url);
+  console.log(" attributes:", JSON.stringify(n.attributes));
+  if (n.photo_url) console.log(" photo ->", await head(n.photo_url));
+  if (n.animation_url) console.log(" animation ->", await head(n.animation_url));
 }
-const ld = page.text.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
-console.log("\nld+json:", ld ? ld[1].replace(/\s+/g, " ").slice(0, 400) : "none");
+console.log("\n== Fragment gift page media ==");
+const list = await (await fetch("https://fragment.com/gifts?sort=listed&filter=sale", { headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker explore)" } })).text();
+const href = list.match(/href="(\/gift\/[a-z0-9_]+-\d+)/i)?.[1];
+const page = await (await fetch("https://fragment.com" + href, { headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker explore)" } })).text();
+console.log("item", href);
+const media = [...new Set([...page.matchAll(/https?:\/\/[^"' )]+\.(?:tgs|json|lottie|mp4|webm|gif|webp|jpg|png)(?:\?[^"' )]*)?/gi)].map((m) => m[0]))];
+console.log(media.slice(0, 15).join("\n"));
+for (const u of media.filter((u) => /tgs|json|lottie|mp4|webm|gif/i.test(u)).slice(0, 3)) console.log(u, "->", await head(u));
