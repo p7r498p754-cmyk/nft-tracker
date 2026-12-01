@@ -1,5 +1,5 @@
 // Filters («Подарок найден»), button editor, cards. Port of watch.py.
-import { kvSet, kvJson, kvSetJson, wasSent, markSent } from "./db.js";
+import { kvGet, kvSet, kvJson, kvSetJson, wasSent, markSent } from "./db.js";
 import { evaluate } from "./valuation.js";
 import { esc, send, sendPhoto } from "./telegram.js";
 import { Portals } from "./portals.js";
@@ -135,7 +135,24 @@ export function card(ev, unit, rates = null) {
     `🔹 Узор: ${esc(ev.symbol || "—")}`, `🏪 Маркет: ${MARKETS[ev.market] ?? esc(ev.market)}`].join("\n");
 }
 
-const cardKeyboard = (ev) => [[{ text: `Открыть на ${MARKETS[ev.market] ?? "маркете"} ↗`, url: ev.link || MARKET_URL }],
+// Portals lot link. The default is the usual Mini App share form; /link lets the owner correct it.
+export const DEFAULT_LINK = "https://t.me/portals/market?startapp=gift_{id}";
+const LINK_HOSTS = new Set(["t.me", "telegram.me", "portal-market.com", "portals.tg"]);
+
+export function validateTemplate(t) {
+  if (typeof t !== "string" || t.length > 300 || /[\s<>"]/.test(t)) return "Ссылка не должна содержать пробелов и кавычек.";
+  if (t.split("{id}").length !== 2) return "В ссылке должен быть ровно один {id} — на его место подставится идентификатор лота.";
+  let u;
+  try { u = new URL(t.replace("{id}", "x")); } catch { return "Это не ссылка."; }
+  if (u.protocol !== "https:" || u.username || u.password) return "Нужна ссылка https без логина и пароля.";
+  if (!LINK_HOSTS.has(u.hostname.toLowerCase())) return "Разрешены только ссылки t.me, telegram.me, portal-market.com и portals.tg.";
+  return null;
+}
+
+export const linkTemplate = async (env) => (await kvGet(env, "link_template", "")) || DEFAULT_LINK;
+export const lotUrl = (ev, template) => ev.link || (ev.market === "portals" && ev.id ? template.replace("{id}", encodeURIComponent(ev.id)) : MARKET_URL);
+
+const cardKeyboard = (ev, template = DEFAULT_LINK) => [[{ text: `Открыть на ${MARKETS[ev.market] ?? "маркете"} ↗`, url: lotUrl(ev, template) }],
   [{ text: "⚙️ Изменить фильтр", callback_data: "watch:menu" }]];
 
 // --- catalog of names for the pickers -------------------------------------------------
@@ -317,10 +334,11 @@ export async function run(env, portals, listings, sales, now, chat, { maxAgeMin 
   let sent = 0;
   let error = null;
   const rates = await kvJson(env, "rates", null);
+  const template = await linkTemplate(env);
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
     const text = card(ev, unit, rates);
-    const kb = cardKeyboard(ev);
+    const kb = cardKeyboard(ev, template);
     try {
       if (ev.photo) {
         try { await sendPhoto(env, chat, ev.photo, text, kb); }
@@ -367,7 +385,7 @@ export async function example(env, name, chat, portals = new Portals(env)) {
   }
   const rates = await kvJson(env, "rates", null);
   const text = note + "\n\n" + card(ev, "GRAM", rates);
-  const kb = cardKeyboard(ev);
+  const kb = cardKeyboard(ev, await linkTemplate(env));
   try {
     if (ev.photo) await sendPhoto(env, chat, ev.photo, text, kb);
     else await send(env, chat, text, kb);

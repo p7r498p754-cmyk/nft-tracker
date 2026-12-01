@@ -63,3 +63,51 @@ test("example shows Stars when rates are known", async () => {
   await handleUpdate(env, message("/example Pet Snake"), NOW);
   assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /10 GRAM \(≈500 ⭐\)/);
 });
+
+const urlOf = (net) => net.tgCalls.find((c) => c.method === "sendPhoto").payload.reply_markup.inline_keyboard[0][0].url;
+
+test("the Portals button links to the lot", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [snake({ id: "11111111-2222-3333-4444-555555555555" })] });
+  await handleUpdate(env, message("/example Pet Snake"), NOW);
+  assert.equal(urlOf(net), "https://t.me/portals/market?startapp=gift_11111111-2222-3333-4444-555555555555");
+});
+
+test("alerts use the same lot link", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [action({ id: "abc-1" })] });
+  await watch.add(env, "Plush Pepe");
+  const { scan } = await import("../src/scan.js");
+  const { fastPortals } = await import("./helpers.js");
+  await scan(env, NOW, await fastPortals(env));
+  assert.equal(urlOf(net), "https://t.me/portals/market?startapp=gift_abc-1");
+});
+
+test("/link shows, sets, validates and resets the lot link format", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [snake({ id: "zz9" })] });
+  const last = () => net.sent().at(-1).payload.text;
+  await handleUpdate(env, message("/link"), NOW);
+  assert.match(last(), /startapp=gift_\{id\}/);
+  await handleUpdate(env, message("/link https://t.me/portals/market?startapp={id}x{id}"), NOW);
+  assert.match(last(), /ровно один/);
+  await handleUpdate(env, message("/link http://t.me/portals?startapp={id}"), NOW);
+  assert.match(last(), /https/);
+  await handleUpdate(env, message("/link https://evil.example/{id}"), NOW);
+  assert.match(last(), /Разрешены только/);
+  await handleUpdate(env, message("/link https://t.me/portals/market?startapp=nft_{id}"), NOW);
+  assert.match(last(), /Сохранил/);
+  await handleUpdate(env, message("/example Pet Snake"), NOW);
+  assert.equal(urlOf(net), "https://t.me/portals/market?startapp=nft_zz9");
+  await handleUpdate(env, message("/link reset"), NOW);
+  net.tgCalls.length = 0;
+  await handleUpdate(env, message("/example Pet Snake"), NOW);
+  assert.equal(urlOf(net), "https://t.me/portals/market?startapp=gift_zz9");
+});
+
+test("only the owner can change the link format", async () => {
+  const env = makeEnv();
+  mockNetwork({});
+  await handleUpdate(env, message("/link https://t.me/x/{id}", 999), NOW);
+  assert.equal(await (await import("../src/db.js")).kvGet(env, "link_template", ""), "");
+});
