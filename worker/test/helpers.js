@@ -23,7 +23,7 @@ export const OWNER = 777;
 export const NOW = Date.parse("2026-11-30T12:00:00Z");
 export const makeEnv = (extra = {}) => ({
   DB: makeDB({ empty: extra.emptyDB }), CATALOG: { collections: [], allBackdrops: [], backdropsBy: {}, symbols: {}, models: {} }, TELEGRAM_BOT_TOKEN: "123:TEST", PORTALS_API_KEY: "key", OWNER_CHAT_ID: String(OWNER),
-  WEBHOOK_SECRET: "s3cret", ...extra,
+  WEBHOOK_SECRET: "s3cret", PORTALS_GAP: "0", ...extra,
 });
 
 // A Portals action as the API returns it.

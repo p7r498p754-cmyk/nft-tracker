@@ -59,7 +59,7 @@ export function parseEvent(action) {
 }
 
 export class Portals {
-  constructor(env, { gap = 1150 } = {}) {
+  constructor(env, { gap = Number(env.PORTALS_GAP ?? 1150) } = {}) {
     this.key = env.PORTALS_API_KEY;
     this.gap = gap;
     this.last = 0;
