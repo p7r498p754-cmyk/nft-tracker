@@ -20,6 +20,14 @@ const date = (raw) => {
   return Number.isNaN(t) ? null : t;
 };
 
+// Portals sends `rarity_per_mille`, but the numbers match the percentages shown on Fragment (0.5, 1.5, 2…).
+function rarity(nft, target) {
+  if (!Array.isArray(nft.attributes)) return null;
+  const a = nft.attributes.find((x) => x && String(x.type ?? "").toLowerCase() === target);
+  const v = Number(a?.rarity_per_mille);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
 function attr(nft, target) {
   if (Array.isArray(nft.attributes)) {
     for (const a of nft.attributes) {
@@ -55,6 +63,7 @@ export function parseEvent(action) {
     price, at, type: kind === "buy" ? "purchase" : kind,
     number: String(nft.external_collection_number ?? nft.tg_id ?? "").slice(0, 20),
     photo: safeImage(nft.photo_url),
+    rarity: { model: rarity(nft, "model"), backdrop: rarity(nft, "backdrop"), symbol: rarity(nft, "symbol") },
   };
 }
 
@@ -135,6 +144,14 @@ export class Portals {
       const k = `${e.id}|${e.type}|${e.at}|${e.price}`;
       return seen.has(k) ? false : (seen.add(k), true);
     });
+  }
+
+  // Floor price of every collection, keyed by short name (e.g. "plushpepe").
+  async floors() {
+    const data = await this.get("/collections/floors");
+    const out = {};
+    for (const [k, v] of Object.entries(data.floorPrices ?? {})) { const n = num(v); if (n) out[k] = n; }
+    return out;
   }
 
   purchases(pages = 2) {

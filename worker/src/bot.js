@@ -1,58 +1,148 @@
-// Telegram update handling: commands and buttons. Owner-only, like the Python bot.
+// Telegram update handling: screens, commands, buttons and typed input. Owner-only for now.
 import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
 import * as watch from "./watch.js";
-import { answerCallback, esc, reply, send, TgError } from "./telegram.js";
-
-const MENU = [
-  [{ text: "🎯 Фильтры", callback_data: "watch:menu" }],
-  [{ text: "📊 Статус", callback_data: "menu:status" }, { text: "❓ Справка", callback_data: "menu:help" }],
-  [{ text: "🔕 Выключить", callback_data: "menu:stop" }, { text: "🔔 Включить", callback_data: "menu:start" }],
-];
-const BACK = [[{ text: "⬅️ Меню", callback_data: "menu:main" }]];
+import { animationOn } from "./card.js";
+import { answerCallback, esc, reply, send } from "./telegram.js";
 
 export const COMMANDS = [
-  ["start", "Включить уведомления и открыть меню"],
-  ["watch", "Фильтры: какие подарки присылать"],
-  ["example", "Показать пример уведомления: /example Pet Snake"],
+  ["start", "Главное меню"],
+  ["watch", "Мои фильтры"],
+  ["example", "Пример уведомления: /example Pet Snake"],
+  ["status", "Состояние мониторинга"],
+  ["settings", "Настройки: анимация, пауза"],
+  ["help", "Помощь"],
   ["link", "Формат ссылки на лот Portals"],
-  ["status", "Проверить мониторинг"],
-  ["stop", "Выключить уведомления"],
-  ["help", "Справка"],
   ["id", "Узнать свой Telegram ID"],
 ].map(([command, description]) => ({ command, description }));
 
-const HELP = "<b>NFT Tracker</b> — бесплатный бот. Присылает «🎯 Подарок найден», когда на Portals выставлен лот " +
-  "под ваш фильтр.\n\n/watch — фильтры: коллекция, модель, фон, узор, цена, скидка\n/status — состояние\n" +
-  "/example Pet Snake — показать, как выглядит уведомление\n/stop и /start — выключить и включить уведомления\n/id — ваш Telegram ID\n\n" +
-  "Бот ничего не покупает и не просит ключи или пароли. Оценка по скидке не гарантирует прибыль.";
+const HOME = [{ text: "🏠 Меню", callback_data: "m:home" }];
+const minutes = (ms) => Math.max(0, Math.floor(ms / 60e3));
+const inMin = (ms) => { const m = Math.max(1, Math.ceil(ms / 60e3)); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
 
-async function status(env, now) {
+async function health(env, now) {
   const meta = await kvJson(env, "cycle", {});
-  const filters = await watch.filters(env);
-  const sales = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;
-  const mins = meta.ok_at ? Math.max(0, Math.floor((now - meta.ok_at) / 60e3)) : null;
-  const lines = ["<b>NFT Tracker</b> · Cloudflare",
-    `Уведомления: ${(await kvGet(env, "active", "1")) === "1" ? "включены" : "выключены"}`,
-    `Фильтров: ${filters.length}`,
-    `Последняя проверка: ${mins === null ? "ещё не было успешной" : `${mins} мин назад (${meta.listings} объявл., ${meta.sent} отправлено)`}`,
-    `Продаж в истории оценки: ${sales}`];
-  const cat = watch.catalogOf(env);
-  lines.push(cat.collections?.length
-    ? `Каталог: ${cat.collections.length} коллекций, ${cat.allBackdrops.length} фонов, узоров для ${Object.keys(cat.symbols).length} коллекций (от ${String(cat.at).slice(0, 10)})`
-    : "Каталог ещё не загружен: в кнопках только то, что бот увидел на рынке.");
-  if (meta.error) lines.push(`⚠️ Последняя ошибка (${meta.failures} подряд): ${esc(meta.error)}`);
   const fr = await kvJson(env, "fragment", null);
-  if (fr) lines.push(fr.error ? `⚠️ Fragment (${fr.failures} ошибок подряд): ${esc(fr.error)}`
-    : `Fragment: проверено ${fr.listings} лотов, ${Math.max(0, Math.floor((now - fr.ok_at) / 60e3))} мин назад`);
-  return lines.join("\n");
+  const items = await watch.filters(env);
+  const usesFragment = items.some((f) => !f.paused && ["fragment", "any"].includes(f.market || "portals"));
+  const portalsOk = meta.ok_at && now - meta.ok_at < 5 * 60e3 && !meta.error;
+  const fragmentOk = fr?.ok_at && now - fr.ok_at < 6 * 60e3 && !fr.error;
+  return {
+    meta, fr, items, usesFragment,
+    portals: portalsOk ? "✅" : meta.ok_at ? "⚠️" : "⏳",
+    fragment: !usesFragment ? "💤" : fragmentOk ? "✅" : fr ? "⚠️" : "⏳",
+  };
 }
 
-async function screen(env, action, now) {
-  if (action === "status") return [await status(env, now), BACK];
-  if (action === "help") return [HELP, BACK];
-  if (action === "stop") { await kvSet(env, "active", "0"); return ["🔕 Уведомления выключены. Нажмите «Включить» или отправьте /start.", MENU]; }
-  if (action === "start") { await kvSet(env, "active", "1"); return ["💎 <b>NFT Tracker</b> включён. Настройте фильтры: /watch", MENU]; }
-  return ["Главное меню:", MENU];
+async function notifyLine(env, now) {
+  if ((await kvGet(env, "active", "1")) !== "1") return "🔕 Уведомления: <b>выключены</b>";
+  const until = await watch.pausedUntil(env, now);
+  return until ? `⏸ Пауза: <b>ещё ${inMin(until - now)}</b>` : "🔔 Уведомления: <b>включены</b>";
+}
+
+async function homeScreen(env, now, notice = "") {
+  const h = await health(env, now);
+  const active = h.items.filter((f) => !f.paused).length;
+  const lines = [
+    ...(notice ? [notice, ""] : []),
+    "💎 <b>NFT Tracker</b>",
+    "Бесплатные уведомления о подарках Telegram под ваши фильтры.",
+    "",
+    await notifyLine(env, now),
+    `🎯 Фильтров: <b>${active}</b>${h.items.length > active ? ` (+${h.items.length - active} на паузе)` : ""}`,
+    `🏪 Portals ${h.portals} · Fragment ${h.fragment} · Telegram ⏳`,
+    h.meta.ok_at ? `🕒 Последняя проверка: ${minutes(now - h.meta.ok_at)} мин назад` : "🕒 Первая проверка ещё не прошла",
+  ];
+  if (!h.items.length) lines.push("", "👉 Начните с кнопки «➕ Новый фильтр».");
+  return [lines.join("\n"), [
+    [{ text: "🎯 Мои фильтры", callback_data: "m:filters" }, { text: "➕ Новый фильтр", callback_data: "wf:new" }],
+    [{ text: "🧪 Пример", callback_data: "watch:example" }, { text: "📊 Статус", callback_data: "m:status" }],
+    [{ text: "⚙️ Настройки", callback_data: "m:settings" }, { text: "❓ Помощь", callback_data: "m:help" }],
+  ]];
+}
+
+async function statusScreen(env, now) {
+  const h = await health(env, now);
+  const sales = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;
+  const cat = watch.catalogOf(env);
+  const floors = await kvJson(env, "floors", null);
+  const rates = await kvJson(env, "rates", null);
+  const lines = ["📊 <b>Состояние</b>", "", await notifyLine(env, now), ""];
+  lines.push(`<b>Portals</b> ${h.portals}`);
+  if (h.meta.ok_at) lines.push(`Проверка ${minutes(now - h.meta.ok_at)} мин назад · объявлений ${h.meta.listings ?? 0} · отправлено ${h.meta.sent ?? 0}`);
+  if (h.meta.error) lines.push(`⚠️ ${esc(h.meta.error)} (${h.meta.failures} подряд)`);
+  lines.push("", `<b>Fragment</b> ${h.fragment}`);
+  if (!h.usesFragment) lines.push("Не используется: нет фильтров с маркетом Fragment или «Все маркеты».");
+  else if (h.fr?.error) lines.push(`⚠️ ${esc(h.fr.error)} (${h.fr.failures} подряд)`);
+  else if (h.fr?.ok_at) lines.push(`Проверка ${minutes(now - h.fr.ok_at)} мин назад · лотов на странице ${h.fr.listings}`);
+  lines.push("", "<b>Данные</b>",
+    `Продаж для оценки: ${sales}`,
+    cat.collections?.length
+      ? `Каталог: ${cat.collections.length} коллекций, ${cat.allBackdrops.length} фонов, узоры для ${Object.keys(cat.symbols).length} коллекций (от ${String(cat.at).slice(0, 10)})`
+      : "Каталог ещё не загружен: в кнопках только то, что бот увидел на рынке.",
+    floors?.at ? `Мин. цены коллекций: обновлены ${minutes(now - floors.at)} мин назад` : "Мин. цены коллекций: ещё не загружены",
+    rates?.gram_rub ? `Курс для ⭐: 1 GRAM ≈ ${(rates.gram_rub / rates.star_rub).toFixed(1)} ⭐` : "Курс для ⭐: ещё не загружен");
+  return [lines.join("\n"), [[{ text: "🔄 Обновить", callback_data: "m:status" }], HOME]];
+}
+
+async function settingsScreen(env, now, notice = "") {
+  const anim = await animationOn(env);
+  const active = (await kvGet(env, "active", "1")) === "1";
+  const until = await watch.pausedUntil(env, now);
+  const lines = [...(notice ? [notice, ""] : []), "⚙️ <b>Настройки</b>", "",
+    `🎞 Анимация подарков: <b>${anim ? "включена" : "выключена"}</b>`,
+    "<i>Над карточкой — живой анимированный подарок. Если выключить, будет обычное фото.</i>", "",
+    await notifyLine(env, now), "",
+    `🔗 Ссылка на лот Portals: <code>${esc(await watch.linkTemplate(env))}</code> — изменить: /link`];
+  const kb = [
+    [{ text: anim ? "🎞 Выключить анимацию" : "🎞 Включить анимацию", callback_data: "s:anim" }],
+    [{ text: "⏸ 1 ч", callback_data: "s:pause:60" }, { text: "⏸ 3 ч", callback_data: "s:pause:180" }, { text: "⏸ 8 ч", callback_data: "s:pause:480" }],
+  ];
+  if (until) kb.push([{ text: "▶️ Снять паузу", callback_data: "s:pause:0" }]);
+  kb.push([{ text: active ? "🔕 Выключить уведомления" : "🔔 Включить уведомления", callback_data: "s:notify" }], HOME);
+  return [lines.join("\n"), kb];
+}
+
+const HELP = [
+  "❓ <b>Как пользоваться</b>", "",
+  "<b>1. Создайте фильтр.</b> «➕ Новый фильтр» → выберите коллекцию, при желании модель, фон, узор, максимальную цену, скидку и маркет → «Сохранить».",
+  "<b>2. Ждите уведомлений.</b> Бот проверяет Portals каждую минуту, Fragment — каждые 2 минуты. Подходящий новый лот приходит карточкой «🎯 Подарок найден» с анимацией, ценой и кнопкой на сам лот.",
+  "<b>3. Управляйте.</b> В «🎯 Мои фильтры» фильтр можно изменить ✏️, приостановить ⏸ или удалить 🗑. Под каждой карточкой есть «⏸ Пауза 1 ч».", "",
+  "<b>Что значит в карточке</b>",
+  "• ≈⭐ — пересчёт по курсу, примерно.",
+  "• Процент у фона, модели и узора — редкость.",
+  "• 📊 Мин. цена коллекции — самый дешёвый лот коллекции на Portals.",
+  "• 💡 Оценка — медиана недавних продаж такой же модели. Это ориентир, не гарантия прибыли.", "",
+  "<b>Команды:</b> /start — меню · /watch — фильтры · /example Pet Snake — пример · /status · /settings · /help", "",
+  "Бот ничего не покупает и не просит ключи, пароли или деньги.",
+].join("\n");
+
+const screens = {
+  home: homeScreen,
+  filters: (env) => watch.listScreen(env),
+  status: statusScreen,
+  settings: settingsScreen,
+  help: async () => [HELP, [HOME]],
+};
+
+async function onSetting(env, data, now) {
+  const [, what, arg] = data.split(":");
+  if (what === "anim") {
+    const on = await animationOn(env);
+    await kvSet(env, "animation", on ? "0" : "1");
+    return settingsScreen(env, now, on ? "🎞 Анимация выключена: будут фото." : "🎞 Анимация включена.");
+  }
+  if (what === "notify") {
+    const on = (await kvGet(env, "active", "1")) === "1";
+    await kvSet(env, "active", on ? "0" : "1");
+    return settingsScreen(env, now, on ? "🔕 Уведомления выключены." : "🔔 Уведомления включены.");
+  }
+  if (what === "pause") {
+    const mins = Number(arg);
+    if (![0, 60, 180, 480].includes(mins)) return settingsScreen(env, now);
+    await kvSet(env, "pause_until", mins ? now + mins * 60e3 : 0);
+    return settingsScreen(env, now, mins ? `⏸ Пауза на ${inMin(mins * 60e3)}. Лоты за это время присылаться не будут.` : "▶️ Пауза снята.");
+  }
+  return settingsScreen(env, now);
 }
 
 export async function handleUpdate(env, update, now = Date.now()) {
@@ -63,9 +153,13 @@ export async function handleUpdate(env, update, now = Date.now()) {
     const chat = cb.message?.chat?.id;
     const messageId = cb.message?.message_id;
     const data = String(cb.data ?? "").slice(0, 64);
-    const ack = answerCallback(env, String(cb.id ?? "")).catch(() => {});
-    if (!Number.isInteger(chat) || chat !== owner || cb.from?.id !== chat) { await ack; return; }
-    await Promise.all([ack, handleCallback(env, chat, messageId, data, now)]);
+    if (!Number.isInteger(chat) || chat !== owner || cb.from?.id !== chat) {
+      await answerCallback(env, String(cb.id ?? "")).catch(() => {});
+      return;
+    }
+    const toast = data === "c:pause" ? "⏸ Пауза на 1 час. Снять: ⚙️ Настройки"
+      : data.startsWith("s:pause:") && data !== "s:pause:0" ? "⏸ Пауза включена" : "";
+    await Promise.all([answerCallback(env, String(cb.id ?? ""), toast).catch(() => {}), handleCallback(env, chat, messageId, data, now)]);
     return;
   }
   const msg = update.message;
@@ -73,7 +167,7 @@ export async function handleUpdate(env, update, now = Date.now()) {
   const chat = msg.chat.id;
   if (msg.from?.id !== chat) return;
   const text = String(msg.text ?? "");
-  const command = text.split(" ")[0].split("@")[0].toLowerCase();
+  const command = text.startsWith("/") ? text.split(" ")[0].split("@")[0].toLowerCase() : "";
   if (command === "/id") {
     await send(env, chat, `Ваш Telegram ID: <code>${chat}</code>`);
     return;
@@ -82,36 +176,51 @@ export async function handleUpdate(env, update, now = Date.now()) {
     if (text) await send(env, chat, "🔒 NFT Tracker сейчас работает в закрытом режиме.");
     return;
   }
-  if (command === "/link") {
-    const arg = text.slice(command.length).trim();
-    if (!arg) {
-      await send(env, chat, `Ссылка на лот Portals сейчас: <code>${esc(await watch.linkTemplate(env))}</code>\n\n` +
-        "Если кнопка «Открыть на Portals» открывает не сам лот, пришлите <code>/link ссылка</code>, где вместо идентификатора лота стоит {id}. " +
-        "Например: <code>/link https://t.me/portals/market?startapp=gift_{id}</code>\n<code>/link reset</code> — вернуть стандартную.");
-    } else if (arg.toLowerCase() === "reset") {
-      await kvSet(env, "link_template", "");
-      await send(env, chat, "Вернул стандартную ссылку на лот.");
-    } else {
-      const problem = watch.validateTemplate(arg);
-      if (problem) await send(env, chat, "⚠️ " + esc(problem));
-      else { await kvSet(env, "link_template", arg); await send(env, chat, "✅ Сохранил. Проверьте кнопку на примере: /example"); }
-    }
+  if (!command) {
+    const screen = text ? await watch.onText(env, text, now) : null;
+    await send(env, chat, ...(screen ?? await homeScreen(env, now, "Выберите действие кнопками ниже.")));
     return;
   }
+  await kvSet(env, "await", "null");   // any command cancels a pending search or price input
+  if (command === "/link") return linkCommand(env, chat, text.slice(command.length).trim());
   if (command === "/example") {
-    const name = await watch.exampleName(env, text.slice(command.length).trim());
-    await watch.example(env, name, chat);
+    await watch.example(env, await watch.exampleName(env, text.slice(command.length).trim()), chat);
     return;
   }
   if (command === "/watch") {
     const args = text.slice(command.length).trim().slice(0, 300);
-    if (args) await send(env, chat, await watch.add(env, args), [[{ text: "🎯 Мои фильтры", callback_data: "watch:menu" }]]);
-    else await send(env, chat, ...(await watch.menu(env)));
+    if (args) await send(env, chat, await watch.add(env, args), [[{ text: "🎯 Мои фильтры", callback_data: "m:filters" }]]);
+    else await send(env, chat, ...(await watch.listScreen(env)));
     return;
   }
-  const action = { "/start": "start", "/stop": "stop", "/status": "status", "/help": "help" }[command];
-  if (action) await send(env, chat, ...(await screen(env, action, now)));
-  else if (text) await send(env, chat, "Выберите действие в меню или отправьте /help.", MENU);
+  if (command === "/start") {
+    const wasOff = (await kvGet(env, "active", "1")) !== "1";
+    await kvSet(env, "active", "1");
+    await send(env, chat, ...(await homeScreen(env, now, wasOff ? "🔔 Уведомления снова включены." : "")));
+    return;
+  }
+  if (command === "/stop") {
+    await kvSet(env, "active", "0");
+    await send(env, chat, ...(await homeScreen(env, now, "🔕 Уведомления выключены. Включить: /start или ⚙️ Настройки.")));
+    return;
+  }
+  const screen = { "/status": "status", "/help": "help", "/settings": "settings", "/menu": "home" }[command];
+  await send(env, chat, ...(await (screens[screen] ?? homeScreen)(env, now)));
+}
+
+async function linkCommand(env, chat, arg) {
+  if (!arg) {
+    await send(env, chat, `🔗 Ссылка на лот Portals сейчас: <code>${esc(await watch.linkTemplate(env))}</code>\n\n` +
+      "Если кнопка «Открыть на Portals» открывает не сам лот, пришлите <code>/link ссылка</code>, где вместо идентификатора лота стоит {id}. " +
+      "Например: <code>/link https://t.me/portals/market?startapp=gift_{id}</code>\n<code>/link reset</code> — вернуть стандартную.");
+  } else if (arg.toLowerCase() === "reset") {
+    await kvSet(env, "link_template", "");
+    await send(env, chat, "Вернул стандартную ссылку на лот.");
+  } else {
+    const problem = watch.validateTemplate(arg);
+    if (problem) await send(env, chat, "⚠️ " + esc(problem));
+    else { await kvSet(env, "link_template", arg); await send(env, chat, "✅ Сохранил. Проверьте кнопку на примере: /example"); }
+  }
 }
 
 async function handleCallback(env, chat, messageId, data, now) {
@@ -120,25 +229,43 @@ async function handleCallback(env, chat, messageId, data, now) {
     if (out) await reply(env, chat, messageId, out[0], out[1]);
     return;
   }
+  if (data.startsWith("f:")) {
+    await reply(env, chat, messageId, ...(await watch.onFilterAction(env, data)));
+    return;
+  }
+  if (data.startsWith("s:")) {
+    await reply(env, chat, messageId, ...(await onSetting(env, data, now)));
+    return;
+  }
+  // Buttons under a card never edit the card itself: it stays in the chat.
+  if (data === "c:pause") {
+    await kvSet(env, "pause_until", now + 60 * 60e3);
+    return;
+  }
+  if (data === "c:filters") {
+    await send(env, chat, ...(await watch.listScreen(env)));
+    return;
+  }
   if (data === "watch:example") {
     await watch.example(env, await watch.exampleName(env, ""), chat);
     return;
   }
-  if (data === "watch:menu") {
-    await send(env, chat, ...(await watch.menu(env)));   // the button may sit under a photo card
+  // Older buttons still sitting in the chat keep working.
+  if (data === "watch:menu") {                    // old cards: open filters as a new message
+    await send(env, chat, ...(await watch.listScreen(env)));
     return;
   }
+  const legacy = { "menu:main": "home", "menu:status": "status", "menu:help": "help" };
+  const name = data.startsWith("m:") ? data.slice(2) : legacy[data];
   if (data.startsWith("watch:del:")) {
     await watch.remove(env, data.split(":")[2].slice(0, 16));
-    const [text, kb] = await watch.menu(env);
-    await reply(env, chat, messageId, text, kb);
+    await reply(env, chat, messageId, ...(await watch.listScreen(env, "🗑 Фильтр удалён.")));
     return;
   }
-  if (data.startsWith("menu:")) {
-    const action = data.slice(5);
-    if (["main", "status", "help", "stop", "start"].includes(action)) {
-      const [text, kb] = await screen(env, action, now);
-      await reply(env, chat, messageId, text, kb);
-    }
+  if (data === "menu:stop" || data === "menu:start") {
+    await kvSet(env, "active", data === "menu:start" ? "1" : "0");
+    await reply(env, chat, messageId, ...(await homeScreen(env, now)));
+    return;
   }
+  if (screens[name]) await reply(env, chat, messageId, ...(await screens[name](env, now)));
 }

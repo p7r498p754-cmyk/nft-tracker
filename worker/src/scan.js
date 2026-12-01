@@ -47,6 +47,16 @@ async function prune(env, now) {
 }
 
 // StarPrice: collection names and RUB rates for GRAM and Stars (every 6 hours, best effort).
+// Floor price per collection for the card ("📊 Мин. цена коллекции"), every 15 minutes, best effort.
+async function refreshFloors(env, portals, now) {
+  const saved = await kvJson(env, "floors", null);
+  if (saved?.at && now - saved.at < 15 * 60e3) return;
+  try {
+    const map = await portals.floors();
+    if (Object.keys(map).length) await kvSetJson(env, "floors", { at: now, map });
+  } catch { /* cards simply omit the floor */ }
+}
+
 async function refreshCollections(env, now) {
   if (now - Number(await kvGet(env, "collections_at", "0")) < 6 * 3600e3) return;
   await kvSet(env, "collections_at", now);
@@ -80,6 +90,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     rep.listings = listings.length;
     await learn(env, [...listings, ...sold]);
     await refreshCollections(env, now);
+    await refreshFloors(env, portals, now);
     const active = (await kvGet(env, "active", "1")) === "1";
     let failed = false;
     if (active) {

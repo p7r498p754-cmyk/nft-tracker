@@ -22,7 +22,7 @@ test("parseList reads real markup, skips sold items, parses prices", () => {
 
 test("parseAttributes reads model, backdrop and symbol", () => {
   assert.deepEqual(parseAttributes(fragPage("Skeleton", "Purple", "Ace Of Hearts")),
-    { model: "Skeleton", backdrop: "Purple", symbol: "Ace Of Hearts" });
+    { model: "Skeleton", backdrop: "Purple", symbol: "Ace Of Hearts", rarity: { model: 3, backdrop: 3, symbol: 3 } });
   assert.deepEqual(parseAttributes("<html></html>"), {});
 });
 
@@ -47,7 +47,7 @@ test("first pass is a silent baseline; later new lots are announced once with a 
   const card = sent(net)[0].payload;
   assert.match(card.caption, /Подарок найден/);
   assert.match(card.caption, /<b>30 TON<\/b>/);
-  assert.match(card.caption, /Маркет: Fragment/);
+  assert.match(card.caption, /🏪 Fragment/);
   assert.equal(card.reply_markup.inline_keyboard[0][0].url, "https://fragment.com/gift/luckylocket-2");
   assert.equal(card.reply_markup.inline_keyboard[0][0].text, "Открыть на Fragment ↗");
   assert.equal((await run(env, NOW + 240e3)).sent, 0);                // never twice
@@ -63,7 +63,7 @@ test("attribute filters fetch the lot page; non-matching lots are dropped", asyn
     fragmentList: listHtml(fragItem("luckylocket", 2, "Lucky Locket", "30"), fragItem("luckylocket", 3, "Lucky Locket", "31")),
     fragmentPages: { "luckylocket-2": fragPage("Skeleton", "Purple", "Moon"), "luckylocket-3": fragPage("Skeleton", "Black", "Moon") } });
   assert.equal((await run(env, NOW + 120e3)).sent, 1);
-  assert.match(sent(net)[0].payload.caption, /Фон: Purple/);
+  assert.match(sent(net)[0].payload.caption, /Фон: <b>Purple<\/b>/);
   assert.equal(net.fragmentCalls.filter((u) => u.includes("/gift/")).length, 2);
 });
 
@@ -86,7 +86,7 @@ test("Fragment failures are recorded and shown in /status, not thrown", async ()
   let net = mockNetwork({ fragmentStatus: 403 });
   assert.match((await run(env, NOW)).error, /HTTP 403/);
   await handleUpdate(env, message("/status"), NOW);
-  assert.match(net.sent().at(-1).payload.text, /Fragment \(1 ошибок подряд\)/);
+  assert.match(net.sent().at(-1).payload.text, /HTTP 403 \(1 подряд\)/);
   net = mockNetwork({ fragmentList: "<html>changed</html>" });
   assert.match((await run(env, NOW + 1)).error, /не найдено ни одного лота/);
 });

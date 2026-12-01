@@ -13,7 +13,7 @@ test("/example shows a real current lot, marked as an example and not stored as 
   await handleUpdate(env, message("/example pet snake"), NOW);
   const p = net.tgCalls.find((c) => c.method === "sendPhoto").payload;
   assert.match(p.caption, /Пример уведомления — это реальный лот/);
-  for (const part of ["🎯 <b>Подарок найден</b>", "<b>Pet Snake</b> #777", "<b>9.5 GRAM</b>", "Фон: Amber", "Модель: Rainbow", "Узор: Moon"]) assert.ok(p.caption.includes(part), part);
+  for (const part of ["🎯 <b>Подарок найден</b>", "<b>Pet Snake</b> #777", "<b>9.5 GRAM</b>", "Фон: <b>Amber</b>", "Модель: <b>Rainbow</b>", "Узор: <b>Moon</b>"]) assert.ok(p.caption.includes(part), part);
   assert.equal(p.chat_id, OWNER);
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM sent").first()).n, 0);
 });
@@ -61,7 +61,7 @@ test("example shows Stars when rates are known", async () => {
   await kvSetJson(env, "rates", { gram_rub: 80, star_rub: 1.6 });
   const net = mockNetwork({ listings: [snake({ price: "10" })] });
   await handleUpdate(env, message("/example Pet Snake"), NOW);
-  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /10 GRAM \(≈500 ⭐\)/);
+  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /<b>10 GRAM<\/b> \(≈500 ⭐\)/);
 });
 
 const urlOf = (net) => net.tgCalls.find((c) => c.method === "sendPhoto").payload.reply_markup.inline_keyboard[0][0].url;
