@@ -6,7 +6,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const UA = { "user-agent": "Mozilla/5.0 (compatible; NFTTracker/1 read-only monitor)" };
 if (key) {
   for (const path of ["/openapi.json", "/docs/openapi.json", "/swagger.json"]) {
-    const r = await fetch(B + path, { headers: { accept: "application/json", authorization: "partners " + key } }); await sleep(1300);
+    let r;
+    for (let a = 0; a < 5; a++) { r = await fetch(B + path, { headers: { accept: "application/json", authorization: "partners " + key } }); if (r.status !== 429) break; await sleep(8000); }
+    await sleep(1300);
     const t = await r.text();
     show(`${path} -> ${r.status}, ${t.length}b`, "");
     try {
@@ -22,11 +24,11 @@ const page = await (await fetch("https://fragment.com/gifts/hoarsehorse?filter=s
 const hash = page.match(/apiUrl":"([^"]+)"/)?.[1]?.replace(/\\\//g, "/");
 show("api url found", String(Boolean(hash)));
 if (hash) {
-  const body = (extra) => new URLSearchParams({ type: "gifts", collection: "hoarsehorse", sort: "price_asc", filter: "sale", method: "searchAuctions", ...extra });
+  const body = (extra) => new URLSearchParams({ type: "gifts", query: "", collection: "hoarsehorse", sort: "price_asc", filter: "sale", ...extra });
   for (const off of ["", "50"]) {
-    const r = await fetch("https://fragment.com" + hash, { method: "POST", headers: { ...UA, "content-type": "application/x-www-form-urlencoded; charset=UTF-8", "x-requested-with": "XMLHttpRequest" }, body: body(off ? { offset_id: off, offset: off } : {}) });
+    const r = await fetch("https://fragment.com" + hash + "&method=searchAuctions", { method: "POST", headers: { ...UA, "content-type": "application/x-www-form-urlencoded; charset=UTF-8", "x-requested-with": "XMLHttpRequest" }, body: body(off ? { offset_id: off } : {}) });
     const t = await r.text();
     let j = null; try { j = JSON.parse(t); } catch { /* html */ }
-    show(`POST offset=${off} -> ${r.status}, ${t.length}b keys=${j ? Object.keys(j) : "not json"}`, j ? { ok: j.ok, next_offset: j.next_offset, next_offset_id: j.next_offset_id, items: (String(j.html ?? "").match(/tm-grid-item"/g) ?? []).length } : t.slice(0, 200));
+    show(`POST offset=${off} -> ${r.status}, ${t.length}b raw=${t.slice(0, 120)}`, j ? { ok: j.ok, next_offset: j.next_offset, next_offset_id: j.next_offset_id, items: (String(j.html ?? "").match(/tm-grid-item"/g) ?? []).length } : t.slice(0, 200));
   }
 }
