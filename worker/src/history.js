@@ -60,3 +60,18 @@ export async function series(env, key, period, now) {
   const floors = rows.filter((r) => r.floor_lo > 0).map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), v: r.floor_lo }));
   return { name, points, floors, since };
 }
+
+// Sales of one collection narrowed by model / backdrop / symbol. Raw sales are kept ~14 days, so this is limited to that.
+export async function seriesFiltered(env, name, period, now, f = {}) {
+  const days = Math.min(PERIODS[period] ?? 7, 14);
+  const since = now - days * DAY;
+  const where = ["name=?", "at>?"], args = [name, since];
+  for (const [col, v] of [["model", f.model], ["backdrop", f.backdrop], ["symbol", f.symbol]]) if (v) { where.push(`${col}=?`); args.push(v); }
+  const rows = (await env.DB.prepare(`SELECT price, at, model, backdrop, symbol FROM sales WHERE ${where.join(" AND ")} ORDER BY at LIMIT 5000`).bind(...args).all()).results;
+  const step = days === 1 ? 3600e3 : DAY;
+  const by = new Map();
+  for (const r of rows) { const b = Math.floor(r.at / step) * step; if (!by.has(b)) by.set(b, []); by.get(b).push(r.price); }
+  const points = [...by].map(([t, p]) => ({ t, med: median(p), lo: Math.min(...p), n: p.length }));
+  const recent = rows.slice(-10).reverse().map((r) => ({ price: r.price, at: r.at, model: r.model, backdrop: r.backdrop, symbol: r.symbol }));
+  return { name, points, floors: [], recent, filtered: true, days, total: rows.length, since };
+}

@@ -235,3 +235,21 @@ test("audit: flags stale and impossible data, reports healthy counts", async () 
   assert.ok(a.problems.some((p) => /0 лотов на Portals: toybear/.test(p)));
   assert.equal(a.rates.stars_per_gram, 125);
 });
+
+test("Mini App: attribute lists and sales narrowed by model, backdrop and symbol", async () => {
+  const cat = { ...CAT, models: { "Toy Bear": ["Aqua", "Gold"] }, backdropsBy: { "Toy Bear": ["Amber", "Onyx"] }, symbols: { "Toy Bear": ["Star"] } };
+  const env = makeEnv({ CATALOG: cat });
+  const ins = env.DB.raw.prepare("INSERT INTO sales VALUES (?,?,?,?,?,?,?,?)");
+  ins.run("a", "g1", "Toy Bear", "Aqua", "Amber", "Star", 10, NOW - 3600e3);
+  ins.run("b", "g2", "Toy Bear", "Gold", "Amber", "Star", 50, NOW - 2 * 3600e3);
+  ins.run("c", "g3", "Toy Bear", "Gold", "Onyx", "Star", 70, NOW - 86400e3);
+  const get = async (path) => (await miniApp(new Request("https://w.example" + path, { headers: { "x-init-data": initData(env) } }), env, NOW)).json();
+  const a = await get("/api/attrs?k=toybear");
+  assert.deepEqual([a.models, a.backdrops, a.symbols], [["Aqua", "Gold"], ["Amber", "Onyx"], ["Star"]]);
+  const gold = await get("/api/series?k=toybear&p=7d&m=Gold");
+  assert.equal(gold.total, 2); assert.equal(gold.filtered, true);
+  assert.deepEqual(gold.recent.map((r) => r.price), [50, 70]);
+  const both = await get("/api/series?k=toybear&p=all&m=Gold&b=Onyx");
+  assert.equal(both.total, 1); assert.equal(both.days, 14);                                 // long periods are capped to the raw-sales window
+  assert.equal((await get("/api/attrs?k=nothing")).error, "not found");
+});
