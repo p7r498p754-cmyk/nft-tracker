@@ -11,6 +11,7 @@ import { answerCallback, esc, reply, send } from "./telegram.js";
 
 export const COMMANDS = [
   ["start", "Главное меню"],
+  ["app", "📈 Аналитика цен (мини-приложение)"],
   ["deals", "Лучшие предложения со скидкой"],
   ["watch", "Мои фильтры"],
   ["templates", "Готовые шаблоны фильтров"],
@@ -73,6 +74,7 @@ async function homeScreen(env, now, notice = "") {
     [{ text: "🔥 Лучшие предложения", callback_data: "m:deals" }],
     [{ text: "🎯 Мои фильтры", callback_data: "m:filters" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
     [{ text: "🔔 Алерты на цену", callback_data: "pa:menu" }, { text: "🧪 Пример", callback_data: "watch:example" }],
+    [{ text: "📈 Аналитика цен", callback_data: "m:app" }],
     [{ text: "📊 Статус", callback_data: "m:status" }, { text: "⚙️ Настройки", callback_data: "m:settings" }],
     [{ text: "❓ Помощь", callback_data: "m:help" }],
   ]];
@@ -283,6 +285,11 @@ export async function handleUpdate(root, update, now = Date.now()) {
     return;
   }
   if (!known && command !== "/start" && command !== "/privacy") await send(env, chat, WELCOME_NEW);
+  if (command === "/app") {
+    await send(env, chat, "📈 <b>Аналитика цен</b>\nГрафики минимальной цены и продаж по любой коллекции: 24 часа, неделя, месяц, год и всё время. История копится с запуска бота.",
+      [[{ text: "📈 Открыть аналитику", web_app: { url: `${env.APP_URL}/app` } }]]);
+    return;
+  }
   if (command === "/privacy") { await send(env, chat, PRIVACY, [HOME]); return; }
   if (command === "/id") { await send(env, chat, `Ваш Telegram ID: <code>${chat}</code>`); return; }
   if (command === "/delete") {
@@ -454,6 +461,11 @@ async function handleCallback(env, chat, messageId, data, now) {
     return;
   }
   // Buttons under a card never edit the card itself: it stays in the chat.
+  if (data === "m:app") {
+    await send(env, chat, "📈 <b>Аналитика цен</b>\nГрафики по любой коллекции: 24 часа, неделя, месяц, год и всё время.",
+      [[{ text: "📈 Открыть аналитику", web_app: { url: `${env.APP_URL}/app` } }]]);
+    return;
+  }
   if (data === "c:filters") {
     await send(env, chat, ...(await watch.listScreen(env)));
     return;

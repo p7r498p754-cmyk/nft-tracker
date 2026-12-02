@@ -117,3 +117,56 @@ test("the owner's single-user data moves into their own row once", async () => {
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM sent_u WHERE uid=?").bind(OWNER).first()).n, 1);
   assert.equal(await countUsers(env), 1);
 });
+
+// ---- Mini App ---------------------------------------------------------------------------------------
+import { validInitData, miniApp } from "../src/miniapp.js";
+import { recordFloors, recordSales, series } from "../src/history.js";
+import { createHmac } from "node:crypto";
+
+const initData = (env, extra = {}) => {
+  const p = new URLSearchParams({ auth_date: String(Math.floor(NOW / 1000)), query_id: "q", ...extra });
+  const text = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
+  const secret = createHmac("sha256", "WebAppData").update(env.TELEGRAM_BOT_TOKEN).digest();
+  p.set("hash", createHmac("sha256", secret).update(text).digest("hex"));
+  return p.toString();
+};
+
+test("Mini App: only Telegram-signed requests get data", async () => {
+  const env = makeEnv({ CATALOG: CAT });
+  assert.equal(await validInitData(env, initData(env), NOW), true);
+  assert.equal(await validInitData(env, initData(env) + "x", NOW), false);
+  assert.equal(await validInitData(env, "", NOW), false);
+  assert.equal(await validInitData(env, initData(env), NOW + 2 * 86400e3), false);
+  const bad = await miniApp(new Request("https://w.example/api/collections"), env, NOW);
+  assert.equal(bad.status, 401);
+  const ok = await miniApp(new Request("https://w.example/api/collections", { headers: { "x-init-data": initData(env) } }), env, NOW);
+  assert.deepEqual((await ok.json()).collections.map((c) => c.name), ["Pet Snake", "Plush Pepe", "Toy Bear"]);
+  assert.match(await (await miniApp(new Request("https://w.example/app"), env, NOW)).text(), /Аналитика/);
+});
+
+test("price history: floors and daily sales are kept per day and served for every period", async () => {
+  const env = makeEnv({ CATALOG: CAT });
+  await recordFloors(env, { toybear: 30 }, NOW);
+  await recordFloors(env, { toybear: 25 }, NOW + 1000);
+  await recordFloors(env, { toybear: 28 }, NOW + 2000);
+  for (const [i, price] of [10, 30, 20].entries()) {
+    env.DB.raw.prepare("INSERT INTO sales VALUES (?,?,?,?,?,?,?,?)").run("s" + i, "g" + i, "Toy Bear", "M", "B", "S", price, NOW - 3600e3 * (i + 1));
+  }
+  await recordSales(env, NOW);
+  const day = await env.DB.prepare("SELECT * FROM daily WHERE k='toybear'").first();
+  assert.equal(day.floor_lo, 25); assert.equal(day.floor_last, 28); assert.equal(day.sales_n, 3); assert.equal(day.med, 20);
+  const week = await series(env, "toybear", "7d", NOW);
+  assert.equal(week.points.reduce((a, p) => a + p.n, 0), 3);
+  const all = await series(env, "toybear", "all", NOW);
+  assert.equal(all.points.length, 1);
+  assert.equal(all.points[0].med, 20);
+  assert.deepEqual((await series(env, "toybear", "bogus", NOW)).points, []);
+});
+
+test("/app opens the Mini App from the bot", async () => {
+  const env = makeEnv({ CATALOG: CAT });
+  env.APP_URL = "https://w.example";
+  const net = mockNetwork({});
+  await handleUpdate(env, message("/app", 999), NOW);
+  assert.equal(lastTo(net, 999).reply_markup.inline_keyboard[0][0].web_app.url, "https://w.example/app");
+});

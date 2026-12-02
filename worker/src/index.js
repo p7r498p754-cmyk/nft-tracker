@@ -2,6 +2,7 @@ import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
 import { answerCallback, send } from "./telegram.js";
 import { setStatus } from "./db.js";
+import { miniApp } from "./miniapp.js";
 
 export const FRAGMENT_CRON = "1-59/2 * * * *";
 
@@ -23,6 +24,10 @@ async function explainOutage(env, update, error) {
 export default {
   // Telegram webhook: instant replies to commands and buttons.
   async fetch(request, env) {
+    if (request.method === "GET") {
+      const page = await miniApp(request, env).catch(() => new Response("error", { status: 500 }));
+      if (page) return page;
+    }
     if (request.method !== "POST") return new Response("NFT Tracker worker is running");
     if (!env.WEBHOOK_SECRET || request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
       return new Response("forbidden", { status: 403 });
@@ -36,7 +41,7 @@ export default {
     try {
       const m = update.my_chat_member;               // the person blocked or unblocked the bot
       if (m && m.chat?.type === "private") await setStatus(env, m.chat.id, ["kicked", "left"].includes(m.new_chat_member?.status) ? "blocked" : "active").catch(() => {});
-      else await handleUpdate(env, update);
+      else await handleUpdate(Object.assign(Object.create(env), { APP_URL: new URL(request.url).origin }), update);
     } catch (e) {
       // Answer 200 anyway: a retry storm from Telegram is worse than one lost reply.
       console.log("update failed:", e?.message ?? e);

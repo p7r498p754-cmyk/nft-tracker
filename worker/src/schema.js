@@ -24,4 +24,9 @@ export const SCHEMA = [
     id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, payload TEXT NOT NULL,
     claimed INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
   "CREATE INDEX IF NOT EXISTS outbox_claim ON outbox(claimed, id)",
+  // Daily price history per collection, kept forever (one small row per collection per day): the Mini App's long periods.
+  `CREATE TABLE IF NOT EXISTS daily (
+    day TEXT NOT NULL, k TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', floor_lo REAL, floor_last REAL,
+    sales_n INTEGER NOT NULL DEFAULT 0, med REAL, sales_lo REAL, sales_hi REAL, PRIMARY KEY (day, k))`,
+  "CREATE INDEX IF NOT EXISTS daily_k ON daily(k, day)",
 ];

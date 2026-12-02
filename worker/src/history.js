@@ -1,0 +1,60 @@
+// Price history for the Mini App. Floors every scan refresh, sales aggregated hourly into one row per collection per day.
+import { kvGet, kvSet } from "./db.js";
+import { shortName } from "./card.js";
+
+const DAY = 86400e3;
+export const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
+const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+export async function recordFloors(env, map, now) {
+  const day = dayOf(now);
+  const rows = Object.entries(map).filter(([, v]) => v > 0);
+  for (let i = 0; i < rows.length; i += 50) {
+    await env.DB.batch(rows.slice(i, i + 50).map(([k, v]) => env.DB.prepare(
+      `INSERT INTO daily(day,k,floor_lo,floor_last) VALUES (?,?,?,?)
+       ON CONFLICT(day,k) DO UPDATE SET floor_lo=min(coalesce(floor_lo,excluded.floor_lo),excluded.floor_lo), floor_last=excluded.floor_last`)
+      .bind(day, k, v, v)));
+  }
+}
+
+// Once an hour: today's sales per collection (count, median, lowest, highest).
+export async function recordSales(env, now) {
+  if (now - Number(await kvGet(env, "hist_at", "0")) < 3600e3) return;
+  await kvSet(env, "hist_at", now);
+  const day = dayOf(now);
+  const since = Date.parse(day + "T00:00:00Z");
+  const rows = (await env.DB.prepare("SELECT name, price FROM sales WHERE price>0 AND at>=?").bind(since).all()).results;
+  const by = new Map();
+  for (const r of rows) { if (!by.has(r.name)) by.set(r.name, []); by.get(r.name).push(r.price); }
+  const list = [...by];
+  for (let i = 0; i < list.length; i += 50) {
+    await env.DB.batch(list.slice(i, i + 50).map(([name, p]) => env.DB.prepare(
+      `INSERT INTO daily(day,k,name,sales_n,med,sales_lo,sales_hi) VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(day,k) DO UPDATE SET name=excluded.name, sales_n=excluded.sales_n, med=excluded.med, sales_lo=excluded.sales_lo, sales_hi=excluded.sales_hi`)
+      .bind(day, shortName(name), name, p.length, median(p), Math.min(...p), Math.max(...p))));
+  }
+}
+
+export const PERIODS = { "24h": 1, "7d": 7, "14d": 14, "30d": 30, "90d": 90, "1y": 365, all: 36500 };
+
+// Points {t, med, lo, n}: hourly buckets for 24h, daily otherwise. Short periods come from the raw sales, long ones from `daily`.
+export async function series(env, key, period, now) {
+  const days = PERIODS[period];
+  if (!days) return { points: [], note: "period" };
+  const latest = await env.DB.prepare("SELECT name FROM daily WHERE k=? AND name<>'' ORDER BY day DESC LIMIT 1").bind(key).first();
+  const name = latest?.name ?? null;
+  const since = now - days * DAY;
+  if (days <= 14 && name) {
+    const rows = (await env.DB.prepare("SELECT price, at FROM sales WHERE name=? AND at>? ORDER BY at LIMIT 5000").bind(name, since).all()).results;
+    const step = days === 1 ? 3600e3 : DAY;
+    const by = new Map();
+    for (const r of rows) { const b = Math.floor(r.at / step) * step; if (!by.has(b)) by.set(b, []); by.get(b).push(r.price); }
+    const points = [...by].map(([t, p]) => ({ t, med: median(p), lo: Math.min(...p), n: p.length }));
+    return { name, points, since };
+  }
+  const rows = (await env.DB.prepare("SELECT day, med, floor_lo, sales_lo, sales_n FROM daily WHERE k=? AND day>=? ORDER BY day")
+    .bind(key, dayOf(since)).all()).results;
+  const points = rows.map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), med: r.med, lo: r.floor_lo ?? r.sales_lo, n: r.sales_n }))
+    .filter((p) => p.med != null || p.lo != null);
+  return { name, points, since };
+}
