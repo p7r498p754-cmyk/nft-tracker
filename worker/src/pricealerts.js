@@ -1,7 +1,8 @@
 // Price alerts: "tell me when the cheapest lot of a collection gets below (or above) X".
 // Uses the collection floors the scan refreshes every 15 minutes; fires once, re-arms when the price leaves the zone.
 import { kvSet, kvJson, kvSetJson } from "./db.js";
-import { esc, send } from "./telegram.js";
+import { esc } from "./telegram.js";
+import { enqueue } from "./outbox.js";
 import { fmt, linkTemplate, lotUrl, shortName } from "./card.js";
 import { catalogOf } from "./editor.js";
 
@@ -114,12 +115,11 @@ export async function checkAlerts(env, now, chat) {
       const cheapest = recent.filter((t) => t[1] === a.name).sort((x, y) => x[5] - y[5])[0];
       const lot = cheapest && cheapest[5] <= now_ * 1.05
         ? { market: "portals", id: cheapest[0], name: cheapest[1], link: null } : null;
-      try {
-        await send(env, chat, `🔔 <b>Алерт на цену</b>\n\n<b>${esc(a.name)}</b>: минимальная цена <b>${fmt(now_)} GRAM</b>\n` +
+      await enqueue(env, chat, {
+        text: `🔔 <b>Алерт на цену</b>\n\n<b>${esc(a.name)}</b>: минимальная цена <b>${fmt(now_)} GRAM</b>\n` +
           `Ваш порог: ${a.dir === "above" ? "выше" : "ниже"} ${fmt(a.price)} GRAM.`,
-          [[{ text: lot ? "Открыть самый дешёвый лот ↗" : "Открыть Portals ↗", url: lot ? lotUrl(lot, template) : "https://t.me/portals" }],
-           [{ text: "🗑 Убрать алерт", callback_data: "pa:del:" + a.id }, { text: "🔔 Алерты", callback_data: "pa:menu" }]]);
-      } catch { continue; }                                  // not delivered: try again next minute
+        keyboard: [[{ text: lot ? "Открыть самый дешёвый лот ↗" : "Открыть Portals ↗", url: lot ? lotUrl(lot, template) : "https://t.me/portals" }],
+           [{ text: "🗑 Убрать алерт", callback_data: "pa:del:" + a.id }, { text: "🔔 Алерты", callback_data: "pa:menu" }]] }, now);
       a.armed = false; changed = true; fired++;
     } else if (!hit && a.armed === false) {
       a.armed = true; changed = true;

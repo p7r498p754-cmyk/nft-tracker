@@ -1,6 +1,7 @@
 // Owner preferences: hidden collections, quiet hours (with a morning summary) and the actions of the buttons under a card.
 import { kvGet, kvSet, kvJson, kvSetJson } from "./db.js";
-import { esc, send } from "./telegram.js";
+import { esc } from "./telegram.js";
+import { enqueue } from "./outbox.js";
 import { fmt, grouped, lotUrl, linkTemplate, shortName, stars } from "./card.js";
 import { catalogOf, filters, saveFilters, describe, MAX_FILTERS } from "./editor.js";
 
@@ -187,6 +188,6 @@ export async function flushNight(env, portals, now, chat) {
   if (alive.length > top.length) lines.push(`…и ещё ${alive.length - top.length}.`);
   const kb = top.map((e, i) => [{ text: `${i + 1} · ${e.name}${e.number ? " #" + e.number : ""}`.slice(0, 50), url: lotUrl(e, template) }]);
   kb.push([{ text: "🎯 Мои фильтры", callback_data: "m:filters" }, { text: "🏠 Меню", callback_data: "m:home" }]);
-  await send(env, chat, lines.join("\n"), kb);
+  await enqueue(env, chat, { text: lines.join("\n"), keyboard: kb }, now);
   return alive.length;
 }

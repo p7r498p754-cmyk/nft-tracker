@@ -7,19 +7,26 @@ import { kvGet } from "../src/db.js";
 const last = (net) => net.tgCalls.filter((c) => ["sendMessage", "editMessageText"].includes(c.method)).at(-1).payload;
 const urlButtons = (p) => (p.reply_markup?.inline_keyboard ?? []).flat().filter((b) => b.url).map((b) => b.url);
 
-test("/contact sets, shows and clears the owner's username (accepts @name, links and plain names)", async () => {
+test("/contact: everyone sees the author's contact (default @nishjta); only the owner can change it", async () => {
   const env = makeEnv();
   const net = mockNetwork({});
-  await handleUpdate(env, message("/contact"), NOW);
-  assert.match(last(net).text, /пока не задан/);
-  for (const input of ["@nishjta", "https://t.me/nishjta", "t.me/nishjta/", "nishjta"]) {
-    await handleUpdate(env, message("/contact " + input), NOW);
-    assert.equal(await kvGet(env, "contact"), "nishjta", input);
-  }
-  assert.match(last(net).text, /Сохранил: @nishjta/);
+  await handleUpdate(env, message("/contact", 999), NOW);
+  assert.match(last(net).text, /@nishjta/);
+  assert.doesNotMatch(last(net).text, /Изменить/);
   assert.deepEqual(urlButtons(last(net)), ["https://t.me/nishjta"]);
+  await handleUpdate(env, message("/contact @hacker", 999), NOW);
+  assert.equal(await kvGet(env, "contact", ""), "");
+  await handleUpdate(env, message("/contact"), NOW);
+  assert.match(last(net).text, /Изменить/);
+  for (const input of ["@newname", "https://t.me/newname", "t.me/newname/", "newname"]) {
+    await handleUpdate(env, message("/contact " + input), NOW);
+    assert.equal(await kvGet(env, "contact"), "newname", input);
+  }
+  assert.match(last(net).text, /Сохранил: @newname/);
   await handleUpdate(env, message("/contact reset"), NOW);
   assert.equal(await kvGet(env, "contact"), "");
+  await handleUpdate(env, message("/contact", 999), NOW);
+  assert.match(last(net).text, /@nishjta/);
 });
 
 test("bad usernames are refused and nothing is stored", async () => {
@@ -32,34 +39,14 @@ test("bad usernames are refused and nothing is stored", async () => {
   assert.equal(await kvGet(env, "contact", ""), "");
 });
 
-test("the contact appears in help, settings and in the closed-mode reply to strangers", async () => {
+test("the contact appears in help and settings", async () => {
   const env = makeEnv();
   const net = mockNetwork({});
-  await handleUpdate(env, message("/contact @nishjta"), NOW);
   await handleUpdate(env, message("/help"), NOW);
   assert.match(last(net).text, /Вопросы, идеи и сообщения об ошибках: @nishjta/);
   assert.ok(urlButtons(last(net)).includes("https://t.me/nishjta"));
   await handleUpdate(env, message("/settings"), NOW);
-  assert.match(last(net).text, /Контакт владельца: @nishjta/);
-  await handleUpdate(env, message("привет", 999), NOW);
-  const p = last(net);
-  assert.equal(p.chat_id, 999);
-  assert.match(p.text, /закрытом режиме/);
-  assert.match(p.text, /Связаться с владельцем: @nishjta/);
-  assert.deepEqual(urlButtons(p), ["https://t.me/nishjta"]);
-});
-
-test("without a contact the screens stay clean; strangers cannot set it", async () => {
-  const env = makeEnv();
-  const net = mockNetwork({});
-  await handleUpdate(env, message("/help"), NOW);
-  assert.doesNotMatch(last(net).text, /Вопросы, идеи/);
-  await handleUpdate(env, message("привет", 999), NOW);
-  assert.doesNotMatch(last(net).text, /Связаться с владельцем/);
-  await handleUpdate(env, message("/contact @hacker", 999), NOW);
-  assert.equal(await kvGet(env, "contact", ""), "");
-  await handleUpdate(env, callback("m:help", 999), NOW);                      // strangers' buttons do nothing
-  assert.equal(await kvGet(env, "contact", ""), "");
+  assert.match(last(net).text, /Связаться с автором: @nishjta/);
 });
 
 // ---- cards do not carry the owner's contact (lots have no seller contact to offer) -------------

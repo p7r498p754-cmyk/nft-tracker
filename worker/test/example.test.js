@@ -48,12 +48,11 @@ test("without a name /example uses the first filter's collection; the menu has t
   assert.ok(net.tgCalls.some((c) => c.method === "sendMessage" && c.payload.link_preview_options));
 });
 
-test("strangers cannot trigger examples", async () => {
+test("a new user can try an example too", async () => {
   const env = makeEnv();
   const net = mockNetwork({ listings: [snake()] });
   await handleUpdate(env, message("/example", 999), NOW);
-  assert.match(net.sent().at(-1).payload.text, /закрытом режиме/);
-  assert.equal(net.portalsCalls.length, 0);
+  assert.equal(net.sent().at(-1).payload.chat_id, 999);
 });
 
 test("example shows Stars when rates are known", async () => {

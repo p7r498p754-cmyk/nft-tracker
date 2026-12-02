@@ -79,7 +79,8 @@ export const lotUrl = (ev, template) => ev.link || (ev.market === "portals" && e
 
 // Owner's Telegram username (set with /contact): shown in help, settings and to strangers, not under cards
 // (lots carry no seller contact: Portals is anonymous and its gifts are held by the market account).
-export const contactOf = async (env) => (await kvGet(env, "contact", "")) || "";
+export const DEFAULT_CONTACT = "nishjta";
+export const contactOf = async (env) => (await kvGet(env, "contact", "")) || DEFAULT_CONTACT;
 
 export const cardKeyboard = (ev, template = DEFAULT_LINK) => [
   [{ text: `Открыть на ${MARKETS[ev.market] ?? "маркете"} ↗`, url: lotUrl(ev, template) }],

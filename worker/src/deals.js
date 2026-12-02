@@ -13,7 +13,7 @@ const RECENT_MAX = 200;
 const CACHE_MS = 120e3;
 const MIN_LISTINGS = 30;
 const CANDIDATES = 40;
-const TOP = 8;
+const TOP = 14;          // computed once for everyone; each person sees their own top 8 without hidden collections
 const MIN_DISCOUNT = 5;
 const DAY = 86400e3;
 
@@ -58,8 +58,7 @@ export async function computeDeals(env, now, { force = false, portals = new Port
   }
   const floors = (await kvJson(env, "floors", null))?.map ?? {};
   const ratio = (e) => (floors[shortName(e.name)] > 0 ? e.price / floors[shortName(e.name)] : 1);
-  const muted = await mutedSet(env);
-  const candidates = recent.filter((e) => e.model && !muted.has(e.name.toLowerCase())).sort((a, b) => ratio(a) - ratio(b)).slice(0, CANDIDATES);
+  const candidates = recent.filter((e) => e.model).sort((a, b) => ratio(a) - ratio(b)).slice(0, CANDIDATES);
 
   const load = salesByModel(env, now);
   const memo = new Map();
@@ -90,6 +89,8 @@ export async function computeDeals(env, now, { force = false, portals = new Port
 
 export async function dealsScreen(env, now, force = false) {
   const res = await computeDeals(env, now, { force });
+  const muted = await mutedSet(env);
+  res.rows = res.rows.filter((r) => !muted.has(r.ev.name.toLowerCase())).slice(0, 8);
   const rates = await kvJson(env, "rates", null);
   const template = await linkTemplate(env);
   const lines = ["🔥 <b>Лучшие предложения сейчас</b>",
