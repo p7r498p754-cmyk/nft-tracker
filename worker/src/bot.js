@@ -1,6 +1,7 @@
 // Telegram update handling: screens, commands, buttons and typed input. Owner-only for now.
 import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
 import * as watch from "./watch.js";
+import { contactOf } from "./card.js";
 import { answerCallback, esc, reply, send } from "./telegram.js";
 
 export const COMMANDS = [
@@ -19,7 +20,6 @@ const HOME = [{ text: "🏠 Меню", callback_data: "m:home" }];
 
 // Owner's Telegram username for questions and support; set by the owner with /contact.
 const USERNAME = /^[A-Za-z][A-Za-z0-9_]{4,31}$/;
-export const contactOf = async (env) => (await kvGet(env, "contact", "")) || "";
 const contactButton = (name) => (name ? [{ text: "📩 Связаться с владельцем", url: `https://t.me/${name}` }] : null);
 const minutes = (ms) => Math.max(0, Math.floor(ms / 60e3));
 const inMin = (ms) => { const m = Math.max(1, Math.ceil(ms / 60e3)); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
