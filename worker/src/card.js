@@ -77,15 +77,15 @@ export function validateTemplate(t) {
 export const linkTemplate = async (env) => (await kvGet(env, "link_template", "")) || DEFAULT_LINK;
 export const lotUrl = (ev, template) => ev.link || (ev.market === "portals" && ev.id ? template.replace("{id}", encodeURIComponent(ev.id)) : MARKET_URL);
 
-// Owner's Telegram username (set with /contact); the card gets a "write to the owner" button when it is known.
+// Owner's Telegram username (set with /contact): shown in help, settings and to strangers, not under cards
+// (lots carry no seller contact: Portals is anonymous and its gifts are held by the market account).
 export const contactOf = async (env) => (await kvGet(env, "contact", "")) || "";
 
-export const cardKeyboard = (ev, template = DEFAULT_LINK, contact = "") => [
+export const cardKeyboard = (ev, template = DEFAULT_LINK) => [
   [{ text: `Открыть на ${MARKETS[ev.market] ?? "маркете"} ↗`, url: lotUrl(ev, template) }],
   [{ text: "➕ Следить за коллекцией", callback_data: "c:w:" + shortName(ev.name).slice(0, 50) },
    { text: "🔕 Скрыть", callback_data: "c:m:" + shortName(ev.name).slice(0, 50) }],
   [{ text: "⚙️ Фильтры", callback_data: "c:filters" }, { text: "⏸ Пауза 1 ч", callback_data: "c:pause" }],
-  ...(contact ? [[{ text: "📩 Связаться", url: `https://t.me/${contact}` }]] : []),
 ];
 
 // Context shown on the card: exchange rates, collection floor and an estimate from recorded sales.
