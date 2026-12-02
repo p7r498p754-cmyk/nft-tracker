@@ -273,3 +273,12 @@ test("Mini App page: the script that reaches the phone is valid JavaScript", asy
   const js = PAGE.match(/<script>\n([\s\S]*)<\/script><\/body>/)[1];
   assert.doesNotThrow(() => new Function(js), "syntax error in the page script");
 });
+
+test("combos: whole gifts are stored per collection and served for previewing a full selection", async () => {
+  const env = makeEnv({ CATALOG: { ...CAT, models: { "Toy Bear": ["Aqua"] }, backdropsBy: {}, allBackdrops: [], symbols: {} } });
+  const secret = createHash("sha256").update("ingest:" + env.TELEGRAM_BOT_TOKEN).digest("hex");
+  const body = { combos: { toybear: [[11, "Aqua", "Amber", "Star"], [12, "Gold", "Onyx", "Moon"], [0, "x", "y", "z"], "junk"], "bad key": [[1, "a", "b", "c"]] } };
+  await ingest(new Request("https://w.example/api/ingest", { method: "POST", headers: { "x-ingest-secret": secret }, body: JSON.stringify(body) }), env, NOW);
+  const res = await miniApp(new Request("https://w.example/api/attrs?k=toybear", { headers: { "x-init-data": initData(env) } }), env, NOW);
+  assert.deepEqual((await res.json()).combos, [[11, "Aqua", "Amber", "Star"], [12, "Gold", "Onyx", "Moon"]]);
+});

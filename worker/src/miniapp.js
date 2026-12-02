@@ -50,6 +50,14 @@ export async function ingest(request, env, now = Date.now()) {
     }
     stmts.push(env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind("samples:" + k, JSON.stringify(cur)));
   }
+  // Whole gifts currently for sale (number, model, backdrop, symbol): replaced each time, they are only for previewing a combination.
+  const combos = body.combos && typeof body.combos === "object" ? body.combos : {};
+  for (const [k, list] of Object.entries(combos).slice(0, 300)) {
+    if (!/^[a-z0-9_]{1,60}$/.test(k) || !Array.isArray(list)) continue;
+    const ok = list.slice(0, 120).filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && r[0] > 0 && r[0] < 1e9)
+      .map((r) => [r[0], ...[1, 2, 3].map((i) => String(r[i] ?? "").slice(0, 80))]);
+    if (ok.length) stmts.push(env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind("combos:" + k, JSON.stringify(ok)));
+  }
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
   const prev = await kvJson(env, "listed", {});
   const p = clean(body.portals), f = clean(body.fragment);
@@ -107,7 +115,8 @@ async function api(url, env, now) {
     if (!name) return json({ error: "not found" }, 404);
     let sm = {}; try { sm = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("samples:" + k).first())?.v ?? "{}"); } catch { /* no pictures yet */ }
     const opt = (kind, list) => list.map((n) => ({ n, num: sm[kind]?.[n] ?? null }));
-    return json({ name, models: opt("model", cat.models?.[name] ?? []), backdrops: opt("backdrop", cat.backdropsBy?.[name] ?? cat.allBackdrops ?? []), symbols: opt("symbol", cat.symbols?.[name] ?? []) });
+    let combos = []; try { combos = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("combos:" + k).first())?.v ?? "[]"); } catch { /* none */ }
+    return json({ name, combos, models: opt("model", cat.models?.[name] ?? []), backdrops: opt("backdrop", cat.backdropsBy?.[name] ?? cat.allBackdrops ?? []), symbols: opt("symbol", cat.symbols?.[name] ?? []) });
   }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);

@@ -27,7 +27,7 @@ async function portals(path) {
 }
 
 // One real gift number per model / backdrop / symbol: its picture (and animation) shows how that attribute looks.
-async function crawlPortals(collections, samples) {
+async function crawlPortals(collections, samples, combos) {
   const out = {};
   for (const c of collections) {
     let n = 0, more = false;
@@ -38,6 +38,9 @@ async function crawlPortals(collections, samples) {
       for (const x of d.results ?? []) {
         const num = String(x.tg_id ?? "").match(/-(\d{1,9})$/)?.[1];
         if (!num) continue;
+        const at = Object.fromEntries((x.attributes ?? []).map((a) => [a.type, String(a.value ?? "").slice(0, 80)]));
+        const list = (combos[c.short_name] ??= []);
+        if (list.length < 120) list.push([Number(num), at.model ?? "", at.backdrop ?? "", at.symbol ?? ""]);   // whole gifts, to preview an exact combination
         for (const a of x.attributes ?? []) {
           if (!["model", "backdrop", "symbol"].includes(a.type) || !a.value) continue;
           ((samples[c.short_name] ??= {})[a.type] ??= {})[String(a.value).slice(0, 80)] ??= Number(num);
@@ -71,11 +74,11 @@ if (process.argv[1]?.endsWith("crawl-listings.mjs")) {
   const pv = await portals("/collections/preview");
   const collections = (pv.collections ?? []).filter((c) => c.id && c.short_name);
   console.log("коллекций:", collections.length);
-  const samples = {};
-  const [p, f] = await Promise.all([crawlPortals(collections, samples).catch((e) => { console.log("::warning::Portals:", e.message); return {}; }), crawlFragment(collections)]);
+  const samples = {}, combos = {};
+  const [p, f] = await Promise.all([crawlPortals(collections, samples, combos).catch((e) => { console.log("::warning::Portals:", e.message); return {}; }), crawlFragment(collections)]);
   console.log("Portals:", Object.keys(p).length, "коллекций; Fragment:", Object.keys(f).length);
   const secret = createHash("sha256").update("ingest:" + token).digest("hex");
-  const res = await fetch(base + "/api/ingest", { method: "POST", headers: { "content-type": "application/json", "x-ingest-secret": secret }, body: JSON.stringify({ portals: p, fragment: f, samples }) });
+  const res = await fetch(base + "/api/ingest", { method: "POST", headers: { "content-type": "application/json", "x-ingest-secret": secret }, body: JSON.stringify({ portals: p, fragment: f, samples, combos }) });
   console.log("отправлено:", res.status, await res.text());
   if (!res.ok) process.exit(1);
 }
