@@ -68,7 +68,7 @@ $("lotsbox").innerHTML=c.lots&&(c.lots.portals||c.lots.fragment)?"<div><small>Л
 let anim_=null;
 function play(num){const el=$("anim");if(anim_){try{anim_.destroy()}catch(e){}anim_=null}el.innerHTML="";if(!num||!cur)return;
 const base="https://nft.fragment.com/gift/"+cur.k+"-"+num;
-const fallback=()=>{el.innerHTML='<img src="'+base+'.medium.jpg" alt="" onerror="this.parentNode.innerHTML=\'\'">'};
+const fallback=()=>{el.innerHTML='<img src="'+base+'.medium.jpg" alt="" onerror="this.remove()">'};
 if(!window.lottie){fallback();return}
 try{anim_=lottie.loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path:base+".lottie.json"});anim_.addEventListener("data_failed",fallback)}catch(e){fallback()}}
 const FL={m:["🎭 Модель","models"],b:["🎨 Фон","backdrops"],s:["✨ Узор","symbols"]};
