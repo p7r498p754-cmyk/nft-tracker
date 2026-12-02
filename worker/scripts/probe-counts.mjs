@@ -23,3 +23,9 @@ for (const url of ["https://fragment.com/gifts/hoarsehorse?filter=sale", "https:
   show(" header counters", [...p.matchAll(/(?:tm-section-header|tm-main-intro|tm-section-subscribers|tm-search-count)[^>]*>[\s\S]{0,200}/g)].slice(0, 5).map((m) => m[0].replace(/\s+/g, " ")).join("\n"));
   show(" api hints", [...p.matchAll(/(?:apiUrl|hash=|"(?:next_offset|offset|has_more)"|data-next-offset|tm-more)[^<]{0,100}/g)].slice(0, 6).map((m) => m[0]).join("\n"));
 }
+const h = await (await fetch("https://fragment.com/gifts?filter=sale", { headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker/1 read-only monitor)" } })).text();
+const i = h.indexOf('href="/gifts/plushpepe"');
+show("chip html for plushpepe", h.slice(i - 40, i + 700).replace(/\s+/g, " "));
+const p = await (await fetch("https://fragment.com/gifts/plushpepe?filter=sale", { headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker/1 read-only monitor)" } })).text();
+show("pepe page: counters", [...p.matchAll(/[^<>]{0,50}\d[\d ,]*\s*(?:items|gifts|for sale|on sale)[^<>]{0,40}|class="[^"]*(?:count|total)[^"]*"[^>]*>[^<]{0,40}/gi)].slice(0, 12).map((m) => m[0].trim()).join("\n"));
+show("pepe page: grid items", String((p.match(/tm-grid-item /g) ?? []).length));
