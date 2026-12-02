@@ -1,13 +1,20 @@
-// Read-only: compares Fragment's cheapest listed price with Portals' floor (are they the same coin?).
+// Read-only: where do pictures of models / patterns / backdrops come from?
 const key = process.env.PORTALS_API_KEY;
+const B = "https://portal-market.com/partners";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const show = (t, v) => console.log(`\n=== ${t}\n` + String(typeof v === "string" ? v : JSON.stringify(v, null, 1)).slice(0, 2500));
+const pget = async (p) => { for (let a = 0; a < 6; a++) { await sleep(1500); const r = await fetch(B + p, { headers: { accept: "application/json", authorization: "partners " + key } }); if (r.status === 429) { await sleep(8000); continue; } return r.json().catch(() => null); } };
+const attrs = await pget("/collections/attribute-floors");
+const c = attrs?.attribute_floors?.hoarsehorse;
+show("attribute-floors hoarsehorse keys", Object.keys(c ?? {}));
+for (const k of Object.keys(c ?? {})) show("hoarsehorse." + k + " sample", Object.entries(c[k] ?? {}).slice(0, 2));
+show("attrs.models sample", (attrs?.models ?? []).slice(0, 2));
+show("attrs top keys", Object.keys(attrs ?? {}));
+const bd = await pget("/collections/backdrops/floors");
+show("backdrops sample", { keys: Object.keys(bd ?? {}), sample: Object.entries(bd?.floorPrices ?? {}).slice(0, 2), other: JSON.stringify(bd).slice(0, 300) });
 const UA = { "user-agent": "Mozilla/5.0 (compatible; NFTTracker/1 read-only monitor)" };
-const f = await (await fetch("https://portal-market.com/partners/collections/floors", { headers: { authorization: "partners " + key, accept: "application/json" } })).json();
-const html = await (await fetch("https://fragment.com/gifts/bdaycandle?sort=price_asc&filter=sale", { headers: UA })).text();
-const i = html.indexOf('class="tm-grid-item"');
-console.log("ITEM HTML:", html.slice(i, i + 900).replace(/\s+/g, " "));
-console.log("currency hints:", [...new Set([...html.matchAll(/icon-(ton|gram|usdt|stars?)[a-z-]*/gi)].map((m) => m[0]))].join(", "));
-for (const k of ["bdaycandle", "berrybox", "bigyear", "plushpepe", "astralshard", "algorithmcup"]) {
-  const h = await (await fetch(`https://fragment.com/gifts/${k}?sort=price_asc&filter=sale`, { headers: UA })).text();
-  const prices = [...h.matchAll(/class="tm-grid-item-value tm-value[^"]*"[^>]*>\s*(\d[\d.,\s]*?)\s*</g)].map((m) => Number(m[1].replace(/[,\s]/g, ""))).filter(Boolean);
-  console.log(`${k}: portals floor=${f.floorPrices?.[k]} fragment min=${Math.min(...prices)} (first 5: ${prices.slice(0, 5)})`);
-}
+const g = await (await fetch("https://fragment.com/gift/hoarsehorse-440", { headers: UA })).text();
+const imgs = [...g.matchAll(/(?:src|srcset|data-[a-z-]*src)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !/tonapi|analytics/.test(u));
+show("gift page images", [...new Set(imgs)].slice(0, 25).join("\n"));
+const i = g.indexOf(">Model<");
+show("model row html", g.slice(i - 80, i + 700).replace(/\s+/g, " "));
