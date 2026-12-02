@@ -1,8 +1,9 @@
 // One monitoring cycle, run by the cron trigger every minute.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { Portals } from "./portals.js";
-import { learn, run as runWatch, filters as loadFilters, sidOf } from "./watch.js";
+import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused } from "./watch.js";
 import { remember, salesByModel } from "./deals.js";
+import { flushNight } from "./prefs.js";
 import * as fragment from "./fragment.js";
 import { HISTORY_DAYS } from "./valuation.js";
 import { send, TgError } from "./telegram.js";
@@ -92,6 +93,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     rep.listings = listings.length;
     await learn(env, [...listings, ...sold]);
     await remember(env, listings, now);
+    if (!(await watch_paused(env, now))) await flushNight(env, portals, now, owner).catch(() => {});
     await refreshCollections(env, now);
     await refreshFloors(env, portals, now);
     const active = (await kvGet(env, "active", "1")) === "1";
