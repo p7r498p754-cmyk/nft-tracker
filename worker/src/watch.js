@@ -49,7 +49,11 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   const maxAge = maxAgeMin * 60e3;
   const loader = typeof salesFor === "function" ? salesFor : async () => salesFor;
   const memo = new Map();
-  const salesOf = async (name) => { if (!memo.has(name)) memo.set(name, await loader(name)); return memo.get(name); };
+  const salesOf = async (name, model) => {
+    const key = `${name}|${model}`;
+    if (!memo.has(key)) memo.set(key, await loader(name, model));
+    return memo.get(key);
+  };
   // Only lots that pass the cheap checks touch the database, and in one query.
   const hits = [...listings].sort((a, b) => a.at - b.at)
     .filter((ev) => now - ev.at <= maxAge && ev.at <= now + 5 * 60e3)
@@ -64,7 +68,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
       budget--;
       await enrich(ev);
     }
-    const sales = basic.some((f) => f.discount) ? await salesOf(ev.name) : null;
+    const sales = basic.some((f) => f.discount) && ev.model ? await salesOf(ev.name, ev.model) : null;   // no model → no estimate
     if (items.some((f) => matches(ev, f, sales, now))) found.set(sid, ev);
   }
   const pending = [...found].slice(0, MAX_PER_CYCLE);

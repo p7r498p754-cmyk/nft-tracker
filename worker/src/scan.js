@@ -2,6 +2,7 @@
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { Portals } from "./portals.js";
 import { learn, run as runWatch, filters as loadFilters, sidOf } from "./watch.js";
+import { remember, salesByModel } from "./deals.js";
 import * as fragment from "./fragment.js";
 import { HISTORY_DAYS } from "./valuation.js";
 import { send, TgError } from "./telegram.js";
@@ -18,13 +19,8 @@ async function addSales(env, sold) {
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
 }
 
-// Recent sales of one collection (indexed by name, at): only for lots that a discount filter is considering.
-export const salesLoader = (env, now) => async (name) => {
-  const rows = (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE name=? AND at>? LIMIT 2000")
-    .bind(name, now - HISTORY_DAYS * DAY).all()).results;
-  return rows.map((r) => ({ id: r.gift_id, name: r.name, model: r.model, backdrop: r.backdrop, symbol: r.symbol,
-                            price: r.price, at: r.at, type: "purchase", market: "portals" }));
-};
+// Recent sales of one collection and model (index name, model, at): only for lots that a discount filter is considering.
+export const salesLoader = salesByModel;
 
 async function notice(env, key, text, now) {
   const last = Number(await kvGet(env, "notice:" + key, "0"));
@@ -46,6 +42,9 @@ async function prune(env, now) {
   ]);
   const n = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;     // once per 6 hours, shown in /status
   await kvSetJson(env, "sales_count", { n, at: now });
+  const popular = (await env.DB.prepare("SELECT name FROM sales WHERE at>? GROUP BY name ORDER BY count(*) DESC LIMIT 8")
+    .bind(now - 14 * DAY).all()).results.map((r) => r.name);                      // for the filter templates
+  await kvSetJson(env, "popular", popular);
   await kvSet(env, "pruned_at", now);
 }
 
@@ -92,6 +91,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     const listings = await portals.listings(LISTING_PAGES, since);
     rep.listings = listings.length;
     await learn(env, [...listings, ...sold]);
+    await remember(env, listings, now);
     await refreshCollections(env, now);
     await refreshFloors(env, portals, now);
     const active = (await kvGet(env, "active", "1")) === "1";

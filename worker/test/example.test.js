@@ -42,7 +42,7 @@ test("without a name /example uses the first filter's collection; the menu has t
   await handleUpdate(env, message("/example"), NOW);
   assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /Pet Snake/);
   const [, kb] = await watch.menu(env);
-  assert.equal(kb[0][1].callback_data, "watch:example");
+  assert.ok(kb.flat().some((b) => b.callback_data === "watch:example"));
   net.tgCalls.length = 0;
   await handleUpdate(env, callback("watch:example"), NOW);
   assert.ok(net.tgCalls.some((c) => c.method === "sendMessage" && c.payload.link_preview_options));

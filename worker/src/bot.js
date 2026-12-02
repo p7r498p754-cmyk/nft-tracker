@@ -2,11 +2,14 @@
 import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
 import * as watch from "./watch.js";
 import { contactOf } from "./card.js";
+import { dealsScreen } from "./deals.js";
 import { answerCallback, esc, reply, send } from "./telegram.js";
 
 export const COMMANDS = [
   ["start", "Главное меню"],
+  ["deals", "Лучшие предложения со скидкой"],
   ["watch", "Мои фильтры"],
+  ["templates", "Готовые шаблоны фильтров"],
   ["example", "Пример уведомления: /example Pet Snake"],
   ["status", "Состояние мониторинга"],
   ["settings", "Настройки: анимация, пауза"],
@@ -57,9 +60,10 @@ async function homeScreen(env, now, notice = "") {
     `🏪 Portals ${h.portals} · Fragment ${h.fragment} · Telegram ⏳`,
     h.meta.ok_at ? `🕒 Последняя проверка: ${minutes(now - h.meta.ok_at)} мин назад` : "🕒 Первая проверка ещё не прошла",
   ];
-  if (!h.items.length) lines.push("", "👉 Начните с кнопки «➕ Новый фильтр».");
+  if (!h.items.length) lines.push("", "👉 Начните с «⚡ Шаблонов»: готовые фильтры в одно касание.");
   return [lines.join("\n"), [
-    [{ text: "🎯 Мои фильтры", callback_data: "m:filters" }, { text: "➕ Новый фильтр", callback_data: "wf:new" }],
+    [{ text: "🔥 Лучшие предложения", callback_data: "m:deals" }],
+    [{ text: "🎯 Мои фильтры", callback_data: "m:filters" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
     [{ text: "🧪 Пример", callback_data: "watch:example" }, { text: "📊 Статус", callback_data: "m:status" }],
     [{ text: "⚙️ Настройки", callback_data: "m:settings" }, { text: "❓ Помощь", callback_data: "m:help" }],
   ]];
@@ -106,7 +110,8 @@ async function settingsScreen(env, now, notice = "") {
 
 const HELP = [
   "❓ <b>Как пользоваться</b>", "",
-  "<b>1. Создайте фильтр.</b> «➕ Новый фильтр» → выберите коллекцию, при желании модель, фон, узор, максимальную цену, скидку и маркет → «Сохранить».",
+  "<b>1. Создайте фильтр.</b> Самое простое — «⚡ Шаблоны» (готовые фильтры в одно касание). Или «➕ Новый фильтр»: коллекция, модель, фон, узор, цена, скидка, маркет → «Сохранить».",
+  "🔥 /deals — лучшие предложения со скидкой прямо сейчас, без всяких фильтров.",
   "<b>2. Ждите уведомлений.</b> Бот проверяет Portals каждую минуту, Fragment — каждые 2 минуты. Подходящий новый лот приходит карточкой «🎯 Подарок найден»: подарок от самого Telegram (с анимацией) прикреплён к сообщению, ниже цена, характеристики и кнопка на сам лот.",
   "<b>3. Управляйте.</b> В «🎯 Мои фильтры» фильтр можно изменить ✏️, приостановить ⏸ или удалить 🗑. Под каждой карточкой есть «⏸ Пауза 1 ч».", "",
   "<b>Что значит в карточке</b>",
@@ -209,8 +214,24 @@ export async function handleUpdate(env, update, now = Date.now()) {
     await send(env, chat, ...(await homeScreen(env, now, "🔕 Уведомления выключены. Включить: /start или ⚙️ Настройки.")));
     return;
   }
+  if (command === "/deals") return dealsFlow(env, chat, null, now, false);
+  if (command === "/templates") {
+    await send(env, chat, ...(await watch.templatesScreen(env)));
+    return;
+  }
   const screen = { "/status": "status", "/help": "help", "/settings": "settings", "/menu": "home" }[command];
   await send(env, chat, ...(await (screens[screen] ?? homeScreen)(env, now)));
+}
+
+// /deals takes a few seconds on a cold cache: show a placeholder first (commands), or refresh in place (buttons).
+async function dealsFlow(env, chat, messageId, now, force) {
+  let target = messageId;
+  if (messageId == null) {
+    const placeholder = await send(env, chat, "⏳ Ищу лучшие предложения…");
+    target = placeholder?.message_id ?? null;
+  }
+  const [text, kb] = await dealsScreen(env, now, force);
+  await reply(env, chat, target, text, kb);
 }
 
 async function contactCommand(env, chat, arg) {
@@ -255,6 +276,14 @@ async function handleCallback(env, chat, messageId, data, now) {
   if (data.startsWith("wf:")) {
     const out = await watch.onCallback(env, data);
     if (out) await reply(env, chat, messageId, out[0], out[1]);
+    return;
+  }
+  if (data.startsWith("t:")) {
+    await reply(env, chat, messageId, ...(await watch.onTemplate(env, data)));
+    return;
+  }
+  if (data === "d:refresh" || data === "m:deals") {
+    await dealsFlow(env, chat, messageId, now, data === "d:refresh");
     return;
   }
   if (data.startsWith("f:")) {
