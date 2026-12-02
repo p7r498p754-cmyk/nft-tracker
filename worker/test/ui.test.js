@@ -42,7 +42,7 @@ test("no animation available → photo card; animation off → photo card", asyn
   env = makeEnv();
   net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO })], tgs: { "plushpepe-42": TGS } });
   await watch.add(env, "Plush Pepe");
-  await handleUpdate(env, callback("s:anim"), NOW);
+  await handleUpdate(env, callback("s:media:photo"), NOW);
   net.tgCalls.length = 0;
   await runScan(env);
   assert.deepEqual(methods(net), ["sendPhoto"]);
@@ -109,13 +109,16 @@ test("pause ends on time and new lots come again", async () => {
   assert.equal((await runScan(env, NOW + 2 * 60e3)).sent, 1);
 });
 
-test("settings: animation, notifications, pause buttons", async () => {
+test("settings: media mode, notifications, pause buttons", async () => {
   const env = makeEnv();
   const net = mockNetwork({});
   await handleUpdate(env, message("/settings"), NOW);
-  assert.match(lastText(net), /Анимация подарков: <b>включена<\/b>/);
-  await handleUpdate(env, callback("s:anim"), NOW);
-  assert.match(lastText(net), /Анимация выключена/);
+  assert.match(lastText(net), /Как показывать подарок: <b>🎞 Стикер над карточкой<\/b>/);
+  await handleUpdate(env, callback("s:media:preview"), NOW);
+  assert.match(lastText(net), /Теперь: 🪟 Превью Telegram/);
+  assert.equal(await kvGet(env, "media"), "preview");
+  await handleUpdate(env, callback("s:media:bogus"), NOW);                 // not offered: ignored
+  assert.equal(await kvGet(env, "media"), "preview");
   await handleUpdate(env, callback("s:pause:180"), NOW);
   assert.match(lastText(net), /Пауза на 3 ч/);
   assert.ok(Number(await kvGet(env, "pause_until")) > NOW);
@@ -265,4 +268,50 @@ test("model filters match lots", async () => {
   mockNetwork({ listings: [action({ model: "Autumn" }), action({ id: "g2", model: "Other" })] });
   await kvSetJson(env, "watch_filters", [{ id: "a", name: "Plush Pepe", model: "autumn" }]);
   assert.equal((await runScan(env)).sent, 1);
+});
+
+// ---- Telegram link preview mode --------------------------------------------------------------
+test("preview mode attaches Telegram's gift card to the message, above the text", async () => {
+  const env = makeEnv();
+  const net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO, name: "Pet Snake", id: "x1", number: 157702 })] });
+  await kvSet(env, "media", "preview");
+  await watch.add(env, "Pet Snake");
+  assert.equal((await runScan(env)).sent, 1);
+  assert.deepEqual(methods(net), ["sendMessage"]);                      // one message: no separate sticker
+  const p = net.tgCalls[0].payload;
+  assert.deepEqual(p.link_preview_options, { url: "https://t.me/nft/PetSnake-157702", show_above_text: true, prefer_large_media: true });
+  assert.match(p.text, /Подарок найден/);
+  assert.equal(net.tgsCalls.length, 0);
+});
+
+test("preview mode falls back to the photo when Telegram refuses the link or there is no number", async () => {
+  const env = makeEnv();
+  let net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO, number: 7 })], tgFail: { sendMessage: { code: 400, description: "bad link" } } });
+  await kvSet(env, "media", "preview");
+  await watch.add(env, "Plush Pepe");
+  await runScan(env);
+  assert.ok(net.tgCalls.some((c) => c.method === "sendPhoto"));
+
+  const env2 = makeEnv();
+  net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO, number: "" })] });
+  await kvSet(env2, "media", "preview");
+  await watch.add(env2, "Plush Pepe");
+  await runScan(env2);
+  assert.deepEqual(methods(net), ["sendPhoto"]);
+});
+
+test("nftUrl builds the Telegram gift link from name and number", async () => {
+  const { nftUrl } = await import("../src/card.js");
+  assert.equal(nftUrl({ name: "Plush Pepe", number: "727" }), "https://t.me/nft/PlushPepe-727");
+  assert.equal(nftUrl({ name: "Durov's Cap", id: "durovscap-12" }), "https://t.me/nft/DurovsCap-12");
+  assert.equal(nftUrl({ name: "Plush Pepe" }), null);
+});
+
+test("the old animation on/off setting is still honoured until a mode is picked", async () => {
+  const { mediaMode } = await import("../src/card.js");
+  const env = makeEnv();
+  await kvSet(env, "animation", "0");
+  assert.equal(await mediaMode(env), "photo");
+  await kvSet(env, "media", "preview");
+  assert.equal(await mediaMode(env), "preview");
 });

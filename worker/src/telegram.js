@@ -38,6 +38,13 @@ export const send = (env, chat, text, keyboard) =>
     chat_id: chat, text, parse_mode: "HTML", link_preview_options: { is_disabled: true },
   }, keyboard));
 
+// Text message with a link preview shown ABOVE the text (Telegram renders t.me/nft/... as the gift card).
+export const sendPreview = (env, chat, text, keyboard, url) =>
+  tg(env, "sendMessage", withKeyboard({
+    chat_id: chat, text, parse_mode: "HTML",
+    link_preview_options: { url, show_above_text: true, prefer_large_media: true },
+  }, keyboard));
+
 export const sendPhoto = (env, chat, photo, caption, keyboard) =>
   tg(env, "sendPhoto", withKeyboard({ chat_id: chat, photo, caption, parse_mode: "HTML" }, keyboard));
 
