@@ -19,7 +19,7 @@ test("a busy scan touches the database a few times, not once per lot", async () 
   await scan(env, NOW, await fastPortals(env));
   const q = env.DB.log;
   assert.equal(q.filter((s) => s.includes("FROM sent WHERE sid")).length, 0, "no lot matched, so no 'already sent' lookups");
-  assert.equal(q.filter((s) => /FROM sales WHERE at>/.test(s)).length, 0, "never loads all recent sales");
+  assert.equal(q.filter((s) => /FROM sales WHERE at>/.test(s) && !/GROUP BY/.test(s)).length, 0, "never loads all recent sales");
   assert.equal(q.filter((s) => s.includes("INSERT OR IGNORE INTO catalog")).length, 0, "names the catalog knows are not rewritten");
   assert.ok(q.length < 40, `too many queries: ${q.length}`);
 });

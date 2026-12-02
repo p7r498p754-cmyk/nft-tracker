@@ -144,6 +144,45 @@ export async function options(env, kind, collection = "") {
   return [...new Set([...base, ...learned])].sort(byName);
 }
 
+// --- templates ------------------------------------------------------------------------------
+const TEMPLATES = {
+  d30: ["🔥 Скидка от 30% на всё", { discount: 30 }, "любая коллекция на Portals, цена минимум на 30% ниже оценки"],
+  d50: ["💎 Скидка от 50% на всё", { discount: 50 }, "редкие и очень выгодные лоты"],
+  any30: ["🌐 Скидка от 30%: Portals и Fragment", { discount: 30, market: "any" }, "на обоих маркетах"],
+};
+
+export async function templatesScreen(env, notice = "") {
+  const popular = (await kvJson(env, "popular", [])).filter((n) => typeof n === "string").slice(0, 6);
+  const lines = [...(notice ? [notice, ""] : []), "⚡ <b>Готовые шаблоны фильтров</b>", "",
+    "Нажмите на шаблон — фильтр создастся сразу. Потом его можно изменить в «🎯 Мои фильтры» (✏️).", ""];
+  for (const [, [label, , hint]] of Object.entries(TEMPLATES)) lines.push(`${label} — ${hint}`);
+  if (popular.length) lines.push("", "🔥 <b>Популярные коллекции</b> (по числу продаж) — скидка от 20% на каждую.");
+  const kb = Object.entries(TEMPLATES).map(([key, [label]]) => [{ text: label, callback_data: "t:" + key }]);
+  for (let i = 0; i < popular.length; i += 2) {
+    kb.push(popular.slice(i, i + 2).map((n, j) => ({ text: `${n} −20%`.slice(0, 30), callback_data: `t:p:${i + j}` })));
+  }
+  kb.push([{ text: "➕ Свой фильтр", callback_data: "wf:new" }, { text: "📋 Мои фильтры", callback_data: "m:filters" }], [{ text: "🏠 Меню", callback_data: "m:home" }]);
+  return [lines.join("\n"), kb];
+}
+
+export async function onTemplate(env, data) {
+  const parts = data.split(":");
+  let fields = null;
+  if (data === "t:menu") return templatesScreen(env);
+  if (parts[1] === "p" && /^\d+$/.test(parts[2] ?? "")) {
+    const name = (await kvJson(env, "popular", []))[Number(parts[2])];
+    if (typeof name === "string") fields = { name, discount: 20 };
+  } else if (TEMPLATES[parts[1]]) fields = { ...TEMPLATES[parts[1]][1] };
+  if (!fields) return templatesScreen(env);
+  const items = await filters(env);
+  if (items.length >= MAX_FILTERS) return listScreen(env, `Можно сохранить до ${MAX_FILTERS} фильтров. Удалите лишние.`);
+  const same = items.find((f) => ["name", "discount", "market", "model", "backdrop", "symbol", "max"].every((k) => String(f[k] ?? "") === String(fields[k] ?? "")));
+  if (same) return listScreen(env, "Такой фильтр уже есть: " + describe(same));
+  items.push({ id: rand(), ...fields });
+  await saveFilters(env, items);
+  return listScreen(env, `✅ Фильтр добавлен: ${describe(fields)}\nНовые подходящие лоты придут в течение минуты.`);
+}
+
 // --- list screen ----------------------------------------------------------------------------
 export async function listScreen(env, notice = "") {
   const items = await filters(env);
@@ -156,14 +195,15 @@ export async function listScreen(env, notice = "") {
   } else {
     lines.push("🎯 <b>Фильтров пока нет</b>", "",
       "Фильтр говорит боту, какие подарки вам присылать: коллекция, модель, фон, узор, цена, скидка и маркет.",
-      "Нажмите «➕ Новый фильтр».");
+      "Проще всего начать с «⚡ Шаблонов»: готовые фильтры в одно касание. Или нажмите «➕ Новый фильтр».");
   }
   const kb = items.map((f, i) => [
     { text: `✏️ ${i + 1}`, callback_data: "f:edit:" + f.id },
     { text: `${f.paused ? "▶️" : "⏸"} ${i + 1}`, callback_data: "f:pause:" + f.id },
     { text: `🗑 ${i + 1}`, callback_data: "f:del:" + f.id },
   ]);
-  kb.unshift([{ text: "➕ Новый фильтр", callback_data: "wf:new" }, { text: "🧪 Пример", callback_data: "watch:example" }]);
+  kb.unshift([{ text: "➕ Новый фильтр", callback_data: "wf:new" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
+    [{ text: "🧪 Пример", callback_data: "watch:example" }, { text: "🔥 Лучшие предложения", callback_data: "m:deals" }]);
   kb.push([{ text: "🏠 Меню", callback_data: "m:home" }]);
   return [lines.join("\n"), kb];
 }

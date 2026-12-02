@@ -13,7 +13,8 @@ export const grouped = (n, digits = 0) => {
   const [i, f] = Number(n).toFixed(digits).split(".");
   return i.replace(/\B(?=(\d{3})+(?!\d))/g, " ") + (f && Number(f) ? "." + f.replace(/0+$/, "") : "");
 };
-const price = (p) => (p >= 100 ? grouped(p) : String(+Number(p).toFixed(2)));
+export const fmt = (p) => (p >= 100 ? grouped(p) : String(+Number(p).toFixed(2)));
+const price = fmt;
 
 // Approximate price in Telegram Stars from the StarPrice exchange rates (RUB per GRAM and per star).
 export function stars(value, rates) {
