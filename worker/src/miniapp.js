@@ -39,8 +39,11 @@ export async function miniApp(request, env, now = Date.now()) {
 async function api(url, env, now) {
   if (url.pathname === "/api/collections") {
     const floors = (await kvJson(env, "floors", null))?.map ?? {};
-    const rows = (catalogOf(env).collections ?? []).map((name) => ({ k: shortName(name), name, floor: floors[shortName(name)] ?? null }));
-    return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS) });
+    const thumbs = await kvJson(env, "thumbs", {});
+    const rates = await kvJson(env, "rates", null);
+    const rows = (catalogOf(env).collections ?? []).map((name) => { const k = shortName(name);
+      return { k, name, floor: floors[k] ?? null, img: thumbs[k] ?? `https://nft.fragment.com/gift/${k}-1.medium.jpg` }; });
+    return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
@@ -48,7 +51,8 @@ async function api(url, env, now) {
     if (!k || !PERIODS[period]) return json({ error: "bad request" }, 400);
     const out = await series(env, k, period, now);
     const first = await env.DB.prepare("SELECT min(day) AS d FROM daily WHERE k=?").bind(k).first();
-    return json({ ...out, since_day: first?.d ?? null });
+    const rates = await kvJson(env, "rates", null);
+    return json({ ...out, since_day: first?.d ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
   return json({ error: "not found" }, 404);
 }

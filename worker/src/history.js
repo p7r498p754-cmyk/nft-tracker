@@ -21,14 +21,15 @@ export async function recordFloors(env, map, now) {
 export async function recordSales(env, now) {
   if (now - Number(await kvGet(env, "hist_at", "0")) < 3600e3) return;
   await kvSet(env, "hist_at", now);
-  const day = dayOf(now);
-  const since = Date.parse(day + "T00:00:00Z");
-  const rows = (await env.DB.prepare("SELECT name, price FROM sales WHERE price>0 AND at>=?").bind(since).all()).results;
+  const first = (await kvGet(env, "hist_backfill", "")) !== "1";      // once: turn the sales already stored (≈14 days) into daily rows
+  const since = first ? 0 : Date.parse(dayOf(now) + "T00:00:00Z");
+  const rows = (await env.DB.prepare("SELECT name, price, at FROM sales WHERE price>0 AND at>=?").bind(since).all()).results;
   const by = new Map();
-  for (const r of rows) { if (!by.has(r.name)) by.set(r.name, []); by.get(r.name).push(r.price); }
-  const list = [...by];
+  for (const r of rows) { const key = dayOf(r.at) + "|" + r.name; if (!by.has(key)) by.set(key, []); by.get(key).push(r.price); }
+  if (first) await kvSet(env, "hist_backfill", "1");
+  const list = [...by].map(([key, p]) => [key.slice(0, 10), key.slice(11), p]);
   for (let i = 0; i < list.length; i += 50) {
-    await env.DB.batch(list.slice(i, i + 50).map(([name, p]) => env.DB.prepare(
+    await env.DB.batch(list.slice(i, i + 50).map(([day, name, p]) => env.DB.prepare(
       `INSERT INTO daily(day,k,name,sales_n,med,sales_lo,sales_hi) VALUES (?,?,?,?,?,?,?)
        ON CONFLICT(day,k) DO UPDATE SET name=excluded.name, sales_n=excluded.sales_n, med=excluded.med, sales_lo=excluded.sales_lo, sales_hi=excluded.sales_hi`)
       .bind(day, shortName(name), name, p.length, median(p), Math.min(...p), Math.max(...p))));

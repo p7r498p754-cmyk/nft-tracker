@@ -179,3 +179,20 @@ test("Mini App: series works on a fresh database and for every period", async ()
     assert.deepEqual((await res.json()).points, []);
   }
 });
+
+test("Mini App: pictures, Stars rate, and old sales are backfilled into the all-time history", async () => {
+  const env = makeEnv({ CATALOG: CAT });
+  await kvSetJson(env, "rates", { gram_rub: 200, star_rub: 1.6, at: NOW });
+  await kvSetJson(env, "thumbs", { toybear: "https://cdn.portals.tg/t.png" });
+  env.DB.raw.prepare("INSERT INTO sales VALUES ('a','g1','Toy Bear','M','B','S',10,?)").run(NOW - 5 * 86400e3);
+  env.DB.raw.prepare("INSERT INTO sales VALUES ('b','g2','Toy Bear','M','B','S',30,?)").run(NOW - 3 * 86400e3);
+  await recordSales(env, NOW);
+  const h = { headers: { "x-init-data": initData(env) } };
+  const c = await (await miniApp(new Request("https://w.example/api/collections", h), env, NOW)).json();
+  assert.equal(c.rate, 125);
+  assert.equal(c.collections.find((x) => x.k === "toybear").img, "https://cdn.portals.tg/t.png");
+  assert.match(c.collections.find((x) => x.k === "petsnake").img, /^https:\/\/nft\.fragment\.com\/gift\/petsnake-1/);
+  const s = await (await miniApp(new Request("https://w.example/api/series?k=toybear&p=all", h), env, NOW)).json();
+  assert.equal(s.points.length, 2);
+  assert.equal(s.rate, 125);
+});
