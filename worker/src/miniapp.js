@@ -1,5 +1,5 @@
 // Telegram Mini App: price analytics per collection. Page at /app, data at /api/* (only for people opened from Telegram).
-import { kvJson, ensureSchema } from "./db.js";
+import { kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { catalogOf } from "./editor.js";
 import { shortName } from "./card.js";
 import { PERIODS, series } from "./history.js";
@@ -23,6 +23,24 @@ export async function validInitData(env, initData, now = Date.now()) {
   } catch { return false; }
 }
 
+// Listing counts from the hourly crawler (GitHub Actions). Authenticated with a secret derived from the bot token.
+export async function ingest(request, env, now = Date.now()) {
+  const enc = new TextEncoder();
+  const want = hex(await crypto.subtle.digest("SHA-256", enc.encode("ingest:" + env.TELEGRAM_BOT_TOKEN)));
+  const got = String(request.headers.get("x-ingest-secret") ?? "");
+  if (got.length !== want.length || ![...want].every((c, i) => c === got[i])) return new Response("forbidden", { status: 403 });
+  let body;
+  try { body = JSON.parse(await request.text()); } catch { return new Response("bad request", { status: 400 }); }
+  const clean = (m) => Object.fromEntries(Object.entries(m && typeof m === "object" ? m : {}).slice(0, 500)
+    .filter(([k, v]) => /^[a-z0-9_]{1,60}$/.test(k) && Array.isArray(v) && Number.isInteger(v[0]) && v[0] >= 0 && v[0] <= 1e6)
+    .map(([k, v]) => [k, [v[0], Boolean(v[1])]]));
+  await ensureSchema(env);
+  const prev = await kvJson(env, "listed", {});
+  const p = clean(body.portals), f = clean(body.fragment);
+  await kvSetJson(env, "listed", { at: now, portals: Object.keys(p).length ? p : prev.portals ?? {}, fragment: Object.keys(f).length ? f : prev.fragment ?? {} });
+  return new Response(JSON.stringify({ ok: true, portals: Object.keys(p).length, fragment: Object.keys(f).length }), { headers: { "content-type": "application/json" } });
+}
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export async function miniApp(request, env, now = Date.now()) {
@@ -41,9 +59,10 @@ async function api(url, env, now) {
     const floors = (await kvJson(env, "floors", null))?.map ?? {};
     const thumbs = await kvJson(env, "thumbs", {});
     const rates = await kvJson(env, "rates", null);
+    const listed = await kvJson(env, "listed", {});
     const rows = (catalogOf(env).collections ?? []).map((name) => { const k = shortName(name);
-      return { k, name, floor: floors[k] ?? null, img: thumbs[k] ?? `https://nft.fragment.com/gift/${k}-1.medium.jpg` }; });
-    return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
+      return { k, name, floor: floors[k] ?? null, lots: { portals: listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://nft.fragment.com/gift/${k}-1.medium.jpg` }; });
+    return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), lots_at: listed.at ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);

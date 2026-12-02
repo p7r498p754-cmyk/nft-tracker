@@ -196,3 +196,24 @@ test("Mini App: pictures, Stars rate, and old sales are backfilled into the all-
   assert.equal(s.points.length, 2);
   assert.equal(s.rate, 125);
 });
+
+// ---- listing counts from the crawler ---------------------------------------------------------------
+import { ingest } from "../src/miniapp.js";
+import { countFragment } from "../scripts/crawl-listings.mjs";
+import { createHash } from "node:crypto";
+
+test("crawler counts: Fragment page parsing, authenticated ingest, shown in the collections list", async () => {
+  const item = (n, avail) => `<a href="/gift/toybear-${n}" class="tm-grid-item"><span class="${avail ? "tm-status-avail" : "tm-status-sold"}">x</span></a>`;
+  assert.deepEqual(countFragment(item(1, true) + item(2, true) + item(3, false)), [2, false]);
+  assert.deepEqual(countFragment(Array.from({ length: 50 }, (_, i) => item(i, true)).join("")), [50, true]);
+  const env = makeEnv({ CATALOG: CAT });
+  const secret = createHash("sha256").update("ingest:" + env.TELEGRAM_BOT_TOKEN).digest("hex");
+  const send = (headers, body) => ingest(new Request("https://w.example/api/ingest", { method: "POST", headers, body: JSON.stringify(body) }), env, NOW);
+  assert.equal((await send({}, { portals: {} })).status, 403);
+  assert.equal((await send({ "x-ingest-secret": "x".repeat(64) }, {})).status, 403);
+  const ok = await send({ "x-ingest-secret": secret }, { portals: { toybear: [37, false], "bad key!": [1, false], petsnake: [-5, false] }, fragment: { toybear: [50, true] } });
+  assert.deepEqual(await ok.json(), { ok: true, portals: 1, fragment: 1 });
+  const res = await miniApp(new Request("https://w.example/api/collections", { headers: { "x-init-data": initData(env) } }), env, NOW);
+  const bear = (await res.json()).collections.find((c) => c.k === "toybear");
+  assert.deepEqual(bear.lots, { portals: [37, false], fragment: [50, true] });
+});
