@@ -2,7 +2,7 @@ import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
 import { answerCallback, send } from "./telegram.js";
 import { setStatus } from "./db.js";
-import { miniApp } from "./miniapp.js";
+import { miniApp, ingest } from "./miniapp.js";
 
 export const FRAGMENT_CRON = "1-59/2 * * * *";
 
@@ -28,6 +28,7 @@ export default {
       const page = await miniApp(request, env).catch(() => new Response("error", { status: 500 }));
       if (page) return page;
     }
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/ingest") return ingest(request, env);
     if (request.method !== "POST") return new Response("NFT Tracker worker is running");
     if (!env.WEBHOOK_SECRET || request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
       return new Response("forbidden", { status: 403 });
