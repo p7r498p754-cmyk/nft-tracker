@@ -3,7 +3,9 @@ import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { Portals } from "./portals.js";
 import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused } from "./watch.js";
 import { remember, salesByModel } from "./deals.js";
-import { flushNight } from "./prefs.js";
+import { flushNight, isQuiet } from "./prefs.js";
+import { checkAlerts } from "./pricealerts.js";
+import { maybeDigest } from "./digest.js";
 import * as fragment from "./fragment.js";
 import { HISTORY_DAYS } from "./valuation.js";
 import { send, TgError } from "./telegram.js";
@@ -96,6 +98,11 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     if (!(await watch_paused(env, now))) await flushNight(env, portals, now, owner).catch(() => {});
     await refreshCollections(env, now);
     await refreshFloors(env, portals, now);
+    const quietOrPaused = (await watch_paused(env, now)) || (await isQuiet(env, now));
+    if ((await kvGet(env, "active", "1")) === "1" && !quietOrPaused) {   // alerts and the summary never disturb quiet hours or a pause
+      await checkAlerts(env, now, owner).catch(() => {});
+      await maybeDigest(env, portals, now, owner).catch(() => {});
+    }
     const active = (await kvGet(env, "active", "1")) === "1";
     let failed = false;
     if (active) {

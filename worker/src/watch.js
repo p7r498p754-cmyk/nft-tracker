@@ -7,6 +7,7 @@ import { enrich as enrichFragment } from "./fragment.js";
 import { cardKeyboard, cardText, context, deliver, linkTemplate } from "./card.js";
 import { filters, catalogOf } from "./editor.js";
 import { isQuiet, mutedSet, stash } from "./prefs.js";
+import { logSent } from "./digest.js";
 
 export * from "./editor.js";
 export { MARKETS, DEFAULT_LINK, validateTemplate, linkTemplate, lotUrl, stars, card, cardText, cardKeyboard } from "./card.js";
@@ -106,6 +107,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
       break;
     }
     await markSent(env, sid, now);
+    await logSent(env, now).catch(() => {});
     sent++;
   }
   return { sent, error };
