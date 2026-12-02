@@ -41,6 +41,16 @@ export async function ingest(request, env, now = Date.now()) {
   return new Response(JSON.stringify({ ok: true, portals: Object.keys(p).length, fragment: Object.keys(f).length }), { headers: { "content-type": "application/json" } });
 }
 
+export async function auditEndpoint(request, env, now = Date.now()) {
+  const enc = new TextEncoder();
+  const want = hex(await crypto.subtle.digest("SHA-256", enc.encode("ingest:" + env.TELEGRAM_BOT_TOKEN)));
+  const got = String(request.headers.get("x-ingest-secret") ?? "");
+  if (got.length !== want.length || ![...want].every((c, i) => c === got[i])) return new Response("forbidden", { status: 403 });
+  await ensureSchema(env);
+  const { audit } = await import("./audit.js");
+  return new Response(JSON.stringify(await audit(env, now), null, 1), { headers: { "content-type": "application/json" } });
+}
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export async function miniApp(request, env, now = Date.now()) {

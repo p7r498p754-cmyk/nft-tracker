@@ -2,7 +2,7 @@ import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
 import { answerCallback, send } from "./telegram.js";
 import { setStatus } from "./db.js";
-import { miniApp, ingest } from "./miniapp.js";
+import { miniApp, ingest, auditEndpoint } from "./miniapp.js";
 
 export const FRAGMENT_CRON = "1-59/2 * * * *";
 
@@ -24,6 +24,7 @@ async function explainOutage(env, update, error) {
 export default {
   // Telegram webhook: instant replies to commands and buttons.
   async fetch(request, env) {
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/audit") return auditEndpoint(request, env).catch((e) => new Response(String(e?.message ?? e), { status: 500 }));
     if (request.method === "GET") {
       const page = await miniApp(request, env).catch(() => new Response("error", { status: 500 }));
       if (page) return page;

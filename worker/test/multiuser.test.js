@@ -217,3 +217,21 @@ test("crawler counts: Fragment page parsing, authenticated ingest, shown in the 
   const bear = (await res.json()).collections.find((c) => c.k === "toybear");
   assert.deepEqual(bear.lots, { portals: [37, false], fragment: [50, true] });
 });
+
+test("audit: flags stale and impossible data, reports healthy counts", async () => {
+  const { audit } = await import("../src/audit.js");
+  const env = makeEnv({ CATALOG: CAT });
+  let a = await audit(env, NOW);
+  assert.ok(a.problems.some((p) => /Portals давно/.test(p)));
+  assert.ok(a.problems.some((p) => /Курс/.test(p)));
+  await kvSetJson(env, "cycle", { ok_at: NOW - 60e3 });
+  await kvSetJson(env, "floors", { at: NOW, map: { toybear: 30, ghost: 5 } });
+  await kvSetJson(env, "rates", { gram_rub: 200, star_rub: 1.6, at: NOW });
+  await kvSetJson(env, "listed", { at: NOW, portals: { toybear: [0, false] }, fragment: {} });
+  env.DB.raw.prepare("INSERT INTO sales VALUES ('a','g','Toy Bear','M','B','S',-1,?)").run(NOW - 60e3);
+  a = await audit(env, NOW);
+  assert.ok(a.problems.some((p) => /не в каталоге|нет в каталоге/.test(p) && /ghost/.test(p)));
+  assert.ok(a.problems.some((p) => /цена ≤ 0|ценой ≤ 0/.test(p)));
+  assert.ok(a.problems.some((p) => /0 лотов на Portals: toybear/.test(p)));
+  assert.equal(a.rates.stars_per_gram, 125);
+});
