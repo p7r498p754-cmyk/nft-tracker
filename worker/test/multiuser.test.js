@@ -245,11 +245,25 @@ test("Mini App: attribute lists and sales narrowed by model, backdrop and symbol
   ins.run("c", "g3", "Toy Bear", "Gold", "Onyx", "Star", 70, NOW - 86400e3);
   const get = async (path) => (await miniApp(new Request("https://w.example" + path, { headers: { "x-init-data": initData(env) } }), env, NOW)).json();
   const a = await get("/api/attrs?k=toybear");
-  assert.deepEqual([a.models, a.backdrops, a.symbols], [["Aqua", "Gold"], ["Amber", "Onyx"], ["Star"]]);
+  assert.deepEqual([a.models, a.backdrops, a.symbols].map((l) => l.map((o) => o.n)), [["Aqua", "Gold"], ["Amber", "Onyx"], ["Star"]]);
   const gold = await get("/api/series?k=toybear&p=7d&m=Gold");
   assert.equal(gold.total, 2); assert.equal(gold.filtered, true);
   assert.deepEqual(gold.recent.map((r) => r.price), [50, 70]);
   const both = await get("/api/series?k=toybear&p=all&m=Gold&b=Onyx");
   assert.equal(both.total, 1); assert.equal(both.days, 14);                                 // long periods are capped to the raw-sales window
   assert.equal((await get("/api/attrs?k=nothing")).error, "not found");
+});
+
+test("crawler samples are merged per collection and served with the attribute lists", async () => {
+  const cat = { ...CAT, models: { "Toy Bear": ["Aqua", "Gold"] }, backdropsBy: {}, allBackdrops: ["Amber"], symbols: { "Toy Bear": ["Star"] } };
+  const env = makeEnv({ CATALOG: cat });
+  const secret = createHash("sha256").update("ingest:" + env.TELEGRAM_BOT_TOKEN).digest("hex");
+  const send = (body) => ingest(new Request("https://w.example/api/ingest", { method: "POST", headers: { "x-ingest-secret": secret }, body: JSON.stringify(body) }), env, NOW);
+  await send({ samples: { toybear: { model: { Aqua: 11 }, backdrop: { Amber: 5 }, symbol: { Star: -3, Bad: "x" } } } });
+  await send({ samples: { toybear: { model: { Gold: 22 } }, "bad key": { model: { X: 1 } } } });
+  const res = await miniApp(new Request("https://w.example/api/attrs?k=toybear", { headers: { "x-init-data": initData(env) } }), env, NOW);
+  const a = await res.json();
+  assert.deepEqual(a.models, [{ n: "Aqua", num: 11 }, { n: "Gold", num: 22 }]);   // merged, not replaced
+  assert.deepEqual(a.backdrops, [{ n: "Amber", num: 5 }]);
+  assert.deepEqual(a.symbols, [{ n: "Star", num: null }]);                          // invalid number ignored
 });

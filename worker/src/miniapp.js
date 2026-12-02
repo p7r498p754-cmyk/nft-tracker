@@ -5,6 +5,7 @@ import { shortName } from "./card.js";
 import { PERIODS, series, seriesFiltered } from "./history.js";
 import { PAGE } from "./miniapp_page.js";
 
+const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const hmac = async (key, msg) => crypto.subtle.sign("HMAC",
   await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), msg);
@@ -35,6 +36,21 @@ export async function ingest(request, env, now = Date.now()) {
     .filter(([k, v]) => /^[a-z0-9_]{1,60}$/.test(k) && Array.isArray(v) && Number.isInteger(v[0]) && v[0] >= 0 && v[0] <= 1e6)
     .map(([k, v]) => [k, [v[0], Boolean(v[1])]]));
   await ensureSchema(env);
+  // Sample gift numbers per collection (model/backdrop/symbol → number): merged with what is already known, one batch.
+  const samples = body.samples && typeof body.samples === "object" ? body.samples : {};
+  const known = new Map((await q(env, "SELECT k, v FROM kv WHERE k LIKE 'samples:%'")).map((r) => [r.k.slice(8), r.v]));
+  const stmts = [];
+  for (const [k, kinds] of Object.entries(samples).slice(0, 300)) {
+    if (!/^[a-z0-9_]{1,60}$/.test(k) || !kinds || typeof kinds !== "object") continue;
+    let cur = {}; try { cur = JSON.parse(known.get(k) ?? "{}"); } catch { /* start over */ }
+    for (const kind of ["model", "backdrop", "symbol"]) {
+      const add = kinds[kind];
+      if (!add || typeof add !== "object") continue;
+      cur[kind] = { ...(cur[kind] ?? {}), ...Object.fromEntries(Object.entries(add).slice(0, 400).filter(([n, v]) => n.length <= 80 && Number.isInteger(v) && v > 0 && v < 1e9)) };
+    }
+    stmts.push(env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind("samples:" + k, JSON.stringify(cur)));
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
   const prev = await kvJson(env, "listed", {});
   const p = clean(body.portals), f = clean(body.fragment);
   await kvSetJson(env, "listed", { at: now, portals: Object.keys(p).length ? p : prev.portals ?? {}, fragment: Object.keys(f).length ? f : prev.fragment ?? {} });
@@ -89,7 +105,9 @@ async function api(url, env, now) {
     const cat = catalogOf(env);
     const name = (cat.collections ?? []).find((n) => shortName(n) === k);
     if (!name) return json({ error: "not found" }, 404);
-    return json({ name, models: cat.models?.[name] ?? [], backdrops: cat.backdropsBy?.[name] ?? cat.allBackdrops ?? [], symbols: cat.symbols?.[name] ?? [] });
+    let sm = {}; try { sm = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("samples:" + k).first())?.v ?? "{}"); } catch { /* no pictures yet */ }
+    const opt = (kind, list) => list.map((n) => ({ n, num: sm[kind]?.[n] ?? null }));
+    return json({ name, models: opt("model", cat.models?.[name] ?? []), backdrops: opt("backdrop", cat.backdropsBy?.[name] ?? cat.allBackdrops ?? []), symbols: opt("symbol", cat.symbols?.[name] ?? []) });
   }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
