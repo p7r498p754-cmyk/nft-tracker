@@ -10,11 +10,17 @@ export const COMMANDS = [
   ["status", "Состояние мониторинга"],
   ["settings", "Настройки: анимация, пауза"],
   ["help", "Помощь"],
+  ["contact", "Связаться с владельцем"],
   ["link", "Формат ссылки на лот Portals"],
   ["id", "Узнать свой Telegram ID"],
 ].map(([command, description]) => ({ command, description }));
 
 const HOME = [{ text: "🏠 Меню", callback_data: "m:home" }];
+
+// Owner's Telegram username for questions and support; set by the owner with /contact.
+const USERNAME = /^[A-Za-z][A-Za-z0-9_]{4,31}$/;
+export const contactOf = async (env) => (await kvGet(env, "contact", "")) || "";
+const contactButton = (name) => (name ? [{ text: "📩 Связаться с владельцем", url: `https://t.me/${name}` }] : null);
 const minutes = (ms) => Math.max(0, Math.floor(ms / 60e3));
 const inMin = (ms) => { const m = Math.max(1, Math.ceil(ms / 60e3)); return m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`; };
 
@@ -88,6 +94,7 @@ async function settingsScreen(env, now, notice = "") {
   const until = await watch.pausedUntil(env, now);
   const lines = [...(notice ? [notice, ""] : []), "⚙️ <b>Настройки</b>", "",
     await notifyLine(env, now), "",
+    `📩 Контакт владельца: ${(await contactOf(env)) ? `@${esc(await contactOf(env))}` : "<i>не задан</i>"} — изменить: /contact`,
     `🔗 Ссылка на лот Portals: <code>${esc(await watch.linkTemplate(env))}</code> — изменить: /link`];
   const kb = [
     [{ text: "⏸ 1 ч", callback_data: "s:pause:60" }, { text: "⏸ 3 ч", callback_data: "s:pause:180" }, { text: "⏸ 8 ч", callback_data: "s:pause:480" }],
@@ -116,7 +123,10 @@ const screens = {
   filters: (env) => watch.listScreen(env),
   status: statusScreen,
   settings: settingsScreen,
-  help: async () => [HELP, [HOME]],
+  help: async (env) => {
+    const name = await contactOf(env);
+    return [HELP + (name ? `\n\n📩 Вопросы, идеи и сообщения об ошибках: @${esc(name)}` : ""), [...(contactButton(name) ? [contactButton(name)] : []), HOME]];
+  },
 };
 
 async function onSetting(env, data, now) {
@@ -163,7 +173,11 @@ export async function handleUpdate(env, update, now = Date.now()) {
     return;
   }
   if (chat !== owner) {
-    if (text) await send(env, chat, "🔒 NFT Tracker сейчас работает в закрытом режиме.");
+    if (text) {
+      const name = await contactOf(env);
+      await send(env, chat, "🔒 NFT Tracker сейчас работает в закрытом режиме." + (name ? `\nСвязаться с владельцем: @${esc(name)}` : ""),
+        contactButton(name) ? [contactButton(name)] : undefined);
+    }
     return;
   }
   if (!command) {
@@ -173,6 +187,7 @@ export async function handleUpdate(env, update, now = Date.now()) {
   }
   await kvSet(env, "await", "null");   // any command cancels a pending search or price input
   if (command === "/link") return linkCommand(env, chat, text.slice(command.length).trim());
+  if (command === "/contact") return contactCommand(env, chat, text.slice(command.length).trim());
   if (command === "/example") {
     await watch.example(env, await watch.exampleName(env, text.slice(command.length).trim()), chat);
     return;
@@ -196,6 +211,29 @@ export async function handleUpdate(env, update, now = Date.now()) {
   }
   const screen = { "/status": "status", "/help": "help", "/settings": "settings", "/menu": "home" }[command];
   await send(env, chat, ...(await (screens[screen] ?? homeScreen)(env, now)));
+}
+
+async function contactCommand(env, chat, arg) {
+  const current = await contactOf(env);
+  if (!arg) {
+    await send(env, chat, current
+      ? `📩 Контакт владельца: @${esc(current)}\n\nОн показывается в помощи, в настройках и всем, кто пишет закрытому боту.\nИзменить: <code>/contact @юзернейм</code> · убрать: <code>/contact reset</code>`
+      : "📩 Контакт владельца пока не задан.\n\nЗадайте свой юзернейм Telegram, чтобы люди могли с вами связаться: <code>/contact @юзернейм</code>",
+      contactButton(current) ? [contactButton(current)] : undefined);
+    return;
+  }
+  if (arg.toLowerCase() === "reset") {
+    await kvSet(env, "contact", "");
+    await send(env, chat, "Контакт владельца убран.");
+    return;
+  }
+  const name = arg.replace(/^(https?:\/\/)?(t\.me\/|telegram\.me\/)?@?/i, "").replace(/\/+$/, "");
+  if (!USERNAME.test(name)) {
+    await send(env, chat, "⚠️ Не похоже на юзернейм Telegram. Он состоит из 5–32 латинских букв, цифр и «_», начинается с буквы. Например: <code>/contact @username</code>");
+    return;
+  }
+  await kvSet(env, "contact", name);
+  await send(env, chat, `✅ Сохранил: @${esc(name)}. Проверьте: /help`, [contactButton(name)]);
 }
 
 async function linkCommand(env, chat, arg) {
