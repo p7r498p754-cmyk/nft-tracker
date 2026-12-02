@@ -267,3 +267,9 @@ test("crawler samples are merged per collection and served with the attribute li
   assert.deepEqual(a.backdrops, [{ n: "Amber", num: 5 }]);
   assert.deepEqual(a.symbols, [{ n: "Star", num: null }]);                          // invalid number ignored
 });
+
+test("Mini App page: the script that reaches the phone is valid JavaScript", async () => {
+  const { PAGE } = await import("../src/miniapp_page.js");
+  const js = PAGE.match(/<script>\n([\s\S]*)<\/script><\/body>/)[1];
+  assert.doesNotThrow(() => new Function(js), "syntax error in the page script");
+});
