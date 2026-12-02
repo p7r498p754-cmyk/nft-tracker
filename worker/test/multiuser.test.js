@@ -191,7 +191,7 @@ test("Mini App: pictures, Stars rate, and old sales are backfilled into the all-
   const c = await (await miniApp(new Request("https://w.example/api/collections", h), env, NOW)).json();
   assert.equal(c.rate, 125);
   assert.equal(c.collections.find((x) => x.k === "toybear").img, "https://cdn.portals.tg/t.png");
-  assert.match(c.collections.find((x) => x.k === "petsnake").img, /^https:\/\/nft\.fragment\.com\/gift\/petsnake-1/);
+  assert.match(c.collections.find((x) => x.k === "petsnake").img, /^https:\/\/fragment\.com\/file\/gifts\/petsnake\/thumb/);
   const s = await (await miniApp(new Request("https://w.example/api/series?k=toybear&p=all", h), env, NOW)).json();
   assert.equal(s.points.length, 2);
   assert.equal(s.rate, 125);
