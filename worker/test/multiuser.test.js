@@ -170,3 +170,12 @@ test("/app opens the Mini App from the bot", async () => {
   await handleUpdate(env, message("/app", 999), NOW);
   assert.equal(lastTo(net, 999).reply_markup.inline_keyboard[0][0].web_app.url, "https://w.example/app");
 });
+
+test("Mini App: series works on a fresh database and for every period", async () => {
+  const env = makeEnv({ CATALOG: CAT, emptyDB: true });
+  for (const p of ["24h", "7d", "14d", "30d", "90d", "1y", "all"]) {
+    const res = await miniApp(new Request(`https://w.example/api/series?k=toybear&p=${p}`, { headers: { "x-init-data": initData(env) } }), env, NOW);
+    assert.equal(res.status, 200, p + " " + await res.clone().text());
+    assert.deepEqual((await res.json()).points, []);
+  }
+});
