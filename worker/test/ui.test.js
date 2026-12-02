@@ -1,65 +1,50 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeEnv, mockNetwork, action, fastPortals, message, callback, NOW, OWNER, TGS } from "./helpers.js";
+import { makeEnv, mockNetwork, action, fastPortals, message, callback, NOW, OWNER } from "./helpers.js";
 import { handleUpdate } from "../src/bot.js";
 import { scan } from "../src/scan.js";
 import * as watch from "../src/watch.js";
 import { kvGet, kvSet, kvSetJson, kvJson } from "../src/db.js";
-import { cardText, giftSlug } from "../src/card.js";
+import { cardText, nftUrl } from "../src/card.js";
 
 const runScan = async (env, now = NOW) => scan(env, now, await fastPortals(env));
 const FRAG_PHOTO = "https://nft.fragment.com/gift/plushpepe-42.medium.jpg";
 const methods = (net) => net.tgCalls.map((c) => c.method).filter((m) => m !== "answerCallbackQuery");
 const lastText = (net) => net.tgCalls.filter((c) => ["sendMessage", "editMessageText"].includes(c.method)).at(-1).payload.text;
 
-// ---- animation -------------------------------------------------------------------------------
-test("alerts show the animated gift above the card, then reuse the uploaded sticker", async () => {
+// ---- Telegram gift card (preview) ------------------------------------------------------------
+test("an alert is ONE message with Telegram's gift card attached above the text", async () => {
   const env = makeEnv();
-  const net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO })], tgs: { "plushpepe-42": TGS } });
+  const net = mockNetwork({ listings: [action({ name: "Pet Snake", id: "x1", number: 157702 })] });
+  await watch.add(env, "Pet Snake");
+  assert.equal((await runScan(env)).sent, 1);
+  assert.deepEqual(methods(net), ["sendMessage"]);                       // no separate sticker or photo
+  const p = net.tgCalls[0].payload;
+  assert.deepEqual(p.link_preview_options, { url: "https://t.me/nft/PetSnake-157702", show_above_text: true, prefer_large_media: true });
+  assert.match(p.text, /Подарок найден/);
+  assert.equal(p.reply_markup.inline_keyboard[0][0].text, "Открыть на Portals ↗");
+  assert.equal(net.tgsCalls.length, 0);
+});
+
+test("without a gift number, or if Telegram refuses the link, the card still arrives as text", async () => {
+  let env = makeEnv();
+  let net = mockNetwork({ listings: [action({ number: "" })] });
   await watch.add(env, "Plush Pepe");
   assert.equal((await runScan(env)).sent, 1);
-  assert.deepEqual(methods(net), ["sendSticker", "sendMessage"]);
-  assert.equal(net.tgCalls[0].payload.sticker, "<upload>");
-  assert.match(net.tgCalls[1].payload.text, /Подарок найден/);
-  assert.equal(net.tgCalls[1].payload.reply_markup.inline_keyboard[0][0].text, "Открыть на Portals ↗");
-  assert.ok(await kvGet(env, "tgs:plushpepe-42"));
-  // second time: the sticker goes by file_id, no new download
-  net.tgCalls.length = 0;
-  const before = net.tgsCalls.length;
-  await watch.example(env, "Plush Pepe", OWNER, await fastPortals(env), NOW);
-  assert.equal(net.tgCalls[0].method, "sendSticker");
-  assert.match(net.tgCalls[0].payload.sticker, /^FILE_/);
-  assert.equal(net.tgsCalls.length, before);
-});
-
-test("no animation available → photo card; animation off → photo card", async () => {
-  let env = makeEnv();
-  let net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO })] });          // .tgs missing (404)
-  await watch.add(env, "Plush Pepe");
-  await runScan(env);
-  assert.deepEqual(methods(net), ["sendPhoto"]);
+  assert.equal(net.tgCalls[0].payload.link_preview_options.is_disabled, true);        // plain text, previews off
 
   env = makeEnv();
-  net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO })], tgs: { "plushpepe-42": TGS } });
+  net = mockNetwork({ listings: [action({ number: 7 })], tgFail: { sendMessage: { code: 400, description: "bad link" } } });
   await watch.add(env, "Plush Pepe");
-  await handleUpdate(env, callback("s:media:photo"), NOW);
-  net.tgCalls.length = 0;
-  await runScan(env);
-  assert.deepEqual(methods(net), ["sendPhoto"]);
+  await runScan(env);                                                   // refused → text fallback, also refused here: error is reported
+  assert.ok(net.tgCalls.filter((c) => c.method === "sendMessage").length >= 2);
 });
 
-test("a too large or non-gzip animation is not uploaded", async () => {
-  const env = makeEnv();
-  const net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO })], tgs: { "plushpepe-42": new Uint8Array(70 * 1024).fill(0x1f) } });
-  await watch.add(env, "Plush Pepe");
-  await runScan(env);
-  assert.deepEqual(methods(net), ["sendPhoto"]);
-});
-
-test("giftSlug finds the animation for Portals and Fragment lots", () => {
-  assert.equal(giftSlug({ market: "portals", photo: FRAG_PHOTO }), "plushpepe-42");
-  assert.equal(giftSlug({ market: "fragment", id: "luckylocket-3005" }), "luckylocket-3005");
-  assert.equal(giftSlug({ market: "portals", photo: "https://cdn.portals.tg/p.png" }), null);
+test("nftUrl builds the Telegram gift link from name and number", () => {
+  assert.equal(nftUrl({ name: "Plush Pepe", number: "727" }), "https://t.me/nft/PlushPepe-727");
+  assert.equal(nftUrl({ market: "fragment", name: "Durov's Cap", id: "durovscap-12" }), "https://t.me/nft/DurovsCap-12");
+  assert.equal(nftUrl({ market: "portals", name: "Plush Pepe", id: "9f1c-0000-1234567890" }), null);   // never from a Portals id
+  assert.equal(nftUrl({ name: "Plush Pepe" }), null);
 });
 
 // ---- card ------------------------------------------------------------------------------------
@@ -70,7 +55,7 @@ test("card shows rarity, collection floor, estimate and time", async () => {
     listings: [action({ price: "60", rarity: { model: 1.5, backdrop: 2, symbol: 0.5 } })] });
   await watch.add(env, "Plush Pepe");
   await runScan(env);
-  const c = net.tgCalls.find((x) => x.method === "sendPhoto").payload.caption;
+  const c = net.tgCalls.find((x) => x.method === "sendMessage" && x.payload.link_preview_options).payload.text;
   assert.match(c, /Фон: <b>Dusty Rose<\/b> · 2%/);
   assert.match(c, /Модель: <b>Pepe with Heart<\/b> · 1.5%/);
   assert.match(c, /Узор: <b>Coconut<\/b> · 0.5%/);
@@ -109,16 +94,13 @@ test("pause ends on time and new lots come again", async () => {
   assert.equal((await runScan(env, NOW + 2 * 60e3)).sent, 1);
 });
 
-test("settings: media mode, notifications, pause buttons", async () => {
+test("settings: notifications and pause buttons; no picture-mode choice any more", async () => {
   const env = makeEnv();
   const net = mockNetwork({});
   await handleUpdate(env, message("/settings"), NOW);
-  assert.match(lastText(net), /Как показывать подарок: <b>🎞 Стикер над карточкой<\/b>/);
-  await handleUpdate(env, callback("s:media:preview"), NOW);
-  assert.match(lastText(net), /Теперь: 🪟 Превью Telegram/);
-  assert.equal(await kvGet(env, "media"), "preview");
-  await handleUpdate(env, callback("s:media:bogus"), NOW);                 // not offered: ignored
-  assert.equal(await kvGet(env, "media"), "preview");
+  const screen = net.tgCalls.filter((c) => c.method === "sendMessage").at(-1).payload;
+  assert.doesNotMatch(screen.text, /Стикер|Фото|Как показывать подарок/);
+  assert.ok(!screen.reply_markup.inline_keyboard.flat().some((b) => /media|anim/.test(b.callback_data)));
   await handleUpdate(env, callback("s:pause:180"), NOW);
   assert.match(lastText(net), /Пауза на 3 ч/);
   assert.ok(Number(await kvGet(env, "pause_until")) > NOW);
@@ -128,6 +110,8 @@ test("settings: media mode, notifications, pause buttons", async () => {
   assert.equal(await kvGet(env, "active"), "0");
   await handleUpdate(env, callback("s:pause:999"), NOW);                // not offered: ignored
   assert.equal(Number(await kvGet(env, "pause_until")), 0);
+  await handleUpdate(env, callback("s:media:photo"), NOW);              // the old button does nothing
+  assert.equal(await kvGet(env, "media", ""), "");
 });
 
 test("home screen summarises the bot; /start turns notifications back on", async () => {
@@ -268,50 +252,4 @@ test("model filters match lots", async () => {
   mockNetwork({ listings: [action({ model: "Autumn" }), action({ id: "g2", model: "Other" })] });
   await kvSetJson(env, "watch_filters", [{ id: "a", name: "Plush Pepe", model: "autumn" }]);
   assert.equal((await runScan(env)).sent, 1);
-});
-
-// ---- Telegram link preview mode --------------------------------------------------------------
-test("preview mode attaches Telegram's gift card to the message, above the text", async () => {
-  const env = makeEnv();
-  const net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO, name: "Pet Snake", id: "x1", number: 157702 })] });
-  await kvSet(env, "media", "preview");
-  await watch.add(env, "Pet Snake");
-  assert.equal((await runScan(env)).sent, 1);
-  assert.deepEqual(methods(net), ["sendMessage"]);                      // one message: no separate sticker
-  const p = net.tgCalls[0].payload;
-  assert.deepEqual(p.link_preview_options, { url: "https://t.me/nft/PetSnake-157702", show_above_text: true, prefer_large_media: true });
-  assert.match(p.text, /Подарок найден/);
-  assert.equal(net.tgsCalls.length, 0);
-});
-
-test("preview mode falls back to the photo when Telegram refuses the link or there is no number", async () => {
-  const env = makeEnv();
-  let net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO, number: 7 })], tgFail: { sendMessage: { code: 400, description: "bad link" } } });
-  await kvSet(env, "media", "preview");
-  await watch.add(env, "Plush Pepe");
-  await runScan(env);
-  assert.ok(net.tgCalls.some((c) => c.method === "sendPhoto"));
-
-  const env2 = makeEnv();
-  net = mockNetwork({ listings: [action({ photo: FRAG_PHOTO, number: "" })] });
-  await kvSet(env2, "media", "preview");
-  await watch.add(env2, "Plush Pepe");
-  await runScan(env2);
-  assert.deepEqual(methods(net), ["sendPhoto"]);
-});
-
-test("nftUrl builds the Telegram gift link from name and number", async () => {
-  const { nftUrl } = await import("../src/card.js");
-  assert.equal(nftUrl({ name: "Plush Pepe", number: "727" }), "https://t.me/nft/PlushPepe-727");
-  assert.equal(nftUrl({ name: "Durov's Cap", id: "durovscap-12" }), "https://t.me/nft/DurovsCap-12");
-  assert.equal(nftUrl({ name: "Plush Pepe" }), null);
-});
-
-test("the old animation on/off setting is still honoured until a mode is picked", async () => {
-  const { mediaMode } = await import("../src/card.js");
-  const env = makeEnv();
-  await kvSet(env, "animation", "0");
-  assert.equal(await mediaMode(env), "photo");
-  await kvSet(env, "media", "preview");
-  assert.equal(await mediaMode(env), "preview");
 });

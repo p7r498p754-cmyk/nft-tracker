@@ -1,14 +1,13 @@
 // The «🎯 Подарок найден» card: text, buttons and delivery (animated gift sticker + card, or photo fallback).
-import { kvGet, kvSet, kvJson } from "./db.js";
+import { kvGet, kvJson } from "./db.js";
 import { estimate } from "./valuation.js";
-import { esc, send, sendPhoto, sendPreview, sendSticker } from "./telegram.js";
+import { esc, send, sendPreview } from "./telegram.js";
 
 export const MARKETS = { portals: "Portals", fragment: "Fragment", any: "Все маркеты", telegram: "Telegram Маркет" };
 export const UNITS = { portals: "GRAM", fragment: "TON" };
 export const DEFAULT_LINK = "https://t.me/portals/market?startapp=gift_{id}";
 const MARKET_URL = "https://t.me/portals";
 const LINK_HOSTS = new Set(["t.me", "telegram.me", "portal-market.com", "portals.tg"]);
-const MAX_TGS = 64 * 1024;           // Telegram's limit for animated stickers
 
 export const grouped = (n, digits = 0) => {
   const [i, f] = Number(n).toFixed(digits).split(".");
@@ -82,13 +81,6 @@ export const cardKeyboard = (ev, template = DEFAULT_LINK) => [
   [{ text: "⚙️ Фильтры", callback_data: "c:filters" }, { text: "⏸ Пауза 1 ч", callback_data: "c:pause" }],
 ];
 
-// "plushpepe-727" for a gift, from its id (Fragment) or its picture URL (Portals pictures live on nft.fragment.com).
-export function giftSlug(ev) {
-  if (ev.market === "fragment" && /^[a-z0-9_]+-\d+$/i.test(ev.id ?? "")) return ev.id.toLowerCase();
-  const m = String(ev.photo ?? "").match(/^https:\/\/nft\.fragment\.com\/gift\/([a-z0-9_]+-\d+)\./i);
-  return m ? m[1].toLowerCase() : null;
-}
-
 // Context shown on the card: exchange rates, collection floor and an estimate from recorded sales.
 export async function context(env, ev, now) {
   const [rates, floors] = await Promise.all([kvJson(env, "rates", null), kvJson(env, "floors", null)]);
@@ -102,69 +94,27 @@ export async function context(env, ev, now) {
   return ctx;
 }
 
-// Animated gift above the card. Returns true if the sticker was shown. Never throws.
-async function animation(env, chat, slug) {
-  try {
-    const cached = await kvGet(env, "tgs:" + slug, "");
-    if (cached) {
-      try { await sendSticker(env, chat, cached); return true; } catch { /* file id expired: upload again */ }
-    }
-    const res = await fetch(`https://nft.fragment.com/gift/${slug}.tgs`);
-    if (!res.ok) return false;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (!bytes.length || bytes.length > MAX_TGS || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return false;   // gzip = .tgs
-    const msg = await sendSticker(env, chat, bytes);
-    const fileId = msg?.sticker?.file_id;
-    if (fileId) await kvSet(env, "tgs:" + slug, fileId);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export const MEDIA = { sticker: "🎞 Стикер над карточкой", preview: "🪟 Превью Telegram в сообщении", photo: "🖼 Фото" };
-
 // Telegram's own gift page: https://t.me/nft/PlushPepe-727 (name without spaces and punctuation + number).
 export function nftUrl(ev) {
-  const number = String(ev.number || ((ev.id ?? "").match(/-(\d+)$/) ?? [])[1] || "").replace(/\D/g, "");
+  // Fragment ids look like "luckylocket-3005". Portals ids are random codes: never read a number out of them.
+  const fromId = ev.market === "fragment" ? (String(ev.id ?? "").match(/-(\d+)$/) ?? [])[1] : "";
+  const number = String(ev.number || fromId || "").replace(/\D/g, "");
   const base = String(ev.name ?? "").replace(/[^A-Za-z0-9]/g, "");
   return number && base ? `https://t.me/nft/${base}-${number}` : null;
 }
 
-// Sends the card. Throws only if the card itself (the important part) could not be sent.
-// media: "sticker" (animated gift above), "preview" (Telegram's gift card attached to the message), "photo".
-export async function deliver(env, chat, ev, { text, keyboard, media = "sticker" }) {
-  if (media === "preview") {
-    const url = nftUrl(ev);
-    if (url) {
-      try {
-        await sendPreview(env, chat, text, keyboard, url);
-        return "preview";
-      } catch (e) {
-        if (e.code !== 400) throw e;
-      }
-    }
-  }
-  const slug = media === "sticker" ? giftSlug(ev) : null;
-  if (slug && await animation(env, chat, slug)) {
-    await send(env, chat, text, keyboard);
-    return "animation";
-  }
-  if (ev.photo) {
+// Sends the card as ONE message with Telegram's gift card (animated by Telegram) shown above the text.
+// If the gift link cannot be built or Telegram refuses it, the same text goes out without the picture.
+export async function deliver(env, chat, ev, { text, keyboard }) {
+  const url = nftUrl(ev);
+  if (url) {
     try {
-      await sendPhoto(env, chat, ev.photo, text, keyboard);
-      return "photo";
+      await sendPreview(env, chat, text, keyboard, url);
+      return "preview";
     } catch (e) {
       if (e.code !== 400) throw e;
     }
   }
   await send(env, chat, text, keyboard);
   return "text";
-}
-
-// Old setting "animation" (1/0) is still honoured until the owner picks a mode.
-export async function mediaMode(env) {
-  const m = await kvGet(env, "media", "");
-  if (MEDIA[m]) return m;
-  return (await kvGet(env, "animation", "1")) === "1" ? "sticker" : "photo";
 }

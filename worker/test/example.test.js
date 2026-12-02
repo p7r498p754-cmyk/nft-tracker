@@ -11,9 +11,9 @@ test("/example shows a real current lot, marked as an example and not stored as 
   const env = makeEnv();
   const net = mockNetwork({ listings: [action(), snake()] });
   await handleUpdate(env, message("/example pet snake"), NOW);
-  const p = net.tgCalls.find((c) => c.method === "sendPhoto").payload;
-  assert.match(p.caption, /Пример уведомления — это реальный лот/);
-  for (const part of ["🎯 <b>Подарок найден</b>", "<b>Pet Snake</b> #777", "<b>9.5 GRAM</b>", "Фон: <b>Amber</b>", "Модель: <b>Rainbow</b>", "Узор: <b>Moon</b>"]) assert.ok(p.caption.includes(part), part);
+  const p = net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload;
+  assert.match(p.text, /Пример уведомления — это реальный лот/);
+  for (const part of ["🎯 <b>Подарок найден</b>", "<b>Pet Snake</b> #777", "<b>9.5 GRAM</b>", "Фон: <b>Amber</b>", "Модель: <b>Rainbow</b>", "Узор: <b>Moon</b>"]) assert.ok(p.text.includes(part), part);
   assert.equal(p.chat_id, OWNER);
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM sent").first()).n, 0);
 });
@@ -40,12 +40,12 @@ test("without a name /example uses the first filter's collection; the menu has t
   const net = mockNetwork({ listings: [snake()] });
   await kvSetJson(env, "watch_filters", [{ id: "a1", name: "Pet Snake" }]);
   await handleUpdate(env, message("/example"), NOW);
-  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /Pet Snake/);
+  assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /Pet Snake/);
   const [, kb] = await watch.menu(env);
   assert.equal(kb[0][1].callback_data, "watch:example");
   net.tgCalls.length = 0;
   await handleUpdate(env, callback("watch:example"), NOW);
-  assert.ok(net.tgCalls.some((c) => c.method === "sendPhoto"));
+  assert.ok(net.tgCalls.some((c) => c.method === "sendMessage" && c.payload.link_preview_options));
 });
 
 test("strangers cannot trigger examples", async () => {
@@ -61,10 +61,10 @@ test("example shows Stars when rates are known", async () => {
   await kvSetJson(env, "rates", { gram_rub: 80, star_rub: 1.6 });
   const net = mockNetwork({ listings: [snake({ price: "10" })] });
   await handleUpdate(env, message("/example Pet Snake"), NOW);
-  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /<b>10 GRAM<\/b> \(≈500 ⭐\)/);
+  assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /<b>10 GRAM<\/b> \(≈500 ⭐\)/);
 });
 
-const urlOf = (net) => net.tgCalls.find((c) => c.method === "sendPhoto").payload.reply_markup.inline_keyboard[0][0].url;
+const urlOf = (net) => net.tgCalls.filter((c) => c.method === "sendMessage" && c.payload.reply_markup).at(-1).payload.reply_markup.inline_keyboard[0][0].url;
 
 test("the Portals button links to the lot", async () => {
   const env = makeEnv();
@@ -112,15 +112,15 @@ test("only the owner can change the link format", async () => {
   assert.equal(await (await import("../src/db.js")).kvGet(env, "link_template", ""), "");
 });
 
-test("a sale-based example gets the photo and number from the gift details", async () => {
+test("a sale-based example gets the number (for the gift card) from the gift details", async () => {
   const env = makeEnv();
   await env.DB.prepare("INSERT INTO sales VALUES (?,?,?,?,?,?,?,?)").bind("k1", "old-1", "Pet Snake", "Black Mamba", "Desert Sand", "Bowtie", 7.91, NOW - 3600e3).run();
   const net = mockNetwork({ listings: [action()], extraSearch: { "old-1": { photo_url: "https://cdn.portals.tg/snake.png", external_collection_number: 157702, price: "7.91" } } });
   await handleUpdate(env, message("/example Pet Snake"), NOW);
-  const p = net.tgCalls.find((c) => c.method === "sendPhoto").payload;
-  assert.equal(p.photo, "https://cdn.portals.tg/snake.png");
-  assert.match(p.caption, /<b>Pet Snake<\/b> #157702/);
-  assert.match(p.caption, /по последней продаже/);
+  const p = net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload;
+  assert.equal(p.link_preview_options.url, "https://t.me/nft/PetSnake-157702");     // the number from the gift details builds the card
+  assert.match(p.text, /<b>Pet Snake<\/b> #157702/);
+  assert.match(p.text, /по последней продаже/);
 });
 
 test("a sale-based example still works when gift details are unavailable", async () => {
@@ -129,5 +129,5 @@ test("a sale-based example still works when gift details are unavailable", async
   const net = mockNetwork({ listings: [action()] });
   await handleUpdate(env, message("/example Pet Snake"), NOW);
   assert.match(net.sent().at(-1).payload.text, /<b>7\.91 GRAM<\/b>/);
-  assert.ok(!net.tgCalls.some((c) => c.method === "sendPhoto"));
+  assert.equal(net.sent().at(-1).payload.link_preview_options.is_disabled, true);   // no number → plain text card
 });
