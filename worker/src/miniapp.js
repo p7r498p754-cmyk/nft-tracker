@@ -70,8 +70,18 @@ async function api(url, env, now) {
     const thumbs = await kvJson(env, "thumbs", {});
     const rates = await kvJson(env, "rates", null);
     const listed = await kvJson(env, "listed", {});
+    // Change of the lowest price since the previous day (last value of each day).
+    const days = (await env.DB.prepare("SELECT DISTINCT day FROM daily ORDER BY day DESC LIMIT 2").all()).results.map((r) => r.day);
+    const chg = new Map();
+    if (days.length === 2) {
+      const cur = new Map(), prev = new Map();
+      for (const r of (await env.DB.prepare("SELECT day, k, floor_last FROM daily WHERE day IN (?,?) AND floor_last>0").bind(days[0], days[1]).all()).results) {
+        (r.day === days[0] ? cur : prev).set(r.k, r.floor_last);
+      }
+      for (const [k, v] of cur) if (prev.get(k) > 0) chg.set(k, Math.round(((v / prev.get(k) - 1) * 100) * 10) / 10);
+    }
     const rows = (catalogOf(env).collections ?? []).map((name) => { const k = shortName(name);
-      return { k, name, floor: floors[k] ?? null, lots: { portals: listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://nft.fragment.com/gift/${k}-1.medium.jpg` }; });
+      return { k, name, floor: floors[k] ?? null, lots: { portals: listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, chg: chg.get(k) ?? null }; });
     return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), lots_at: listed.at ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
   if (url.pathname === "/api/series") {

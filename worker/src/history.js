@@ -51,11 +51,12 @@ export async function series(env, key, period, now) {
     const by = new Map();
     for (const r of rows) { const b = Math.floor(r.at / step) * step; if (!by.has(b)) by.set(b, []); by.get(b).push(r.price); }
     const points = [...by].map(([t, p]) => ({ t, med: median(p), lo: Math.min(...p), n: p.length }));
-    return { name, points, since };
+    const fl = (await env.DB.prepare("SELECT day, floor_lo FROM daily WHERE k=? AND day>=? AND floor_lo>0 ORDER BY day").bind(key, dayOf(since)).all()).results;
+    return { name, points, floors: days === 1 ? [] : fl.map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), v: r.floor_lo })), since };
   }
   const rows = (await env.DB.prepare("SELECT day, med, floor_lo, sales_lo, sales_n FROM daily WHERE k=? AND day>=? ORDER BY day")
     .bind(key, dayOf(since)).all()).results;
-  const points = rows.map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), med: r.med, lo: r.floor_lo ?? r.sales_lo, n: r.sales_n }))
-    .filter((p) => p.med != null || p.lo != null);
-  return { name, points, since };
+  const points = rows.map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), med: r.med, lo: r.sales_lo, n: r.sales_n })).filter((p) => p.med != null);
+  const floors = rows.filter((r) => r.floor_lo > 0).map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), v: r.floor_lo }));
+  return { name, points, floors, since };
 }
