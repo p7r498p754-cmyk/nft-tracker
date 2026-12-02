@@ -1,0 +1,49 @@
+// Telegram Mini App: price analytics per collection. Page at /app, data at /api/* (only for people opened from Telegram).
+import { kvJson } from "./db.js";
+import { catalogOf } from "./editor.js";
+import { shortName } from "./card.js";
+import { PERIODS, series } from "./history.js";
+import { PAGE } from "./miniapp_page.js";
+
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const hmac = async (key, msg) => crypto.subtle.sign("HMAC",
+  await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), msg);
+
+// https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+export async function validInitData(env, initData, now = Date.now()) {
+  try {
+    const p = new URLSearchParams(String(initData ?? ""));
+    const hash = p.get("hash");
+    if (!hash || now / 1000 - Number(p.get("auth_date")) > 86400) return false;
+    p.delete("hash");
+    const text = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
+    const enc = new TextEncoder();
+    const secret = await hmac(enc.encode("WebAppData"), enc.encode(env.TELEGRAM_BOT_TOKEN));
+    return hex(await hmac(secret, enc.encode(text))) === hash;
+  } catch { return false; }
+}
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+
+export async function miniApp(request, env, now = Date.now()) {
+  const url = new URL(request.url);
+  if (url.pathname === "/app") {
+    return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (!url.pathname.startsWith("/api/")) return null;
+  if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
+  if (url.pathname === "/api/collections") {
+    const floors = (await kvJson(env, "floors", null))?.map ?? {};
+    const rows = (catalogOf(env).collections ?? []).map((name) => ({ k: shortName(name), name, floor: floors[shortName(name)] ?? null }));
+    return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS) });
+  }
+  if (url.pathname === "/api/series") {
+    const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
+    const period = url.searchParams.get("p") ?? "7d";
+    if (!k || !PERIODS[period]) return json({ error: "bad request" }, 400);
+    const out = await series(env, k, period, now);
+    const first = await env.DB.prepare("SELECT min(day) AS d FROM daily WHERE k=?").bind(k).first();
+    return json({ ...out, since_day: first?.d ?? null });
+  }
+  return json({ error: "not found" }, 404);
+}

@@ -1,6 +1,7 @@
 // One monitoring cycle, run by the cron trigger every minute.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, migrateLegacy, markSent } from "./db.js";
 import { drain } from "./outbox.js";
+import { recordFloors, recordSales } from "./history.js";
 import { Portals } from "./portals.js";
 import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused } from "./watch.js";
 import { remember, salesByModel } from "./deals.js";
@@ -80,7 +81,7 @@ async function refreshFloors(env, portals, now) {
   if (saved?.at && now - saved.at < 15 * 60e3) return;
   try {
     const map = await portals.floors();
-    if (Object.keys(map).length) await kvSetJson(env, "floors", { at: now, map });
+    if (Object.keys(map).length) { await kvSetJson(env, "floors", { at: now, map }); await recordFloors(env, map, now).catch(() => {}); }
   } catch { /* cards simply omit the floor */ }
 }
 
@@ -118,6 +119,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     await remember(env, listings, now);
     await refreshCollections(env, now);
     await refreshFloors(env, portals, now);
+    await recordSales(env, now).catch(() => {});
     const shared = sharedPortals(portals);
     const load = salesLoader(env, now);
     const memo = new Map();
