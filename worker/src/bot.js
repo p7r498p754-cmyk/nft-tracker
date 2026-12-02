@@ -3,6 +3,8 @@ import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
 import * as watch from "./watch.js";
 import { contactOf } from "./card.js";
 import { dealsScreen } from "./deals.js";
+import { addAlert, alertsScreen, onAlertAction, onAlertText } from "./pricealerts.js";
+import { buildDigest, digestCfg, digestScreen, onDigestAction } from "./digest.js";
 import { cardAction, label as quietLabel, mutedList, mutedScreen, onMutedAction, onQuietAction, quietCommand, quietOf, quietScreen, tzOffset } from "./prefs.js";
 import { answerCallback, esc, reply, send } from "./telegram.js";
 
@@ -11,6 +13,8 @@ export const COMMANDS = [
   ["deals", "Лучшие предложения со скидкой"],
   ["watch", "Мои фильтры"],
   ["templates", "Готовые шаблоны фильтров"],
+  ["alert", "Алерт на цену: /alert Plush Pepe 6000"],
+  ["digest", "Ежедневная сводка"],
   ["quiet", "Тихие часы: /quiet 23-7"],
   ["example", "Пример уведомления: /example Pet Snake"],
   ["status", "Состояние мониторинга"],
@@ -66,8 +70,9 @@ async function homeScreen(env, now, notice = "") {
   return [lines.join("\n"), [
     [{ text: "🔥 Лучшие предложения", callback_data: "m:deals" }],
     [{ text: "🎯 Мои фильтры", callback_data: "m:filters" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
-    [{ text: "🧪 Пример", callback_data: "watch:example" }, { text: "📊 Статус", callback_data: "m:status" }],
-    [{ text: "⚙️ Настройки", callback_data: "m:settings" }, { text: "❓ Помощь", callback_data: "m:help" }],
+    [{ text: "🔔 Алерты на цену", callback_data: "pa:menu" }, { text: "🧪 Пример", callback_data: "watch:example" }],
+    [{ text: "📊 Статус", callback_data: "m:status" }, { text: "⚙️ Настройки", callback_data: "m:settings" }],
+    [{ text: "❓ Помощь", callback_data: "m:help" }],
   ]];
 }
 
@@ -101,11 +106,13 @@ async function settingsScreen(env, now, notice = "") {
   const lines = [...(notice ? [notice, ""] : []), "⚙️ <b>Настройки</b>", "",
     await notifyLine(env, now),
     `🌙 Тихие часы: <b>${quietLabel(await quietOf(env), await tzOffset(env))}</b>`,
+    `📰 Ежедневная сводка: <b>${(await digestCfg(env)).on ? `${String((await digestCfg(env)).hour).padStart(2, "0")}:00` : "выключена"}</b>`,
     `🙈 Скрытые коллекции: <b>${(await mutedList(env)).length}</b>`, "",
     `📩 Контакт владельца: ${(await contactOf(env)) ? `@${esc(await contactOf(env))}` : "<i>не задан</i>"} — изменить: /contact`,
     `🔗 Ссылка на лот Portals: <code>${esc(await watch.linkTemplate(env))}</code> — изменить: /link`];
   const kb = [
-    [{ text: "🌙 Тихие часы", callback_data: "q:menu" }, { text: "🙈 Скрытые коллекции", callback_data: "x:menu" }],
+    [{ text: "🌙 Тихие часы", callback_data: "q:menu" }, { text: "📰 Сводка", callback_data: "g:menu" }],
+    [{ text: "🙈 Скрытые коллекции", callback_data: "x:menu" }, { text: "🔔 Алерты на цену", callback_data: "pa:menu" }],
     [{ text: "⏸ 1 ч", callback_data: "s:pause:60" }, { text: "⏸ 3 ч", callback_data: "s:pause:180" }, { text: "⏸ 8 ч", callback_data: "s:pause:480" }],
   ];
   if (until) kb.push([{ text: "▶️ Снять паузу", callback_data: "s:pause:0" }]);
@@ -125,7 +132,9 @@ const HELP = [
   "• 📊 Мин. цена коллекции — самый дешёвый лот коллекции на Portals.",
   "• 💡 Оценка — медиана недавних продаж такой же модели. Это ориентир, не гарантия прибыли.", "",
   "<b>Под каждой карточкой:</b> «➕ Следить за коллекцией» создаёт фильтр, «🔕 Скрыть» убирает коллекцию из уведомлений (вернуть: ⚙️ Настройки → Скрытые коллекции), «⏸ Пауза 1 ч».",
-  "<b>🌙 Тихие часы</b> (/quiet 23-7): ночью уведомления не приходят, утром бот присылает одну сводку.", "",
+  "<b>🌙 Тихие часы</b> (/quiet 23-7): ночью уведомления не приходят, утром бот присылает одну сводку.",
+  "<b>🔔 Алерт на цену</b> (/alert Plush Pepe 6000): бот напишет, когда самый дешёвый лот коллекции станет ниже (или выше, если добавить «выше») вашей цены.",
+  "<b>📰 Ежедневная сводка</b> (/digest): раз в сутки — уведомления, самые активные коллекции, изменения минимальных цен и лучшие предложения. Время — в ⚙️ Настройках.", "",
   "<b>Команды:</b> /start — меню · /deals — лучшие предложения · /watch — фильтры · /templates — шаблоны · /quiet — тихие часы · /example Pet Snake — пример · /status · /settings · /help", "",
   "Бот ничего не покупает и не просит ключи, пароли или деньги.",
 ].join("\n");
@@ -201,7 +210,7 @@ export async function handleUpdate(env, update, now = Date.now()) {
     return;
   }
   if (!command) {
-    const screen = text ? await watch.onText(env, text, now) : null;
+    const screen = text ? ((await onAlertText(env, text, now)) ?? (await watch.onText(env, text, now))) : null;
     await send(env, chat, ...(screen ?? await homeScreen(env, now, "Выберите действие кнопками ниже.")));
     return;
   }
@@ -230,6 +239,16 @@ export async function handleUpdate(env, update, now = Date.now()) {
     return;
   }
   if (command === "/deals") return dealsFlow(env, chat, null, now, false);
+  if (command === "/alert") {
+    const arg = text.slice(command.length).trim();
+    if (!arg) await send(env, chat, ...(await alertsScreen(env)));
+    else {
+      const res = await addAlert(env, arg);
+      await send(env, chat, res.text, [[{ text: "🔔 Мои алерты", callback_data: "pa:menu" }]]);
+    }
+    return;
+  }
+  if (command === "/digest") return digestNow(env, chat, now);
   if (command === "/quiet") {
     await send(env, chat, ...(await quietCommand(env, text.slice(command.length), now)));
     return;
@@ -251,6 +270,13 @@ async function dealsFlow(env, chat, messageId, now, force) {
   }
   const [text, kb] = await dealsScreen(env, now, force);
   await reply(env, chat, target, text, kb);
+}
+
+// /digest: build the summary right now (also resets tomorrow's price comparison).
+async function digestNow(env, chat, now) {
+  const placeholder = await send(env, chat, "⏳ Собираю сводку…");
+  const [text, kb] = await buildDigest(env, new (await import("./portals.js")).Portals(env), now);
+  await reply(env, chat, placeholder?.message_id ?? null, text, kb);
 }
 
 async function contactCommand(env, chat, arg) {
@@ -295,6 +321,18 @@ async function handleCallback(env, chat, messageId, data, now) {
   if (data.startsWith("wf:")) {
     const out = await watch.onCallback(env, data);
     if (out) await reply(env, chat, messageId, out[0], out[1]);
+    return;
+  }
+  if (data.startsWith("pa:")) {
+    await reply(env, chat, messageId, ...(await onAlertAction(env, data)));
+    return;
+  }
+  if (data === "g:now") {
+    await digestNow(env, chat, now);
+    return;
+  }
+  if (data.startsWith("g:")) {
+    await reply(env, chat, messageId, ...(await onDigestAction(env, data)));
     return;
   }
   if (data.startsWith("q:")) {

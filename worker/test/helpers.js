@@ -15,7 +15,7 @@ export function makeDB({ empty = false } = {}) {
   if (!empty) for (const s of SCHEMA) db.exec(s);
   const log = [];
   return {
-    log,
+    log, raw: db,
     prepare: (sql) => new Stmt(db, sql, [], log),
     batch: async (stmts) => { for (const s of stmts) await s.run(); return []; },
   };
@@ -23,10 +23,16 @@ export function makeDB({ empty = false } = {}) {
 
 export const OWNER = 777;
 export const NOW = Date.parse("2026-11-30T12:00:00Z");
-export const makeEnv = (extra = {}) => ({
-  DB: makeDB({ empty: extra.emptyDB }), CATALOG: { collections: [], allBackdrops: [], backdropsBy: {}, symbols: {}, models: {} }, TELEGRAM_BOT_TOKEN: "123:TEST", PORTALS_API_KEY: "key", OWNER_CHAT_ID: String(OWNER),
-  WEBHOOK_SECRET: "s3cret", PORTALS_GAP: "0", ...extra,
-});
+export const makeEnv = (extra = {}) => {
+  const env = {
+    DB: makeDB({ empty: extra.emptyDB }), CATALOG: { collections: [], allBackdrops: [], backdropsBy: {}, symbols: {}, models: {} },
+    TELEGRAM_BOT_TOKEN: "123:TEST", PORTALS_API_KEY: "key", OWNER_CHAT_ID: String(OWNER),
+    WEBHOOK_SECRET: "s3cret", PORTALS_GAP: "0", ...extra,
+  };
+  // The daily summary is on by default in the bot; tests switch it on where they need it.
+  if (!extra.emptyDB) env.DB.raw.prepare("INSERT OR REPLACE INTO kv VALUES ('digest', '{\"on\":false}')").run();
+  return env;
+};
 
 // A Portals action as the API returns it.
 export function action({ id = "g1", name = "Plush Pepe", model = "Pepe with Heart", backdrop = "Dusty Rose",
