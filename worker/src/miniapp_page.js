@@ -19,7 +19,7 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .price{display:flex;align-items:baseline;gap:10px;margin:2px 0 8px}.price b{font-size:32px;letter-spacing:-.5px}.price span{font-weight:600}.up{color:var(--up)}.down{color:var(--down)}
 .chart{position:relative;background:var(--card);border-radius:18px;padding:8px}canvas{width:100%;height:250px;display:block;touch-action:none}.tip{position:absolute;top:8px;left:12px;font-size:12px;color:var(--hint)}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--hint);padding:6px 8px 0}.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.anim{width:150px;height:150px;margin:0 auto 10px;border-radius:24px;background:var(--card);overflow:hidden;position:relative}.anim img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.anim svg{position:relative}.anim:empty{display:none}
+.anim{width:150px;height:150px;margin:0 auto 10px;border-radius:24px;background:var(--card);overflow:hidden;position:relative}.anim img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.anim svg{position:relative}.anim:empty{display:none}.acap{text-align:center;color:var(--hint);font-size:12px;margin:-4px 0 10px;min-height:0}
 .th{width:44px;height:44px;border-radius:12px;background:var(--card) center/cover;flex:none;display:grid;place-items:center;color:var(--hint);font-size:18px;overflow:hidden}.th img{width:100%;height:100%;object-fit:cover}.opt .l{display:flex;align-items:center;gap:12px}
 .filt{display:flex;gap:6px;margin:0 0 12px;flex-wrap:wrap}.filt button{border:0;border-radius:14px;padding:8px 12px;background:var(--card);color:var(--fg);font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.filt button.set{background:var(--accent);color:var(--on)}.filt .x{background:none;color:var(--hint)}
 .sheet{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-end;z-index:9;animation:fade .2s}.sheet>div{background:var(--bg);width:100%;max-height:78vh;border-radius:20px 20px 0 0;padding:14px 16px 24px;display:flex;flex-direction:column;animation:up .25s}.sheet h3{margin:0 0 10px;font-size:17px}.sheet .opts{overflow:auto;margin-top:8px}.opt{padding:12px;border-radius:12px;background:var(--card);margin-bottom:6px;display:flex;justify-content:space-between}.opt.on{outline:2px solid var(--accent)}.opt span{color:var(--hint)}
@@ -31,7 +31,7 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 </style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
 <div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
-<div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
+<div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
@@ -61,11 +61,18 @@ d.innerHTML=av(c)+'<div class="t"><b>'+c.name+'</b><span class="lots">'+lotsLine
 d.onclick=()=>{haptic();pick(c)};$("list").append(d)})}
 function show(v){$("home").hidden=v;$("view").hidden=!v;$("title").textContent=v?cur.name:"Аналитика цен";$("sub").textContent=v?"Цены в "+(cur_==="STARS"?"Stars":"GRAM")+" · история копится ежедневно":"Цены подарков Telegram: Portals и Fragment";
 try{if(v){tg.BackButton.show();tg.BackButton.onClick(back)}else tg.BackButton.hide()}catch(e){}}
-function back(){show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML=""}}
+function back(){show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML="";$("acap").textContent=""}}
 function curs(){$("cur").innerHTML="";["GRAM","STARS"].forEach(x=>{const b=document.createElement("button");b.textContent=x==="GRAM"?"GRAM":"⭐ Stars";b.className=x===cur_?"on":"";b.disabled=x==="STARS"&&!rate;b.onclick=()=>{haptic();cur_=x;curs();redraw()};$("cur").append(b)})}
-function pick(c){cur=c;flt={m:"",b:"",s:""};attrs=null;api("/api/attrs?k="+encodeURIComponent(c.k)).then(a=>{attrs=a;filters();const f=[...a.models,...a.backdrops,...a.symbols].find(x=>x.num);play(f?f.num:null)}).catch(()=>{});show(true);filters();$("bigav").innerHTML=av(c,true);$("nm").textContent=c.name;$("fl").textContent=c.floor?"Сейчас от "+money(c.floor):"";
+function pick(c){cur=c;flt={m:"",b:"",s:""};attrs=null;api("/api/attrs?k="+encodeURIComponent(c.k)).then(a=>{attrs=a;filters();preview()}).catch(()=>{});show(true);filters();$("bigav").innerHTML=av(c,true);$("nm").textContent=c.name;$("fl").textContent=c.floor?"Сейчас от "+money(c.floor):"";
 $("lotsbox").innerHTML=c.lots&&(c.lots.portals||c.lots.fragment)?"<div><small>Лотов на Portals</small><b>"+cnt(c.lots.portals)+"</b></div><div><small>Лотов на Fragment</small><b>"+cnt(c.lots.fragment)+"</b></div>":"";curs();tabs();load()}
-let anim_=null;
+let anim_=null,shown=0;
+function bestSample(){const cs=(attrs&&attrs.combos)||[];const want=[flt.m,flt.b,flt.s];let best=null,bs=-1;
+for(const c of cs){let n=0,bad=0;want.forEach((w,i)=>{if(w){if(c[i+1]===w)n++;else bad++}});const sc=bad?n-10:n;if(sc>bs){bs=sc;best=c}}
+return best}
+function preview(){const sel=[flt.m,flt.b,flt.s].filter(Boolean).length;const c=bestSample();const cap=$("acap");
+if(!c){const f=attrs&&[...attrs.models,...attrs.backdrops,...attrs.symbols].find(y=>y.num);play(f?f.num:null);if(cap)cap.textContent="";return}
+play(c[0]);const exact=[[flt.m,c[1]],[flt.b,c[2]],[flt.s,c[3]]].every(([w,v])=>!w||w===v);
+if(cap)cap.innerHTML=(sel&&!exact?"⚠️ Подарка с такой комбинацией сейчас нет в продаже. Показан похожий: ":"")+[c[1],c[2],c[3]].filter(Boolean).join(" · ")}
 function play(num){const el=$("anim");if(anim_){try{anim_.destroy()}catch(e){}anim_=null}el.innerHTML="";if(!num||!cur)return;
 const base="https://nft.fragment.com/gift/"+cur.k+"-"+num;
 const fallback=()=>{el.innerHTML='<img src="'+base+'.medium.jpg" alt="" onerror="this.remove()">'};
@@ -73,14 +80,14 @@ if(!window.lottie){fallback();return}
 try{anim_=lottie.loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path:base+".lottie.json"});anim_.addEventListener("data_failed",fallback)}catch(e){fallback()}}
 const FL={m:["🎭 Модель","models"],b:["🎨 Фон","backdrops"],s:["✨ Узор","symbols"]};
 function filters(){const f=$("filt");f.innerHTML="";Object.keys(FL).forEach(k=>{const b=document.createElement("button");b.className=flt[k]?"set":"";b.textContent=flt[k]||FL[k][0];b.onclick=()=>{haptic();openSheet(k)};f.append(b)});
-if(flt.m||flt.b||flt.s){const x=document.createElement("button");x.className="x";x.textContent="✕ Сбросить";x.onclick=()=>{flt={m:"",b:"",s:""};filters();load();const f=attrs&&[...attrs.models,...attrs.backdrops,...attrs.symbols].find(y=>y.num);play(f?f.num:null)};f.append(x)}}
+if(flt.m||flt.b||flt.s){const x=document.createElement("button");x.className="x";x.textContent="✕ Сбросить";x.onclick=()=>{flt={m:"",b:"",s:""};filters();load();preview()};f.append(x)}}
 function openSheet(k){const list=(attrs&&attrs[FL[k][1]])||[];const imgOf=n=>n&&n.num?"https://nft.fragment.com/gift/"+cur.k+"-"+n.num+".medium.jpg":"";const sh=$("sheet");
 sh.innerHTML='<div class="sheet"><div><h3>'+FL[k][0]+' · '+cur.name+'</h3><input id="sq" placeholder="Поиск"><div class="opts" id="opts"></div></div></div>';
 const close=()=>{sh.innerHTML=""};sh.firstChild.onclick=e=>{if(e.target===sh.firstChild)close()};
 const render=()=>{const t=$("sq").value.trim().toLowerCase();const o=$("opts");o.innerHTML="";
 const add=(label,val,n)=>{const d=document.createElement("div");d.className="opt"+(flt[k]===val?" on":"");const im=imgOf(n);
 d.innerHTML='<div class="l"><div class="th">'+(im?'<img loading="lazy" src="'+im+'" alt="" onerror="this.remove()">':(val?label[0]:"∗"))+"</div><b>"+label+"</b></div>"+(flt[k]===val?"<span>✓</span>":"");
-d.onclick=()=>{haptic();flt[k]=val;close();filters();load();play(n&&n.num?n.num:null)};o.append(d)};
+d.onclick=()=>{haptic();flt[k]=val;close();filters();load();preview()};o.append(d)};
 if(!t)add("Все","",null);list.filter(x=>x.n.toLowerCase().includes(t)).forEach(x=>add(x.n,x.n,x));
 if(!list.length)o.innerHTML='<div class="empty">Список появится после обновления каталога</div>'};
 $("sq").oninput=render;render()}
