@@ -1,6 +1,7 @@
 // One monitoring cycle, run by the cron trigger every minute.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, migrateLegacy, markSent } from "./db.js";
 import { drain } from "./outbox.js";
+import { shortName } from "./card.js";
 import { recordFloors, recordSales } from "./history.js";
 import { Portals } from "./portals.js";
 import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused } from "./watch.js";
@@ -46,6 +47,17 @@ function sharedPortals(portals) {
       return new Map(lots.map((e) => [`${e.id}|${e.price}`, cache.get(`${e.id}|${e.price}`) ?? false]));
     };
   } });
+}
+
+// One picture per collection for the Mini App (from the listings' photos); written only when something new shows up.
+async function learnThumbs(env, listings) {
+  const saved = await kvJson(env, "thumbs", {});
+  let changed = false;
+  for (const e of listings) {
+    const k = shortName(e.name);
+    if (k && e.photo && /^https:\/\//.test(e.photo) && !saved[k]) { saved[k] = e.photo; changed = true; }
+  }
+  if (changed) await kvSetJson(env, "thumbs", saved);
 }
 
 async function notice(env, key, text, now) {
@@ -117,6 +129,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     rep.listings = listings.length;
     await learn(env, [...listings, ...sold]);
     await remember(env, listings, now);
+    await learnThumbs(env, listings);
     await refreshCollections(env, now);
     await refreshFloors(env, portals, now);
     await recordSales(env, now).catch(() => {});
