@@ -4,7 +4,7 @@ import { evaluate } from "./valuation.js";
 import { esc, send } from "./telegram.js";
 import { Portals } from "./portals.js";
 import { enrich as enrichFragment } from "./fragment.js";
-import { mediaMode, cardKeyboard, cardText, context, deliver, linkTemplate } from "./card.js";
+import { cardKeyboard, cardText, context, deliver, linkTemplate } from "./card.js";
 import { filters, catalogOf } from "./editor.js";
 
 export * from "./editor.js";
@@ -84,12 +84,11 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   let sent = 0;
   let error = null;
   const template = await linkTemplate(env);
-  const media = await mediaMode(env);
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
     const text = cardText(ev, await context(env, ev, now));
     try {
-      await deliver(env, chat, ev, { text, keyboard: cardKeyboard(ev, template), media });
+      await deliver(env, chat, ev, { text, keyboard: cardKeyboard(ev, template) });
     } catch (e) {
       error = e.message;
       if (e.code === null) await markSent(env, sid, now);   // unknown outcome: never risk a duplicate
@@ -133,7 +132,7 @@ export async function example(env, name, chat, portals = new Portals(env), now =
     return null;
   }
   const text = note + "\n\n" + cardText(ev, await context(env, ev, now));
-  await deliver(env, chat, ev, { text, keyboard: cardKeyboard(ev, await linkTemplate(env)), media: await mediaMode(env) });
+  await deliver(env, chat, ev, { text, keyboard: cardKeyboard(ev, await linkTemplate(env)) });
   return ev;
 }
 

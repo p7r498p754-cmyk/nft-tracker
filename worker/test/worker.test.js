@@ -16,10 +16,10 @@ test("scan sends the card from the mockup once", async () => {
   await watch.add(env, "Plush Pepe");
   const rep = await runScan(env);
   assert.equal(rep.sent, 1);
-  const p = net.tgCalls.find((c) => c.method === "sendPhoto").payload;
+  const p = net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload;
   assert.equal(p.chat_id, OWNER);
   for (const part of ["🎯 <b>Подарок найден</b>", "<b>Plush Pepe</b> #42", "<b>125 GRAM</b>", "Фон: <b>Dusty Rose</b>",
-    "Модель: <b>Pepe with Heart</b>", "Узор: <b>Coconut</b>", "🏪 Portals"]) assert.ok(p.caption.includes(part), part);
+    "Модель: <b>Pepe with Heart</b>", "Узор: <b>Coconut</b>", "🏪 Portals"]) assert.ok(p.text.includes(part), part);
   assert.equal(p.reply_markup.inline_keyboard[0][0].text, "Открыть на Portals ↗");
   assert.equal(p.reply_markup.inline_keyboard[1][0].callback_data, "c:filters");
   assert.equal((await runScan(env, NOW + 61e3)).sent, 0);   // never twice
@@ -33,7 +33,7 @@ test("card shows the approximate price in Stars when rates are known", async () 
   await kvSetJson(env, "rates", { gram_rub: 80, star_rub: 1.6 });          // 50 stars per GRAM
   await watch.add(env, "Plush Pepe");
   await runScan(env);
-  assert.match(net.tgCalls.find((c) => c.method === "sendPhoto").payload.caption, /<b>125 GRAM<\/b> \(≈6 250 ⭐\)/);
+  assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /<b>125 GRAM<\/b> \(≈6 250 ⭐\)/);
 });
 
 test("StarPrice rates are stored by the scan", async () => {

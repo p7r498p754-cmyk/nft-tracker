@@ -45,9 +45,9 @@ test("first pass is a silent baseline; later new lots are announced once with a 
   net = mockNetwork({ fragmentList: listHtml(fragItem("luckylocket", 2, "Lucky Locket", "30"), fragItem("luckylocket", 1, "Lucky Locket", "48")) });
   assert.equal((await run(env, NOW + 120e3)).sent, 1);
   const card = sent(net)[0].payload;
-  assert.match(card.caption, /Подарок найден/);
-  assert.match(card.caption, /<b>30 TON<\/b>/);
-  assert.match(card.caption, /🏪 Fragment/);
+  assert.match(card.text, /Подарок найден/);
+  assert.match(card.text, /<b>30 TON<\/b>/);
+  assert.match(card.text, /🏪 Fragment/);
   assert.equal(card.reply_markup.inline_keyboard[0][0].url, "https://fragment.com/gift/luckylocket-2");
   assert.equal(card.reply_markup.inline_keyboard[0][0].text, "Открыть на Fragment ↗");
   assert.equal((await run(env, NOW + 240e3)).sent, 0);                // never twice
@@ -63,7 +63,7 @@ test("attribute filters fetch the lot page; non-matching lots are dropped", asyn
     fragmentList: listHtml(fragItem("luckylocket", 2, "Lucky Locket", "30"), fragItem("luckylocket", 3, "Lucky Locket", "31")),
     fragmentPages: { "luckylocket-2": fragPage("Skeleton", "Purple", "Moon"), "luckylocket-3": fragPage("Skeleton", "Black", "Moon") } });
   assert.equal((await run(env, NOW + 120e3)).sent, 1);
-  assert.match(sent(net)[0].payload.caption, /Фон: <b>Purple<\/b>/);
+  assert.match(sent(net)[0].payload.text, /Фон: <b>Purple<\/b>/);
   assert.equal(net.fragmentCalls.filter((u) => u.includes("/gift/")).length, 2);
 });
 
@@ -103,7 +103,7 @@ test("discount filter works for Fragment lots against Portals sales", async () =
     fragmentList: listHtml(fragItem("luckylocket", 2, "Lucky Locket", "60"), fragItem("luckylocket", 3, "Lucky Locket", "95")),
     fragmentPages: { "luckylocket-2": fragPage("Skeleton", "Purple", "Moon"), "luckylocket-3": fragPage("Skeleton", "Purple", "Moon") } });
   assert.equal((await run(env, NOW + 120e3)).sent, 1);
-  assert.match(sent(net)[0].payload.caption, /<b>60 TON<\/b>/);
+  assert.match(sent(net)[0].payload.text, /<b>60 TON<\/b>/);
 });
 
 test("an unexpected Fragment page is described in the error (title, size, start of text)", async () => {

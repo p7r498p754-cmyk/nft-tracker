@@ -1,7 +1,6 @@
 // Telegram update handling: screens, commands, buttons and typed input. Owner-only for now.
 import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
 import * as watch from "./watch.js";
-import { MEDIA, mediaMode } from "./card.js";
 import { answerCallback, esc, reply, send } from "./telegram.js";
 
 export const COMMANDS = [
@@ -85,16 +84,12 @@ async function statusScreen(env, now) {
 }
 
 async function settingsScreen(env, now, notice = "") {
-  const media = await mediaMode(env);
   const active = (await kvGet(env, "active", "1")) === "1";
   const until = await watch.pausedUntil(env, now);
   const lines = [...(notice ? [notice, ""] : []), "⚙️ <b>Настройки</b>", "",
-    `🎞 Как показывать подарок: <b>${MEDIA[media]}</b>`,
-    "<i>Стикер — анимация отдельным сообщением над карточкой. Превью — карточка подарка от самого Telegram, прикреплённая к сообщению. Фото — обычная картинка.</i>", "",
     await notifyLine(env, now), "",
     `🔗 Ссылка на лот Portals: <code>${esc(await watch.linkTemplate(env))}</code> — изменить: /link`];
   const kb = [
-    ...Object.entries(MEDIA).map(([m, label]) => [{ text: (m === media ? "✅ " : "") + label, callback_data: "s:media:" + m }]),
     [{ text: "⏸ 1 ч", callback_data: "s:pause:60" }, { text: "⏸ 3 ч", callback_data: "s:pause:180" }, { text: "⏸ 8 ч", callback_data: "s:pause:480" }],
   ];
   if (until) kb.push([{ text: "▶️ Снять паузу", callback_data: "s:pause:0" }]);
@@ -105,7 +100,7 @@ async function settingsScreen(env, now, notice = "") {
 const HELP = [
   "❓ <b>Как пользоваться</b>", "",
   "<b>1. Создайте фильтр.</b> «➕ Новый фильтр» → выберите коллекцию, при желании модель, фон, узор, максимальную цену, скидку и маркет → «Сохранить».",
-  "<b>2. Ждите уведомлений.</b> Бот проверяет Portals каждую минуту, Fragment — каждые 2 минуты. Подходящий новый лот приходит карточкой «🎯 Подарок найден» с подарком (стикер, превью Telegram или фото — выбирается в ⚙️ Настройках), ценой и кнопкой на сам лот.",
+  "<b>2. Ждите уведомлений.</b> Бот проверяет Portals каждую минуту, Fragment — каждые 2 минуты. Подходящий новый лот приходит карточкой «🎯 Подарок найден»: подарок от самого Telegram (с анимацией) прикреплён к сообщению, ниже цена, характеристики и кнопка на сам лот.",
   "<b>3. Управляйте.</b> В «🎯 Мои фильтры» фильтр можно изменить ✏️, приостановить ⏸ или удалить 🗑. Под каждой карточкой есть «⏸ Пауза 1 ч».", "",
   "<b>Что значит в карточке</b>",
   "• ≈⭐ — пересчёт по курсу, примерно.",
@@ -126,11 +121,6 @@ const screens = {
 
 async function onSetting(env, data, now) {
   const [, what, arg] = data.split(":");
-  if (what === "media") {
-    if (!MEDIA[arg]) return settingsScreen(env, now);
-    await kvSet(env, "media", arg);
-    return settingsScreen(env, now, `🎞 Теперь: ${MEDIA[arg]}. Посмотреть: /example`);
-  }
   if (what === "notify") {
     const on = (await kvGet(env, "active", "1")) === "1";
     await kvSet(env, "active", on ? "0" : "1");

@@ -45,9 +45,6 @@ export const sendPreview = (env, chat, text, keyboard, url) =>
     link_preview_options: { url, show_above_text: true, prefer_large_media: true },
   }, keyboard));
 
-export const sendPhoto = (env, chat, photo, caption, keyboard) =>
-  tg(env, "sendPhoto", withKeyboard({ chat_id: chat, photo, caption, parse_mode: "HTML" }, keyboard));
-
 export const edit = (env, chat, messageId, text, keyboard) =>
   tg(env, "editMessageText", withKeyboard({
     chat_id: chat, message_id: messageId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true },
@@ -55,25 +52,6 @@ export const edit = (env, chat, messageId, text, keyboard) =>
 
 export const answerCallback = (env, id, text = "") =>
   tg(env, "answerCallbackQuery", text ? { callback_query_id: id, text: text.slice(0, 190) } : { callback_query_id: id });
-
-// Animated sticker: upload .tgs bytes (Telegram only accepts animated stickers as uploads), or resend by file_id.
-export async function sendSticker(env, chat, sticker) {
-  if (typeof sticker === "string") return tg(env, "sendSticker", { chat_id: chat, sticker });
-  const form = new FormData();
-  form.append("chat_id", String(chat));
-  form.append("sticker", new Blob([sticker], { type: "application/x-tgsticker" }), "gift.tgs");
-  let res;
-  try {
-    res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendSticker`, { method: "POST", body: form });
-  } catch {
-    throw new TgError("Telegram sendSticker: сеть недоступна");
-  }
-  const body = await res.json().catch(() => null);
-  if (!res.ok || !body || body.ok !== true) {
-    throw new TgError(`Telegram sendSticker: ${body?.description ?? `HTTP ${res.status}`}`, res.status, body?.parameters?.retry_after ?? null);
-  }
-  return body.result;
-}
 
 // Edit if possible; fall back to a new message when the old one cannot be edited.
 export async function reply(env, chat, messageId, text, keyboard) {
