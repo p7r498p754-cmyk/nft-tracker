@@ -1,5 +1,5 @@
 // Telegram Mini App: price analytics per collection. Page at /app, data at /api/* (only for people opened from Telegram).
-import { kvJson } from "./db.js";
+import { kvJson, ensureSchema } from "./db.js";
 import { catalogOf } from "./editor.js";
 import { shortName } from "./card.js";
 import { PERIODS, series } from "./history.js";
@@ -32,6 +32,11 @@ export async function miniApp(request, env, now = Date.now()) {
   }
   if (!url.pathname.startsWith("/api/")) return null;
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
+  await ensureSchema(env);            // the history table may not exist yet if no scan has run on this deployment
+  try { return await api(url, env, now); } catch (e) { return json({ error: String(e?.message ?? e).slice(0, 200) }, 500); }
+}
+
+async function api(url, env, now) {
   if (url.pathname === "/api/collections") {
     const floors = (await kvJson(env, "floors", null))?.map ?? {};
     const rows = (catalogOf(env).collections ?? []).map((name) => ({ k: shortName(name), name, floor: floors[shortName(name)] ?? null }));
