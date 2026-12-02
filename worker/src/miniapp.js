@@ -2,7 +2,7 @@
 import { kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { catalogOf } from "./editor.js";
 import { shortName } from "./card.js";
-import { PERIODS, series } from "./history.js";
+import { PERIODS, series, seriesFiltered } from "./history.js";
 import { PAGE } from "./miniapp_page.js";
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -84,10 +84,24 @@ async function api(url, env, now) {
       return { k, name, floor: floors[k] ?? null, lots: { portals: listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, chg: chg.get(k) ?? null }; });
     return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), lots_at: listed.at ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
+  if (url.pathname === "/api/attrs") {
+    const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
+    const cat = catalogOf(env);
+    const name = (cat.collections ?? []).find((n) => shortName(n) === k);
+    if (!name) return json({ error: "not found" }, 404);
+    return json({ name, models: cat.models?.[name] ?? [], backdrops: cat.backdropsBy?.[name] ?? cat.allBackdrops ?? [], symbols: cat.symbols?.[name] ?? [] });
+  }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
     const period = url.searchParams.get("p") ?? "7d";
     if (!k || !PERIODS[period]) return json({ error: "bad request" }, 400);
+    const f = Object.fromEntries([["model", "m"], ["backdrop", "b"], ["symbol", "s"]].map(([key, q]) => [key, String(url.searchParams.get(q) ?? "").slice(0, 80)]));
+    if (f.model || f.backdrop || f.symbol) {
+      const name = (catalogOf(env).collections ?? []).find((n) => shortName(n) === k);
+      if (!name) return json({ error: "not found" }, 404);
+      const rates = await kvJson(env, "rates", null);
+      return json({ ...(await seriesFiltered(env, name, period, now, f)), rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
+    }
     const out = await series(env, k, period, now);
     const first = await env.DB.prepare("SELECT min(day) AS d FROM daily WHERE k=?").bind(k).first();
     const rates = await kvJson(env, "rates", null);
