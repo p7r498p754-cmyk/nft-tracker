@@ -1,34 +1,19 @@
-// Read-only probe of listing-count sources (structure only, no secrets printed).
+// Read-only probe: which /nfts/search parameter filters by collection (structure only).
 const key = process.env.PORTALS_API_KEY;
 const B = "https://portal-market.com/partners";
-const show = (t, v) => console.log(`\n=== ${t}\n` + String(typeof v === "string" ? v : JSON.stringify(v, null, 1)).slice(0, 3500));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const UA = { "user-agent": "Mozilla/5.0 (compatible; NFTTracker/1 read-only monitor)" };
-if (key) {
-  for (const path of ["/openapi.json", "/docs/openapi.json", "/swagger.json"]) {
-    let r;
-    for (let a = 0; a < 5; a++) { r = await fetch(B + path, { headers: { accept: "application/json", authorization: "partners " + key } }); if (r.status !== 429) break; await sleep(8000); }
-    await sleep(1300);
-    const t = await r.text();
-    show(`${path} -> ${r.status}, ${t.length}b`, "");
-    try {
-      const j = JSON.parse(t);
-      const op = j.paths?.["/nfts/search"]?.get ?? j.paths?.["/partners/nfts/search"]?.get;
-      show("search params", (op?.parameters ?? []).map((p) => `${p.name} (${p.schema?.type ?? ""}${p.schema?.items ? " array" : ""})`).join(", "));
-      show("all paths", Object.keys(j.paths ?? {}).join("\n"));
-      break;
-    } catch { /* next */ }
-  }
-}
-const page = await (await fetch("https://fragment.com/gifts/hoarsehorse?filter=sale", { headers: UA })).text();
-const hash = page.match(/apiUrl":"([^"]+)"/)?.[1]?.replace(/\\\//g, "/");
-show("api url found", String(Boolean(hash)));
-if (hash) {
-  const body = (extra) => new URLSearchParams({ type: "gifts", query: "", collection: "hoarsehorse", sort: "price_asc", filter: "sale", ...extra });
-  for (const off of ["", "50"]) {
-    const r = await fetch("https://fragment.com" + hash + "&method=searchAuctions", { method: "POST", headers: { ...UA, "content-type": "application/x-www-form-urlencoded; charset=UTF-8", "x-requested-with": "XMLHttpRequest" }, body: body(off ? { offset_id: off } : {}) });
-    const t = await r.text();
-    let j = null; try { j = JSON.parse(t); } catch { /* html */ }
-    show(`POST offset=${off} -> ${r.status}, ${t.length}b raw=${t.slice(0, 120)}`, j ? { ok: j.ok, next_offset: j.next_offset, next_offset_id: j.next_offset_id, items: (String(j.html ?? "").match(/tm-grid-item"/g) ?? []).length } : t.slice(0, 200));
-  }
+const pget = async (p) => { for (let a = 0; a < 6; a++) { const r = await fetch(B + p, { headers: { accept: "application/json", authorization: "partners " + key } }); if (r.status === 429) { await sleep(8000); continue; } const t = await r.text(); await sleep(1300); let j = null; try { j = JSON.parse(t); } catch { /* */ } return { s: r.status, j, t }; } return { s: 429 }; };
+const pv = await pget("/collections/preview");
+const c = (pv.j?.collections ?? []).find((x) => x.short_name === "hoarsehorse");
+console.log("collection", c?.id, c?.name);
+const tries = [
+  `status=listed&collection_id=${c.id}&limit=20`, `status=listed&collection_ids[]=${c.id}&limit=20`, `status=listed&collection_ids=${c.id}&limit=20`,
+  `status=listed&collections=${c.id}&limit=20`, `status=listed&collection=${c.short_name}&limit=20`, `status=listed&collection_name=${encodeURIComponent(c.name)}&limit=20`,
+  `status=listed&collection_short_name=${c.short_name}&limit=20`, `status=listed&name=${encodeURIComponent(c.name)}&limit=20`, `status=listed&limit=100`, `status=listed&limit=20&sort_by=price+asc`,
+];
+for (const q of tries) {
+  const r = await pget("/nfts/search?" + q.replace(c.id, "ID"));
+  const rr = await pget("/nfts/search?" + q);
+  const names = [...new Set((rr.j?.results ?? []).map((x) => x.name))];
+  console.log(`${rr.s} results=${rr.j?.results?.length} total=${rr.j?.total_count} names=${names.slice(0, 3)} :: ${q.replace(c.id, "ID")} ${rr.s >= 400 ? (rr.t ?? "").slice(0, 150) : ""}`);
 }
