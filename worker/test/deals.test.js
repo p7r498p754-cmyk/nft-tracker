@@ -124,13 +124,14 @@ test("/deals shows a ranked list with lot buttons, a placeholder first, and refr
   assert.ok(net.tgCalls.some((c) => c.method === "editMessageText" && /Лучшие предложения/.test(c.payload.text)));
 });
 
-test("/deals with nothing to show says so; strangers cannot use it", async () => {
+test("/deals with nothing to show says so; any user can use it", async () => {
   const env = makeEnv();
   const net = mockNetwork({ listings: [] });
   await handleUpdate(env, message("/deals"), NOW);
   assert.match(lastText(net).text, /нет лотов с заметной скидкой/);
   await handleUpdate(env, message("/deals", 999), NOW);
-  assert.match(lastText(net).text, /закрытом режиме/);
+  assert.equal(lastText(net).chat_id, 999);
+  assert.match(lastText(net).text, /нет лотов с заметной скидкой/);
 });
 
 // ---- templates ----------------------------------------------------------------------------------

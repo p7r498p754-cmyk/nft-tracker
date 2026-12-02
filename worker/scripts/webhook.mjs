@@ -17,11 +17,11 @@ const call = async (method, payload) => {
 };
 
 await call("setWebhook", {
-  url, allowed_updates: ["message", "callback_query"], max_connections: 4,
+  url, allowed_updates: ["message", "callback_query", "my_chat_member"], max_connections: 20,
   secret_token: createHash("sha256").update("webhook:" + token).digest("hex").slice(0, 48),
 });
 await call("setMyCommands", { scope: { type: "all_private_chats" }, commands: COMMANDS });
-await call("setMyDescription", { description: "Бесплатный бот: присылает подарки Telegram, выставленные на Portals под ваш фильтр — коллекция, модель, фон, узор, цена." });
-await call("setMyShortDescription", { short_description: "Бесплатные уведомления о подарках на Portals по фильтру" });
+await call("setMyDescription", { description: "Бесплатный бот для коллекционеров подарков Telegram. Следит за Portals и Fragment и присылает карточку, когда появляется лот под ваш фильтр: коллекция, модель, фон, узор, цена, скидка к рынку. Ещё есть лучшие предложения, алерты на цену и ежедневная сводка. Вопросы: @nishjta" });
+await call("setMyShortDescription", { short_description: "Бесплатные уведомления о подарках Telegram: Portals и Fragment" });
 const info = await call("getWebhookInfo", {});
 console.log("Webhook установлен. Ожидает обновлений:", info.pending_update_count, "Последняя ошибка:", info.last_error_message ?? "нет");

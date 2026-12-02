@@ -1,10 +1,11 @@
 // Matching lots against filters and sending «🎯 Подарок найден» cards; the /example preview.
-import { kvGet, kvJson, sentSet, markSent } from "./db.js";
+import { kvGet, kvJson, kvSet, sentSet, markSent, uidOf } from "./db.js";
+import { enqueue } from "./outbox.js";
 import { evaluate } from "./valuation.js";
 import { esc, send } from "./telegram.js";
 import { Portals } from "./portals.js";
 import { enrich as enrichFragment } from "./fragment.js";
-import { cardKeyboard, cardText, context, deliver, linkTemplate } from "./card.js";
+import { cardKeyboard, cardText, context, deliver, linkTemplate, nftUrl } from "./card.js";
 import { filters, catalogOf } from "./editor.js";
 import { isQuiet, mutedSet, stash } from "./prefs.js";
 import { logSent } from "./digest.js";
@@ -13,6 +14,7 @@ export * from "./editor.js";
 export { MARKETS, DEFAULT_LINK, validateTemplate, linkTemplate, lotUrl, stars, card, cardText, cardKeyboard } from "./card.js";
 
 export const MAX_PER_CYCLE = 25;
+export const HOURLY_CAP = 120;           // anti-flood: cards per person per hour (a broad filter must not bury the chat)
 const MAX_ENRICH = 8;
 const norm = (s) => String(s ?? "").trim().toLowerCase();
 
@@ -85,6 +87,15 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
     for (const [sid] of pending) await markSent(env, sid, now);
     return { sent: 0, error: null };
   }
+  const hour = (await kvJson(env, "sent_log", [])).filter((t) => now - t < 3600e3).length;
+  if (hour >= HOURLY_CAP) {                          // too many cards this hour: skip these, tell the person once an hour
+    for (const [sid] of pending) await markSent(env, sid, now);
+    if (now - Number(await kvGet(env, "cap_notice", "0")) > 3600e3) {
+      await kvSet(env, "cap_notice", String(now));
+      await enqueue(env, uidOf(env), { text: `⚠️ За последний час пришло уже ${hour} карточек, поэтому новые лоты пока пропускаю, чтобы не завалить чат. Уточните фильтры (цена, скидка, модель) или поставьте паузу: ⚙️ Настройки.` }, now);
+    }
+    return { sent: 0, error: null };
+  }
   const verified = new Map();
   const portalsLots = pending.map(([, e]) => e).filter((e) => e.market === "portals");
   try {
@@ -99,13 +110,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
     const text = cardText(ev, await context(env, ev, now));
-    try {
-      await deliver(env, chat, ev, { text, keyboard: cardKeyboard(ev, template) });
-    } catch (e) {
-      error = e.message;
-      if (e.code === null) await markSent(env, sid, now);   // unknown outcome: never risk a duplicate
-      break;
-    }
+    await enqueue(env, chat, { text, keyboard: cardKeyboard(ev, template), preview: nftUrl(ev) }, now);
     await markSent(env, sid, now);
     await logSent(env, now).catch(() => {});
     sent++;

@@ -30,7 +30,11 @@ export const makeEnv = (extra = {}) => {
     WEBHOOK_SECRET: "s3cret", PORTALS_GAP: "0", ...extra,
   };
   // The daily summary is on by default in the bot; tests switch it on where they need it.
-  if (!extra.emptyDB) env.DB.raw.prepare("INSERT OR REPLACE INTO kv VALUES ('digest', '{\"on\":false}')").run();
+  if (!extra.emptyDB) {
+    env.DB.raw.prepare("INSERT OR REPLACE INTO kv VALUES ('migrated_v2', '1')").run();
+    env.DB.raw.prepare("INSERT INTO users(uid,status,created_at,data) VALUES (?, 'active', 0, ?)")
+      .run(OWNER, JSON.stringify({ digest: '{"on":false}' }));
+  }
   return env;
 };
 

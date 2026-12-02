@@ -33,7 +33,7 @@ test("a discount filter loads sales of that one collection only, once per scan",
   await scan(env, NOW, await fastPortals(env));
   const salesQueries = env.DB.log.filter((s) => s.includes("FROM sales WHERE name=?"));
   assert.equal(salesQueries.length, 1);
-  assert.equal(env.DB.log.filter((s) => s.includes("FROM sent WHERE sid IN")).length, 1);
+  assert.equal(env.DB.log.filter((s) => s.includes("FROM sent_u WHERE uid")).length, 1);
 });
 
 test("unknown names are learned once per instance, then not rewritten", async () => {
@@ -46,7 +46,7 @@ test("unknown names are learned once per instance, then not rewritten", async ()
   assert.deepEqual(await watch.options(env, "nft"), ["Astral Shard", "Brand New Gift", "Plush Pepe", "Toy Bear"]);
 });
 
-test("when the database is over its daily limit, the owner still gets an explanation", async () => {
+test("when the database is over its daily limit, the person still gets an explanation", async () => {
   const env = makeEnv();
   const net = mockNetwork({});
   const limit = new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit.");
@@ -57,6 +57,7 @@ test("when the database is over its daily limit, the owner still gets an explana
   assert.equal(res.status, 200);
   assert.match(net.sent().at(-1).payload.text, /дневной лимит/);
   assert.equal(net.sent().at(-1).payload.chat_id, OWNER);
-  await worker.fetch(req(message("/start", 999)), env);       // strangers get nothing
-  assert.equal(net.sent().filter((c) => c.payload.chat_id === 999).length, 0);
+  await worker.fetch(req(message("/start", 999)), env);
+  assert.match(net.sent().at(-1).payload.text, /дневной лимит/);
+  assert.equal(net.sent().at(-1).payload.chat_id, 999);
 });

@@ -7,10 +7,12 @@ import { addAlert, alertsOf, checkAlerts, parseAlert } from "../src/pricealerts.
 import { buildDigest, digestCfg, maybeDigest, logSent } from "../src/digest.js";
 import { kvGet, kvSet, kvJson, kvSetJson } from "../src/db.js";
 import { parseEvent } from "../src/portals.js";
+import { drain } from "../src/outbox.js";
 
 const CAT = { collections: ["Plush Pepe", "Pet Snake", "Toy Bear", "Plush Bear"], allBackdrops: [], backdropsBy: {}, symbols: {}, models: {} };
 const last = (net) => net.tgCalls.filter((c) => ["sendMessage", "editMessageText"].includes(c.method)).at(-1).payload;
 const sent = (net, re) => net.tgCalls.filter((c) => c.method === "sendMessage" && re.test(c.payload.text));
+const flush = (env) => drain(env, 100, NOW + 1);
 const runScan = async (env, now = NOW) => scan(env, now, await fastPortals(env));
 
 // ---- parsing ----------------------------------------------------------------------------------
@@ -36,6 +38,7 @@ test("an alert fires once when the floor crosses the threshold, then re-arms whe
   assert.equal(await checkAlerts(env, NOW, OWNER), 0);                                     // 6200 > 6000: nothing yet
   await kvSetJson(env, "floors", { at: NOW, map: { plushpepe: 5900 } });
   assert.equal(await checkAlerts(env, NOW, OWNER), 1);
+  await flush(env);
   const m = last(net);
   assert.match(m.text, /Алерт на цену/);
   assert.match(m.text, /Plush Pepe<\/b>: минимальная цена <b>5 ?900 GRAM/);
@@ -69,6 +72,7 @@ test("the alert message links to the cheapest known lot of the collection", asyn
   await kvSetJson(env, "recent", [["cheap-id", "Plush Pepe", "M", "B", "S", 5950, NOW - 60e3, "9"], ["dear-id", "Plush Pepe", "M", "B", "S", 9000, NOW - 60e3, "8"]]);
   await kvSetJson(env, "floors", { at: NOW, map: { plushpepe: 5950 } });
   await checkAlerts(env, NOW, OWNER);
+  await flush(env);
   const url = last(net).reply_markup.inline_keyboard[0][0].url;
   assert.equal(url, "https://t.me/portals/market?startapp=gift_cheap-id");
 });
@@ -79,9 +83,11 @@ test("a failed delivery keeps the alert armed and retries; the screens create an
   await kvSetJson(env, "floors", { at: NOW, map: { plushpepe: 7000 } });
   await addAlert(env, "Plush Pepe 6000");
   await kvSetJson(env, "floors", { at: NOW, map: { plushpepe: 5000 } });
-  assert.equal(await checkAlerts(env, NOW, OWNER), 0);
+  assert.equal(await checkAlerts(env, NOW, OWNER), 1);                                     // queued
+  await flush(env);                                                                         // delivery fails: the message stays queued
   net = mockNetwork({});
-  assert.equal(await checkAlerts(env, NOW + 1, OWNER), 1);
+  await drain(env, 100, NOW + 120e3);
+  assert.equal(sent(net, /Алерт на цену/).length, 1);                                       // retried and delivered once
 
   await handleUpdate(env, callback("pa:new"), NOW);
   assert.match(last(net).text, /Напишите коллекцию и цену/);
@@ -167,6 +173,7 @@ test("the summary is sent once a day at the chosen hour (UTC+6), never in quiet 
   assert.equal(await maybeDigest(env, portals, at(9, 5), OWNER, { paused: true }), false);  // paused
   assert.equal(await maybeDigest(env, portals, at(9, 6), OWNER), true);
   assert.equal(await maybeDigest(env, portals, at(9, 7), OWNER), false);                    // already sent today
+  await flush(env);
   assert.equal(sent(net, /Сводка за сутки/).length, 1);
   assert.equal(await maybeDigest(env, portals, at(9, 6) + 86400e3, OWNER), true);           // next day
   assert.equal(await maybeDigest(env, portals, at(23, 30) + 2 * 86400e3, OWNER), false);    // not at night

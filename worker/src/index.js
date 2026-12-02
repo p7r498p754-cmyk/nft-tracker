@@ -1,14 +1,15 @@
 import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
 import { answerCallback, send } from "./telegram.js";
+import { setStatus } from "./db.js";
 
 export const FRAGMENT_CRON = "1-59/2 * * * *";
 
-// When the free database refuses work (daily limit), still tell the owner what is going on.
+// When the free database refuses work (daily limit), still tell the person what is going on.
 async function explainOutage(env, update, error) {
   if (!/D1_ERROR/.test(String(error?.message ?? ""))) return;
   const chat = update.message?.chat?.id ?? update.callback_query?.message?.chat?.id;
-  if (chat !== Number(env.OWNER_CHAT_ID)) return;
+  if (!Number.isInteger(chat)) return;
   const limit = /limit/i.test(error.message);
   const text = limit
     ? "⚠️ Бесплатная база Cloudflare исчерпала дневной лимит чтения. Меню и уведомления вернутся после 00:00 UTC (03:00 МСК). Расход базы уже уменьшен, чтобы это не повторялось."
@@ -33,7 +34,9 @@ export default {
       return new Response("bad request", { status: 400 });
     }
     try {
-      await handleUpdate(env, update);
+      const m = update.my_chat_member;               // the person blocked or unblocked the bot
+      if (m && m.chat?.type === "private") await setStatus(env, m.chat.id, ["kicked", "left"].includes(m.new_chat_member?.status) ? "blocked" : "active").catch(() => {});
+      else await handleUpdate(env, update);
     } catch (e) {
       // Answer 200 anyway: a retry storm from Telegram is worse than one lost reply.
       console.log("update failed:", e?.message ?? e);

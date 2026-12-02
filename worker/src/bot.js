@@ -1,5 +1,6 @@
-// Telegram update handling: screens, commands, buttons and typed input. Owner-only for now.
-import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
+// Telegram update handling: screens, commands, buttons and typed input. Open to everyone: each person gets their own filters and settings.
+import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, forUser, getUser, countUsers, setStatus, deleteUser, migrateLegacy } from "./db.js";
+import { backlog, enqueue } from "./outbox.js";
 import * as watch from "./watch.js";
 import { contactOf } from "./card.js";
 import { dealsScreen } from "./deals.js";
@@ -20,9 +21,10 @@ export const COMMANDS = [
   ["status", "Состояние мониторинга"],
   ["settings", "Настройки: анимация, пауза"],
   ["help", "Помощь"],
-  ["contact", "Связаться с владельцем"],
+  ["contact", "Связаться с автором"],
   ["link", "Формат ссылки на лот Portals"],
-  ["id", "Узнать свой Telegram ID"],
+  ["privacy", "Какие данные хранит бот"],
+  ["delete", "Удалить мои данные"],
 ].map(([command, description]) => ({ command, description }));
 
 const HOME = [{ text: "🏠 Меню", callback_data: "m:home" }];
@@ -108,7 +110,7 @@ async function settingsScreen(env, now, notice = "") {
     `🌙 Тихие часы: <b>${quietLabel(await quietOf(env), await tzOffset(env))}</b>`,
     `📰 Ежедневная сводка: <b>${(await digestCfg(env)).on ? `${String((await digestCfg(env)).hour).padStart(2, "0")}:00` : "выключена"}</b>`,
     `🙈 Скрытые коллекции: <b>${(await mutedList(env)).length}</b>`, "",
-    `📩 Контакт владельца: ${(await contactOf(env)) ? `@${esc(await contactOf(env))}` : "<i>не задан</i>"} — изменить: /contact`,
+    `📩 Связаться с автором: @${esc(await contactOf(env))} — /contact`,
     `🔗 Ссылка на лот Portals: <code>${esc(await watch.linkTemplate(env))}</code> — изменить: /link`];
   const kb = [
     [{ text: "🌙 Тихие часы", callback_data: "q:menu" }, { text: "📰 Сводка", callback_data: "g:menu" }],
@@ -166,16 +168,92 @@ async function onSetting(env, data, now) {
   return settingsScreen(env, now);
 }
 
-export async function handleUpdate(env, update, now = Date.now()) {
-  await ensureSchema(env);
-  const owner = Number(env.OWNER_CHAT_ID);
+const DEFAULT_CAP = 300;
+export const capOf = async (env) => Number(await kvGet(env, "user_cap", String(DEFAULT_CAP))) || DEFAULT_CAP;
+const isAdmin = (env, uid) => Number(env.OWNER_CHAT_ID) === uid;
+
+// Returns "ok" (active user), or "waiting" (the bot is full and this person is in the queue).
+async function register(env, uid) {
+  await migrateLegacy(env);
+  const u = await getUser(env, uid);
+  if (u && u.status === "active") return "ok";
+  if (u && u.status === "waiting") return "waiting";
+  if (u && u.status === "blocked") { await setStatus(env, uid, "active"); return "ok"; }
+  const full = !isAdmin(env, uid) && (await countUsers(env, "active")) >= (await capOf(env));
+  await env.DB.prepare("INSERT OR IGNORE INTO users(uid, status, created_at, data) VALUES (?,?,?,'{}')")
+    .bind(uid, full ? "waiting" : "active", Date.now()).run();
+  return full ? "waiting" : "ok";
+}
+
+// Lets waiting people in while there is room (called when the limit grows or somebody leaves).
+export async function promoteWaiting(env, now = Date.now()) {
+  const room = (await capOf(env)) - (await countUsers(env, "active"));
+  if (room <= 0) return 0;
+  const rows = (await env.DB.prepare("SELECT uid FROM users WHERE status='waiting' ORDER BY created_at LIMIT ?").bind(room).all()).results;
+  for (const r of rows) {
+    await setStatus(env, r.uid, "active");
+    await enqueue(env, r.uid, { text: "🎉 Для вас освободилось место: бот включён! Нажмите /start, чтобы настроить фильтры." }, now);
+  }
+  return rows.length;
+}
+
+const PRIVACY = [
+  "🔐 <b>Какие данные хранит бот</b>", "",
+  "• ваш Telegram ID (чтобы присылать уведомления);",
+  "• ваши фильтры, скрытые коллекции, алерты и настройки (тихие часы, сводка, пауза);",
+  "• служебный список уже отправленных вам лотов, чтобы не повторять уведомления.", "",
+  "Имя, номер телефона и сообщения не сохраняются. Данные никому не передаются и не продаются. Бот ничего не покупает и не просит ключи, пароли или деньги.", "",
+  "Удалить всё: /delete",
+].join("\n");
+
+const WELCOME_NEW = "👋 <b>Добро пожаловать!</b> Бот бесплатно следит за подарками Telegram на Portals и Fragment и пишет, когда появляется лот под ваш фильтр.\n\n" +
+  "Самое быстрое начало: «⚡ Шаблоны» — готовые фильтры в одно касание. Или «🔥 Лучшие предложения» без всяких настроек.";
+
+async function adminCommand(env, chat, arg, now) {
+  const m = arg.match(/^cap\s+(\d{1,5})$/i);
+  if (m) {
+    await kvSet(env, "user_cap", m[1]);
+    const n = await promoteWaiting(env, now);
+    await send(env, chat, `✅ Лимит пользователей: ${m[1]}.${n ? ` Впустил из очереди: ${n}.` : ""}`);
+    return;
+  }
+  const [active, waiting, blocked] = await Promise.all(["active", "waiting", "blocked"].map((st) => countUsers(env, st)));
+  const cycle = await kvJson(env, "cycle", {});
+  await send(env, chat, ["🛠 <b>Админ</b>", "",
+    `Активных: <b>${active}</b> из ${await capOf(env)}`, `В очереди: <b>${waiting}</b>`, `Заблокировали бота: ${blocked}`,
+    `Очередь отправки: ${await backlog(env)}`,
+    `Последняя проверка: ${cycle.ok_at ? Math.floor((now - cycle.ok_at) / 60e3) + " мин назад" : "—"}${cycle.error ? ` · ⚠️ ${esc(cycle.error)}` : ""}`, "",
+    "Изменить лимит: <code>/admin cap 500</code>"].join("\n"));
+}
+
+export async function handleUpdate(root, update, now = Date.now()) {
+  await ensureSchema(root);
   const cb = update.callback_query;
   if (cb) {
     const chat = cb.message?.chat?.id;
     const messageId = cb.message?.message_id;
     const data = String(cb.data ?? "").slice(0, 64);
-    if (!Number.isInteger(chat) || chat !== owner || cb.from?.id !== chat) {
+    if (!Number.isInteger(chat) || cb.from?.id !== chat) {
+      await answerCallback(root, String(cb.id ?? "")).catch(() => {});
+      return;
+    }
+    const u = await getUser(root, chat);
+    if (!u || u.status !== "active") {                      // not registered / waiting: the buttons do nothing
+      await answerCallback(root, String(cb.id ?? ""), u?.status === "waiting" ? "Вы в очереди: сообщу, когда освободится место." : "Нажмите /start").catch(() => {});
+      return;
+    }
+    const env = forUser(root, chat, u.data);
+    if (data === "u:del") {
       await answerCallback(env, String(cb.id ?? "")).catch(() => {});
+      await reply(env, chat, messageId, "⚠️ Удалить все ваши данные: фильтры, алерты и настройки? Уведомления прекратятся.",
+        [[{ text: "🗑 Да, удалить", callback_data: "u:del:yes" }, { text: "Отмена", callback_data: "m:home" }]]);
+      return;
+    }
+    if (data === "u:del:yes") {
+      await answerCallback(env, String(cb.id ?? "")).catch(() => {});
+      await deleteUser(root, chat);
+      await promoteWaiting(root, now).catch(() => {});
+      await reply(env, chat, messageId, "✅ Все ваши данные удалены. Если захотите вернуться, нажмите /start.");
       return;
     }
     if (data.startsWith("c:w:") || data.startsWith("c:m:") || data === "c:pause") {   // buttons under a card: fast, answer with a toast
@@ -195,18 +273,25 @@ export async function handleUpdate(env, update, now = Date.now()) {
   if (!msg || msg.chat?.type !== "private" || !Number.isInteger(msg.chat?.id)) return;
   const chat = msg.chat.id;
   if (msg.from?.id !== chat) return;
+  const env = forUser(root, chat);
   const text = String(msg.text ?? "");
   const command = text.startsWith("/") ? text.split(" ")[0].split("@")[0].toLowerCase() : "";
-  if (command === "/id") {
-    await send(env, chat, `Ваш Telegram ID: <code>${chat}</code>`);
+  const known = (await getUser(root, chat)) !== null;
+  const state = await register(root, chat);
+  if (state === "waiting") {
+    await send(env, chat, "⏳ Сейчас бот заполнен, и вы в очереди. Как только появится место, я напишу вам сам." + await contactLine(env));
     return;
   }
-  if (chat !== owner) {
-    if (text) {
-      const name = await contactOf(env);
-      await send(env, chat, "🔒 NFT Tracker сейчас работает в закрытом режиме." + (name ? `\nСвязаться с владельцем: @${esc(name)}` : ""),
-        contactButton(name) ? [contactButton(name)] : undefined);
-    }
+  if (!known && command !== "/start" && command !== "/privacy") await send(env, chat, WELCOME_NEW);
+  if (command === "/privacy") { await send(env, chat, PRIVACY, [HOME]); return; }
+  if (command === "/id") { await send(env, chat, `Ваш Telegram ID: <code>${chat}</code>`); return; }
+  if (command === "/delete") {
+    await send(env, chat, "⚠️ Удалить все ваши данные: фильтры, алерты и настройки? Уведомления прекратятся.",
+      [[{ text: "🗑 Да, удалить", callback_data: "u:del:yes" }, { text: "Отмена", callback_data: "m:home" }]]);
+    return;
+  }
+  if (command === "/admin") {
+    if (isAdmin(root, chat)) await adminCommand(env, chat, text.slice(command.length).trim(), now);
     return;
   }
   if (!command) {
@@ -228,9 +313,11 @@ export async function handleUpdate(env, update, now = Date.now()) {
     return;
   }
   if (command === "/start") {
-    const wasOff = (await kvGet(env, "active", "1")) !== "1";
+    if (!known) await send(env, chat, ...(await homeScreen(env, now, WELCOME_NEW)));
+    else
+    {const wasOff = (await kvGet(env, "active", "1")) !== "1";
     await kvSet(env, "active", "1");
-    await send(env, chat, ...(await homeScreen(env, now, wasOff ? "🔔 Уведомления снова включены." : "")));
+    await send(env, chat, ...(await homeScreen(env, now, wasOff ? "🔔 Уведомления снова включены." : "")));}
     return;
   }
   if (command === "/stop") {
@@ -279,18 +366,21 @@ async function digestNow(env, chat, now) {
   await reply(env, chat, placeholder?.message_id ?? null, text, kb);
 }
 
+async function contactLine(env) {
+  return `\n📩 Вопросы и идеи: @${esc(await contactOf(env))}`;
+}
+
 async function contactCommand(env, chat, arg) {
   const current = await contactOf(env);
-  if (!arg) {
-    await send(env, chat, current
-      ? `📩 Контакт владельца: @${esc(current)}\n\nОн показывается в помощи, в настройках и всем, кто пишет закрытому боту.\nИзменить: <code>/contact @юзернейм</code> · убрать: <code>/contact reset</code>`
-      : "📩 Контакт владельца пока не задан.\n\nЗадайте свой юзернейм Telegram, чтобы люди могли с вами связаться: <code>/contact @юзернейм</code>",
-      contactButton(current) ? [contactButton(current)] : undefined);
+  if (!arg || !isAdmin(env, chat)) {
+    await send(env, chat, `📩 Вопросы, идеи и сообщения об ошибках — автору: @${esc(current)}` +
+      (isAdmin(env, chat) ? "\n\nИзменить: <code>/contact @юзернейм</code> · вернуть стандартный: <code>/contact reset</code>" : ""),
+      [contactButton(current)]);
     return;
   }
   if (arg.toLowerCase() === "reset") {
     await kvSet(env, "contact", "");
-    await send(env, chat, "Контакт владельца убран.");
+    await send(env, chat, "Вернул стандартный контакт.");
     return;
   }
   const name = arg.replace(/^(https?:\/\/)?(t\.me\/|telegram\.me\/)?@?/i, "").replace(/\/+$/, "");

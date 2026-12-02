@@ -1,5 +1,6 @@
 // One monitoring cycle, run by the cron trigger every minute.
-import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema } from "./db.js";
+import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, migrateLegacy, markSent } from "./db.js";
+import { drain } from "./outbox.js";
 import { Portals } from "./portals.js";
 import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused } from "./watch.js";
 import { remember, salesByModel } from "./deals.js";
@@ -25,11 +26,32 @@ async function addSales(env, sold) {
 // Recent sales of one collection and model (index name, model, at): only for lots that a discount filter is considering.
 export const salesLoader = salesByModel;
 
+const MAX_USERS_PER_CYCLE = 400;
+const wanted = (data, market) => {
+  let d; try { d = typeof data === "string" ? JSON.parse(data) : data; } catch { return false; }
+  if (!d || d.active === "0") return false;
+  let f; try { f = JSON.parse(d.watch_filters ?? "[]"); } catch { return false; }
+  return Array.isArray(f) && f.some((x) => !x.paused && (market === "fragment" ? ["fragment", "any"].includes(x.market || "portals") : true));
+};
+
+// verify() results are shared by everybody in this cycle: one Portals request per lot, not per person.
+function sharedPortals(portals) {
+  const cache = new Map();
+  return new Proxy(portals, { get(t, k) {
+    if (k !== "verify") return typeof t[k] === "function" ? t[k].bind(t) : t[k];
+    return async (lots) => {
+      const need = lots.filter((e) => !cache.has(`${e.id}|${e.price}`));
+      if (need.length) for (const [key, v] of await t.verify(need)) cache.set(key, v);
+      return new Map(lots.map((e) => [`${e.id}|${e.price}`, cache.get(`${e.id}|${e.price}`) ?? false]));
+    };
+  } });
+}
+
 async function notice(env, key, text, now) {
   const last = Number(await kvGet(env, "notice:" + key, "0"));
   if (now - last < NOTICE_COOLDOWN) return;
   try {
-    await send(env, Number(env.OWNER_CHAT_ID), text);
+    await send(env, Number(env.ADMIN_CHAT_ID || env.OWNER_CHAT_ID), text);
     await kvSet(env, "notice:" + key, now);
   } catch (e) {
     if (!(e instanceof TgError)) throw e;
@@ -76,9 +98,8 @@ async function refreshCollections(env, now) {
 }
 
 export async function scan(env, now = Date.now(), portals = new Portals(env)) {
-  const owner = Number(env.OWNER_CHAT_ID);
-  if (!owner) return { skipped: "no owner" };
   await ensureSchema(env);
+  await migrateLegacy(env);
   const lock = Number(await kvGet(env, "scan_lock", "0"));
   if (now - lock < LOCK_MS) return { skipped: "busy" };
   await kvSet(env, "scan_lock", now);
@@ -95,21 +116,37 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     rep.listings = listings.length;
     await learn(env, [...listings, ...sold]);
     await remember(env, listings, now);
-    if (!(await watch_paused(env, now))) await flushNight(env, portals, now, owner).catch(() => {});
     await refreshCollections(env, now);
     await refreshFloors(env, portals, now);
-    const quietOrPaused = (await watch_paused(env, now)) || (await isQuiet(env, now));
-    if ((await kvGet(env, "active", "1")) === "1" && !quietOrPaused) {   // alerts and the summary never disturb quiet hours or a pause
-      await checkAlerts(env, now, owner).catch(() => {});
-      await maybeDigest(env, portals, now, owner).catch(() => {});
-    }
-    const active = (await kvGet(env, "active", "1")) === "1";
+    const shared = sharedPortals(portals);
+    const load = salesLoader(env, now);
+    const memo = new Map();
+    const salesFor = async (name, model) => {                       // one database read per collection+model for all users
+      const k = `${name}|${model}`;
+      if (!memo.has(k)) memo.set(k, await load(name, model));
+      return memo.get(k);
+    };
     let failed = false;
-    if (active) {
-      const out = await runWatch(env, portals, listings, salesLoader(env, now), now, owner);
-      rep.sent = out.sent;
-      if (out.error) { rep.error = out.error; failed = true; }
+    for (const u of (await activeUsers(env)).slice(0, MAX_USERS_PER_CYCLE)) {
+      const ue = forUser(env, u.uid, u.data);
+      try {
+        const paused = (await watch_paused(ue, now)) || (await isQuiet(ue, now));
+        if (!(await watch_paused(ue, now))) await flushNight(ue, shared, now, u.uid).catch(() => {});
+        if ((await kvGet(ue, "active", "1")) !== "1") continue;
+        if (!paused) {                                               // alerts and the summary never disturb quiet hours or a pause
+          await checkAlerts(ue, now, u.uid).catch(() => {});
+          await maybeDigest(ue, shared, now, u.uid).catch(() => {});
+        }
+        if (!wanted(u.data, "portals")) continue;
+        const out = await runWatch(ue, shared, listings, salesFor, now, u.uid);
+        rep.sent += out.sent;
+        if (out.error) { rep.error = out.error; failed = true; }
+      } catch (e) {
+        if (/D1_ERROR/.test(String(e?.message))) throw e;           // the database itself is down: stop the cycle
+        console.log("user", u.uid, "failed:", e?.message ?? e);
+      }
     }
+    rep.delivered = await drain(env, 25, now).catch(() => 0);
     const newest = Math.max(0, ...listings.filter((e) => e.at <= now).map((e) => e.at));
     if (!portals.truncated && !failed && newest >= since) await kvSet(env, "last_listing_at", newest);
     await prune(env, now);
@@ -133,27 +170,36 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
 
 // Fragment: separate invocation (own CPU budget), every second minute, only if a filter can match it.
 export async function scanFragment(env, now = Date.now(), listFn = fragment.listings) {
-  const owner = Number(env.OWNER_CHAT_ID);
-  if (!owner) return { skipped: "no owner" };
   await ensureSchema(env);
-  const items = await loadFilters(env);
-  if (!items.some((f) => ["fragment", "any"].includes(f.market || "portals"))) return { skipped: "no fragment filters" };
-  if ((await kvGet(env, "active", "1")) !== "1") return { skipped: "stopped" };
+  await migrateLegacy(env);
+  const users = (await activeUsers(env)).filter((u) => wanted(u.data, "fragment")).slice(0, MAX_USERS_PER_CYCLE);
+  if (!users.length) { await drain(env, 25, now).catch(() => 0); return { skipped: "no fragment filters" }; }
   const meta = await kvJson(env, "fragment", {});
   const rep = { listings: 0, sent: 0, error: null };
   try {
     const events = await listFn(now);
     rep.listings = events.length;
     await learn(env, events);
-    const first = (await kvGet(env, "fragment_init", "0")) !== "1";
-    const out = await runWatch(env, null, events, salesLoader(env, now), now, owner, { silent: first });
-    rep.sent = out.sent;
-    if (first) {      // baseline: everything listed right now counts as already seen, not as news
-      const { markSent } = await import("./db.js");
-      for (const ev of events) await markSent(env, sidOf(ev), now);
-      await kvSet(env, "fragment_init", "1");
+    const load = salesLoader(env, now);
+    const memo = new Map();
+    const salesFor = async (name, model) => {
+      const k = `${name}|${model}`;
+      if (!memo.has(k)) memo.set(k, await load(name, model));
+      return memo.get(k);
+    };
+    for (const u of users) {
+      const ue = forUser(env, u.uid, u.data);
+      if ((await kvGet(ue, "active", "1")) !== "1") continue;
+      const first = (await kvGet(ue, "fragment_init", "0")) !== "1";
+      const out = await runWatch(ue, null, events, salesFor, now, u.uid, { silent: first });
+      rep.sent += out.sent;
+      if (first) {      // baseline: everything listed right now counts as already seen, not as news
+        for (const ev of events) await markSent(ue, sidOf(ev), now);
+        await kvSet(ue, "fragment_init", "1");
+      }
+      if (out.error) rep.error = out.error;
     }
-    if (out.error) rep.error = out.error;
+    rep.delivered = await drain(env, 25, now).catch(() => 0);
   } catch (e) {
     rep.error = e?.message ?? String(e);
   }

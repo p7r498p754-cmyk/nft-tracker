@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeEnv, mockNetwork, action, fastPortals, message, callback, NOW, OWNER } from "./helpers.js";
+import { forUser } from "../src/db.js";
 import { handleUpdate } from "../src/bot.js";
 import { scan } from "../src/scan.js";
 import * as watch from "../src/watch.js";
@@ -128,20 +129,19 @@ test("scan lock prevents overlapping runs", async () => {
 });
 
 // ---- bot ---------------------------------------------------------------------------------
-test("commands and owner-only access", async () => {
+test("commands; every person has their own filters", async () => {
   const env = makeEnv();
   const net = mockNetwork({});
   await handleUpdate(env, message("/watch Plush Pepe | до 150"), NOW);
   assert.match(last(net).text, /Фильтр сохранён/);
   await handleUpdate(env, message("/watch"), NOW);
   assert.match(last(net).text, /Plush Pepe<\/b> · до 150/);
-  const before = net.sent().length;
   await handleUpdate(env, message("/watch Toy Bear", 999), NOW);
-  assert.match(last(net).text, /закрытом режиме/);
-  assert.equal((await watch.filters(env)).length, 1);
+  assert.equal(last(net).chat_id, 999);
+  assert.equal((await watch.filters(env)).length, 1);                       // the owner's list is untouched
+  assert.equal((await watch.filters(forUser(env, 999))).length, 1);         // the newcomer has their own
   await handleUpdate(env, message("/id", 999), NOW);
   assert.match(last(net).text, /<code>999<\/code>/);
-  assert.equal(net.sent().length, before + 2);
 });
 
 test("buttons: delete a filter, strangers ignored, spinner always cleared", async () => {

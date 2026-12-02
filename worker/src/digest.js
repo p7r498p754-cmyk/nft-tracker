@@ -1,9 +1,10 @@
 // Daily summary: what the bot sent, what the market did, price movers and the best deals now.
 import { kvGet, kvSet, kvJson, kvSetJson } from "./db.js";
-import { esc, send } from "./telegram.js";
+import { esc } from "./telegram.js";
+import { enqueue } from "./outbox.js";
 import { fmt, linkTemplate, lotUrl, shortName } from "./card.js";
 import { computeDeals } from "./deals.js";
-import { isQuiet, tzOffset } from "./prefs.js";
+import { isQuiet, mutedSet, tzOffset } from "./prefs.js";
 
 const DAY = 86400e3;
 const HOURS = [8, 9, 12, 20];
@@ -31,44 +32,50 @@ const movers = (cur, prev) => {
   return rows;
 };
 
-export async function buildDigest(env, portals, now) {
-  const [rates, cat] = [await kvJson(env, "rates", null), null];
+// The market part is the same for everyone: computed once, reused for 30 minutes by every user's summary.
+async function digestBase(env, portals, now) {
+  const cached = await kvJson(env, "digest_base", null);
+  if (cached?.at && now - cached.at < 30 * 60e3) return cached;
   const since = now - DAY;
-  const sentN = (await kvJson(env, "sent_log", [])).filter((t) => now - t < DAY).length;
   const total = (await env.DB.prepare("SELECT count(*) AS n FROM sales WHERE at>?").bind(since).first()).n;
   const top = (await env.DB.prepare("SELECT name, count(*) AS c, min(price) AS lo FROM sales WHERE at>? GROUP BY name ORDER BY c DESC LIMIT 5")
     .bind(since).all()).results;
   const floors = await kvJson(env, "floors", null);
   const prev = await kvJson(env, "floors_prev", null);
-  const byKey = new Map(top.map((r) => [shortName(r.name), r.name]));
-  const nameOf = (k) => byKey.get(k) ?? k;
-  const mv = prev?.map && floors?.map ? movers(floors.map, prev.map) : [];
-  const drops = mv.filter((r) => r.pct < 0).sort((a, b) => a.pct - b.pct).slice(0, 3);
-  const rises = mv.filter((r) => r.pct > 0).sort((a, b) => b.pct - a.pct).slice(0, 3);
-  if (floors?.map) await kvSetJson(env, "floors_prev", { at: now, map: floors.map });   // tomorrow's comparison
-
-  // Names for the movers come from the catalog (short name → name).
   const { catalogOf } = await import("./editor.js");
   const names = new Map((catalogOf(env).collections ?? []).map((n) => [shortName(n), n]));
-  const pretty = (k) => names.get(k) ?? nameOf(k);
+  for (const r of top) names.set(shortName(r.name), r.name);
+  const mv = prev?.map && floors?.map ? movers(floors.map, prev.map) : [];
+  const pick = (rows) => rows.slice(0, 3).map((r) => ({ name: names.get(r.key) ?? r.key, pct: r.pct, v: r.v }));
+  const drops = pick(mv.filter((r) => r.pct < 0).sort((a, b) => a.pct - b.pct));
+  const rises = pick(mv.filter((r) => r.pct > 0).sort((a, b) => b.pct - a.pct));
+  // The comparison baseline is refreshed about once a day, whoever asks first.
+  if (floors?.map && (!prev?.at || now - prev.at >= 20 * 3600e3)) await kvSetJson(env, "floors_prev", { at: now, map: floors.map });
+  let deals = [];
+  try { deals = (await computeDeals(env, now, { portals })).rows; } catch { /* the rest is still useful */ }
+  const base = { at: now, total, top, drops, rises, deals };
+  await kvSetJson(env, "digest_base", base);
+  return base;
+}
 
-  let deals = { rows: [] };
-  try { deals = await computeDeals(env, now, { portals }); } catch { /* the rest of the summary is still useful */ }
-
+export async function buildDigest(env, portals, now) {
+  const base = await digestBase(env, portals, now);
+  const sentN = (await kvJson(env, "sent_log", [])).filter((t) => now - t < DAY).length;
+  const muted = await mutedSet(env);
+  const best = base.deals.filter((r) => !muted.has(r.ev.name.toLowerCase())).slice(0, 3);
   const date = new Date(now + (await tzOffset(env)) * 3600e3);
   const lines = [`📰 <b>Сводка за сутки</b> · ${two(date.getUTCDate())}.${two(date.getUTCMonth() + 1)}`, "",
     `🔔 Уведомлений по вашим фильтрам: <b>${sentN}</b>`,
-    `📈 Продаж на Portals за 24 часа: <b>${total}</b>`];
-  if (top.length) {
+    `📈 Продаж на Portals за 24 часа: <b>${base.total}</b>`];
+  if (base.top.length) {
     lines.push("", "<b>Самые активные коллекции</b>");
-    top.forEach((r, i) => lines.push(`${i + 1}. ${esc(r.name)} — ${r.c} прод., от ${fmt(r.lo)} GRAM`));
+    base.top.forEach((r, i) => lines.push(`${i + 1}. ${esc(r.name)} — ${r.c} прод., от ${fmt(r.lo)} GRAM`));
   }
-  if (drops.length || rises.length) {
+  if (base.drops.length || base.rises.length) {
     lines.push("", "<b>Минимальные цены за сутки</b>");
-    for (const r of drops) lines.push(`▼ ${esc(pretty(r.key))} −${Math.abs(Math.round(r.pct))}% → ${fmt(r.v)} GRAM`);
-    for (const r of rises) lines.push(`▲ ${esc(pretty(r.key))} +${Math.round(r.pct)}% → ${fmt(r.v)} GRAM`);
+    for (const r of base.drops) lines.push(`▼ ${esc(r.name)} −${Math.abs(Math.round(r.pct))}% → ${fmt(r.v)} GRAM`);
+    for (const r of base.rises) lines.push(`▲ ${esc(r.name)} +${Math.round(r.pct)}% → ${fmt(r.v)} GRAM`);
   }
-  const best = deals.rows.slice(0, 3);
   if (best.length) {
     lines.push("", "<b>🔥 Лучшие предложения сейчас</b>");
     best.forEach((r, i) => lines.push(`${i + 1}. ${esc(r.ev.name)}${r.ev.number ? ` #${esc(r.ev.number)}` : ""} · −${Math.round(r.discount)}% · ${fmt(r.ev.price)} GRAM`));
@@ -88,7 +95,7 @@ export async function maybeDigest(env, portals, now, chat, { paused = false } = 
   if (local.getUTCHours() < cfg.hour || local.getUTCHours() >= 23) return false;
   if ((await kvGet(env, "digest_day", "")) === day) return false;
   const [text, kb] = await buildDigest(env, portals, now);
-  await send(env, chat, text, kb);
+  await enqueue(env, chat, { text, keyboard: kb }, now);
   await kvSet(env, "digest_day", day);
   return true;
 }

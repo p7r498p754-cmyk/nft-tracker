@@ -8,6 +8,7 @@ import { isQuiet, quietOf, mutedList, flushNight } from "../src/prefs.js";
 import * as watch from "../src/watch.js";
 import { kvGet, kvSet, kvJson, kvSetJson } from "../src/db.js";
 import { parseEvent } from "../src/portals.js";
+import { drain } from "../src/outbox.js";
 
 const CAT = { collections: ["Plush Pepe", "Toy Bear", "Durov's Cap"], allBackdrops: [], backdropsBy: {}, symbols: {}, models: {} };
 const toast = (net) => net.tgCalls.filter((c) => c.method === "answerCallbackQuery").at(-1)?.payload.text ?? "";
@@ -166,6 +167,7 @@ test("the morning summary hides collections muted in the meantime and survives a
   await kvSetJson(env, "muted", ["Toy Bear"]);
   const net = mockNetwork({ listings: [action({ id: "n1" })], portalsStatus: 500 });       // verification fails → shown unverified
   assert.equal(await flushNight(env, await fastPortals(env), MORNING, OWNER), 1);
+  await drain(env, 10, MORNING);
   const text = net.tgCalls.filter((c) => c.method === "sendMessage").at(-1).payload.text;
   assert.match(text, /Plush Pepe/);
   assert.doesNotMatch(text, /Toy Bear/);
