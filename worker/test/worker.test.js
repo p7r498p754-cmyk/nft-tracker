@@ -21,7 +21,8 @@ test("scan sends the card from the mockup once", async () => {
   for (const part of ["🎯 <b>Подарок найден</b>", "<b>Plush Pepe</b> #42", "<b>125 GRAM</b>", "Фон: <b>Dusty Rose</b>",
     "Модель: <b>Pepe with Heart</b>", "Узор: <b>Coconut</b>", "🏪 Portals"]) assert.ok(p.text.includes(part), part);
   assert.equal(p.reply_markup.inline_keyboard[0][0].text, "Открыть на Portals ↗");
-  assert.equal(p.reply_markup.inline_keyboard[1][0].callback_data, "c:filters");
+  assert.deepEqual(p.reply_markup.inline_keyboard[1].map((b) => b.callback_data), ["c:w:plushpepe", "c:m:plushpepe"]);
+  assert.equal(p.reply_markup.inline_keyboard[2][0].callback_data, "c:filters");
   assert.equal((await runScan(env, NOW + 61e3)).sent, 0);   // never twice
   assert.equal(net.sent().length, 1);
 });

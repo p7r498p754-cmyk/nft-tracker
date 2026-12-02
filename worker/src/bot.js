@@ -3,6 +3,7 @@ import { kvGet, kvSet, kvJson, ensureSchema } from "./db.js";
 import * as watch from "./watch.js";
 import { contactOf } from "./card.js";
 import { dealsScreen } from "./deals.js";
+import { cardAction, label as quietLabel, mutedList, mutedScreen, onMutedAction, onQuietAction, quietCommand, quietOf, quietScreen, tzOffset } from "./prefs.js";
 import { answerCallback, esc, reply, send } from "./telegram.js";
 
 export const COMMANDS = [
@@ -10,6 +11,7 @@ export const COMMANDS = [
   ["deals", "Лучшие предложения со скидкой"],
   ["watch", "Мои фильтры"],
   ["templates", "Готовые шаблоны фильтров"],
+  ["quiet", "Тихие часы: /quiet 23-7"],
   ["example", "Пример уведомления: /example Pet Snake"],
   ["status", "Состояние мониторинга"],
   ["settings", "Настройки: анимация, пауза"],
@@ -97,10 +99,13 @@ async function settingsScreen(env, now, notice = "") {
   const active = (await kvGet(env, "active", "1")) === "1";
   const until = await watch.pausedUntil(env, now);
   const lines = [...(notice ? [notice, ""] : []), "⚙️ <b>Настройки</b>", "",
-    await notifyLine(env, now), "",
+    await notifyLine(env, now),
+    `🌙 Тихие часы: <b>${quietLabel(await quietOf(env), await tzOffset(env))}</b>`,
+    `🙈 Скрытые коллекции: <b>${(await mutedList(env)).length}</b>`, "",
     `📩 Контакт владельца: ${(await contactOf(env)) ? `@${esc(await contactOf(env))}` : "<i>не задан</i>"} — изменить: /contact`,
     `🔗 Ссылка на лот Portals: <code>${esc(await watch.linkTemplate(env))}</code> — изменить: /link`];
   const kb = [
+    [{ text: "🌙 Тихие часы", callback_data: "q:menu" }, { text: "🙈 Скрытые коллекции", callback_data: "x:menu" }],
     [{ text: "⏸ 1 ч", callback_data: "s:pause:60" }, { text: "⏸ 3 ч", callback_data: "s:pause:180" }, { text: "⏸ 8 ч", callback_data: "s:pause:480" }],
   ];
   if (until) kb.push([{ text: "▶️ Снять паузу", callback_data: "s:pause:0" }]);
@@ -119,7 +124,9 @@ const HELP = [
   "• Процент у фона, модели и узора — редкость.",
   "• 📊 Мин. цена коллекции — самый дешёвый лот коллекции на Portals.",
   "• 💡 Оценка — медиана недавних продаж такой же модели. Это ориентир, не гарантия прибыли.", "",
-  "<b>Команды:</b> /start — меню · /watch — фильтры · /example Pet Snake — пример · /status · /settings · /help", "",
+  "<b>Под каждой карточкой:</b> «➕ Следить за коллекцией» создаёт фильтр, «🔕 Скрыть» убирает коллекцию из уведомлений (вернуть: ⚙️ Настройки → Скрытые коллекции), «⏸ Пауза 1 ч».",
+  "<b>🌙 Тихие часы</b> (/quiet 23-7): ночью уведомления не приходят, утром бот присылает одну сводку.", "",
+  "<b>Команды:</b> /start — меню · /deals — лучшие предложения · /watch — фильтры · /templates — шаблоны · /quiet — тихие часы · /example Pet Snake — пример · /status · /settings · /help", "",
   "Бот ничего не покупает и не просит ключи, пароли или деньги.",
 ].join("\n");
 
@@ -162,8 +169,16 @@ export async function handleUpdate(env, update, now = Date.now()) {
       await answerCallback(env, String(cb.id ?? "")).catch(() => {});
       return;
     }
-    const toast = data === "c:pause" ? "⏸ Пауза на 1 час. Снять: ⚙️ Настройки"
-      : data.startsWith("s:pause:") && data !== "s:pause:0" ? "⏸ Пауза включена" : "";
+    if (data.startsWith("c:w:") || data.startsWith("c:m:") || data === "c:pause") {   // buttons under a card: fast, answer with a toast
+      let toast = "";
+      try {
+        if (data === "c:pause") { await kvSet(env, "pause_until", now + 60 * 60e3); toast = "⏸ Пауза на 1 час. Снять: ⚙️ Настройки"; }
+        else toast = await cardAction(env, data);
+      } catch { toast = "⚠️ Не получилось, попробуйте ещё раз."; }
+      await answerCallback(env, String(cb.id ?? ""), toast).catch(() => {});
+      return;
+    }
+    const toast = data.startsWith("s:pause:") && data !== "s:pause:0" ? "⏸ Пауза включена" : "";
     await Promise.all([answerCallback(env, String(cb.id ?? ""), toast).catch(() => {}), handleCallback(env, chat, messageId, data, now)]);
     return;
   }
@@ -215,6 +230,10 @@ export async function handleUpdate(env, update, now = Date.now()) {
     return;
   }
   if (command === "/deals") return dealsFlow(env, chat, null, now, false);
+  if (command === "/quiet") {
+    await send(env, chat, ...(await quietCommand(env, text.slice(command.length), now)));
+    return;
+  }
   if (command === "/templates") {
     await send(env, chat, ...(await watch.templatesScreen(env)));
     return;
@@ -278,6 +297,18 @@ async function handleCallback(env, chat, messageId, data, now) {
     if (out) await reply(env, chat, messageId, out[0], out[1]);
     return;
   }
+  if (data.startsWith("q:")) {
+    await reply(env, chat, messageId, ...(await onQuietAction(env, data, now)));
+    return;
+  }
+  if (data === "x:menu") {
+    await reply(env, chat, messageId, ...(await mutedScreen(env)));
+    return;
+  }
+  if (data.startsWith("x:")) {
+    await reply(env, chat, messageId, ...(await onMutedAction(env, data)));
+    return;
+  }
   if (data.startsWith("t:")) {
     await reply(env, chat, messageId, ...(await watch.onTemplate(env, data)));
     return;
@@ -295,10 +326,6 @@ async function handleCallback(env, chat, messageId, data, now) {
     return;
   }
   // Buttons under a card never edit the card itself: it stays in the chat.
-  if (data === "c:pause") {
-    await kvSet(env, "pause_until", now + 60 * 60e3);
-    return;
-  }
   if (data === "c:filters") {
     await send(env, chat, ...(await watch.listScreen(env)));
     return;

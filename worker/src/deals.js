@@ -4,7 +4,8 @@ import { kvJson, kvSetJson } from "./db.js";
 import { estimate } from "./valuation.js";
 import { Portals } from "./portals.js";
 import { esc } from "./telegram.js";
-import { cardKeyboard, fmt, grouped, linkTemplate, lotUrl, shortName, stars, contactOf } from "./card.js";
+import { fmt, grouped, linkTemplate, lotUrl, shortName, stars } from "./card.js";
+import { mutedSet } from "./prefs.js";
 
 const RECENT_KEY = "recent";
 const RECENT_MS = 3 * 3600e3;
@@ -57,7 +58,8 @@ export async function computeDeals(env, now, { force = false, portals = new Port
   }
   const floors = (await kvJson(env, "floors", null))?.map ?? {};
   const ratio = (e) => (floors[shortName(e.name)] > 0 ? e.price / floors[shortName(e.name)] : 1);
-  const candidates = recent.filter((e) => e.model).sort((a, b) => ratio(a) - ratio(b)).slice(0, CANDIDATES);
+  const muted = await mutedSet(env);
+  const candidates = recent.filter((e) => e.model && !muted.has(e.name.toLowerCase())).sort((a, b) => ratio(a) - ratio(b)).slice(0, CANDIDATES);
 
   const load = salesByModel(env, now);
   const memo = new Map();

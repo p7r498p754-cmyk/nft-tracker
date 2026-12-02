@@ -82,6 +82,8 @@ export const contactOf = async (env) => (await kvGet(env, "contact", "")) || "";
 
 export const cardKeyboard = (ev, template = DEFAULT_LINK, contact = "") => [
   [{ text: `Открыть на ${MARKETS[ev.market] ?? "маркете"} ↗`, url: lotUrl(ev, template) }],
+  [{ text: "➕ Следить за коллекцией", callback_data: "c:w:" + shortName(ev.name).slice(0, 50) },
+   { text: "🔕 Скрыть", callback_data: "c:m:" + shortName(ev.name).slice(0, 50) }],
   [{ text: "⚙️ Фильтры", callback_data: "c:filters" }, { text: "⏸ Пауза 1 ч", callback_data: "c:pause" }],
   ...(contact ? [[{ text: "📩 Связаться", url: `https://t.me/${contact}` }]] : []),
 ];

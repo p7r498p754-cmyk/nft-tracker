@@ -6,6 +6,7 @@ import { Portals } from "./portals.js";
 import { enrich as enrichFragment } from "./fragment.js";
 import { cardKeyboard, cardText, contactOf, context, deliver, linkTemplate } from "./card.js";
 import { filters, catalogOf } from "./editor.js";
+import { isQuiet, mutedSet, stash } from "./prefs.js";
 
 export * from "./editor.js";
 export { MARKETS, DEFAULT_LINK, validateTemplate, linkTemplate, lotUrl, stars, card, cardText, cardKeyboard } from "./card.js";
@@ -55,8 +56,9 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
     return memo.get(key);
   };
   // Only lots that pass the cheap checks touch the database, and in one query.
+  const muted = await mutedSet(env);
   const hits = [...listings].sort((a, b) => a.at - b.at)
-    .filter((ev) => now - ev.at <= maxAge && ev.at <= now + 5 * 60e3)
+    .filter((ev) => now - ev.at <= maxAge && ev.at <= now + 5 * 60e3 && !muted.has(ev.name.toLowerCase()))
     .map((ev) => ({ ev, sid: sidOf(ev), basic: items.filter((f) => matchesBasic(ev, f)) }))
     .filter((x) => x.basic.length);
   const already = hits.length ? await sentSet(env, hits.map((x) => x.sid)) : new Set();
@@ -74,6 +76,11 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   const pending = [...found].slice(0, MAX_PER_CYCLE);
   if (!pending.length) return { sent: 0, error: null };
   if (silent || (await pausedUntil(env, now))) {   // baseline pass or pause: remember, announce nothing
+    for (const [sid] of pending) await markSent(env, sid, now);
+    return { sent: 0, error: null };
+  }
+  if (await isQuiet(env, now)) {                    // quiet hours: keep them for the morning summary
+    await stash(env, pending.map(([, e]) => e));
     for (const [sid] of pending) await markSent(env, sid, now);
     return { sent: 0, error: null };
   }
