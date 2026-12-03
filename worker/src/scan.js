@@ -77,6 +77,7 @@ async function prune(env, now) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sales WHERE at<?").bind(cutoff),
     env.DB.prepare("DELETE FROM sent WHERE at<?").bind(Math.floor(cutoff / 1000)),
+    env.DB.prepare("DELETE FROM updates_seen WHERE done=1 AND at<?").bind(now - 3 * DAY),      // handled Telegram updates: only recent ones matter
   ]);
   const n = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;     // once per 6 hours, shown in /status
   await kvSetJson(env, "sales_count", { n, at: now });

@@ -3,6 +3,8 @@ import { scan, scanFragment } from "./scan.js";
 import { answerCallback, send } from "./telegram.js";
 import { setStatus } from "./db.js";
 import { miniApp, ingest, auditEndpoint } from "./miniapp.js";
+import { claim, finish, release, isTransient } from "./updates.js";
+import { ensureSchema } from "./db.js";
 
 export const FRAGMENT_CRON = "1-59/2 * * * *";
 
@@ -40,14 +42,27 @@ export default {
     } catch {
       return new Response("bad request", { status: 400 });
     }
+    const id = Number.isInteger(update?.update_id) ? update.update_id : null;
+    let mine = null;                                    // our claim on this update_id
     try {
-      const m = update.my_chat_member;               // the person blocked or unblocked the bot
-      if (m && m.chat?.type === "private") await setStatus(env, m.chat.id, ["kicked", "left"].includes(m.new_chat_member?.status) ? "blocked" : "active").catch(() => {});
+      if (id !== null) {
+        await ensureSchema(env);
+        mine = await claim(env, id);
+        if (!mine) return new Response("ok");           // already handled (or being handled): Telegram's duplicate, skip
+      }
+      const m = update.my_chat_member;                  // the person blocked or unblocked the bot
+      if (m && m.chat?.type === "private") await setStatus(env, m.chat.id, ["kicked", "left"].includes(m.new_chat_member?.status) ? "blocked" : "active");
       else await handleUpdate(Object.assign(Object.create(env), { APP_URL: new URL(request.url).origin }), update);
+      if (mine) await finish(env, id).catch(() => {});
     } catch (e) {
-      // Answer 200 anyway: a retry storm from Telegram is worse than one lost reply.
       console.log("update failed:", e?.message ?? e);
-      await explainOutage(env, update, e);
+      // A temporary failure is answered with 500: Telegram redelivers the same update_id, and `claim` makes sure it runs once.
+      if (isTransient(e) && id !== null) {
+        const spent = mine ? await release(env, id, mine.tries).catch(() => false) : false;
+        if (!spent) return new Response("retry", { status: 500 });
+      }
+      await explainOutage(env, update, e);              // permanent failure or retries spent: tell the person, answer 200
+      if (mine) await finish(env, id).catch(() => {});
     }
     return new Response("ok");
   },

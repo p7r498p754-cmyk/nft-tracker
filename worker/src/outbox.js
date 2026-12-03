@@ -38,9 +38,12 @@ export async function drain(env, limit = 25, now = Date.now()) {
         blocked.add(row.uid);
         await setStatus(env, row.uid, "blocked");
         await env.DB.prepare("DELETE FROM outbox WHERE uid=?").bind(row.uid).run();
-      } else if (e.code === 429) {                           // too fast: give the rows back and stop for now
-        await env.DB.prepare("UPDATE outbox SET claimed=0 WHERE id IN (" + rows.filter((r) => r.id >= row.id).map(() => "?").join(",") + ")")
-          .bind(...rows.filter((r) => r.id >= row.id).map((r) => r.id)).run();
+      } else if (e.code === 429) {                           // too fast: give the rows back, but not before Telegram's retry_after is over
+        // A row is claimable once `claimed < now - CLAIM_MS`, so claimed = now + wait - CLAIM_MS postpones it by exactly `wait`.
+        const wait = Math.min(Math.max(Number(e.retryAfter) || 1, 1), 3600) * 1000;
+        const ids = rows.filter((r) => r.id >= row.id).map((r) => r.id);
+        await env.DB.prepare("UPDATE outbox SET claimed=? WHERE id IN (" + ids.map(() => "?").join(",") + ")")
+          .bind(now + wait - CLAIM_MS, ...ids).run();
         return sent;
       } else if (row.attempts + 1 >= MAX_ATTEMPTS || e.code === 400) {
         await env.DB.prepare("DELETE FROM outbox WHERE id=?").bind(row.id).run();        // cannot be delivered

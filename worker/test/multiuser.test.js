@@ -399,3 +399,23 @@ test("coin chart: the dollar from Bank of Russia history, GRAM from Toncoin cand
   assert.deepEqual(stars.pts.map((p) => Math.round(p[1] * 100) / 100), [1.6, 2.4]);   // Toncoin's shape × (Stars rate / GRAM rate)
   assert.equal(stars.est, true);
 });
+
+test("outbox: after Telegram's 429 the rows wait for retry_after before the next attempt", async () => {
+  const { enqueue } = await import("../src/outbox.js");
+  const env = makeEnv({ CATALOG: CAT });
+  await enqueue(env, OWNER, { text: "one" }, NOW);
+  await enqueue(env, OWNER, { text: "two" }, NOW);
+  let limited = true, calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return limited ? new Response(JSON.stringify({ ok: false, description: "Too Many Requests", parameters: { retry_after: 30 } }), { status: 429 })
+      : new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+  };
+  assert.equal(await drain(env, 25, NOW), 0);
+  assert.equal(calls, 1);                                          // stopped at the first refusal
+  assert.equal(await drain(env, 25, NOW + 10e3), 0);               // next cycle, still inside the 30 s: nothing is sent
+  assert.equal(calls, 1);
+  limited = false;
+  assert.equal(await drain(env, 25, NOW + 31e3), 2);               // after the wait both go out, in order
+  assert.equal(await backlog(env), 0);
+});

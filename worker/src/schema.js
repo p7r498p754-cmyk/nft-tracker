@@ -29,4 +29,7 @@ export const SCHEMA = [
     day TEXT NOT NULL, k TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', floor_lo REAL, floor_last REAL,
     sales_n INTEGER NOT NULL DEFAULT 0, med REAL, sales_lo REAL, sales_hi REAL, PRIMARY KEY (day, k))`,
   "CREATE INDEX IF NOT EXISTS daily_k ON daily(k, day)",
+  // Telegram updates already handled (by update_id): a retried or duplicated delivery must not run a command twice.
+  // done=0 with a recent `at` = being handled right now; done=0 with at=0 = failed transiently and waiting for Telegram's retry.
+  "CREATE TABLE IF NOT EXISTS updates_seen (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0)",
 ];
