@@ -240,7 +240,7 @@ test("status command reports the last cycle", async () => {
   await runScan(env);
   await handleUpdate(env, message("/status"), NOW + 120e3);
   assert.match(last(net).text, /Проверка 2 мин назад/);
-  assert.equal(await kvGet(env, "scan_lock"), "0");
+  assert.ok(Number(await kvGet(env, "scan_lock")) <= NOW + 1000);   // the lock is not released by a second write: it expires on its own
 });
 
 test("the Worker creates its own tables on first use", async () => {

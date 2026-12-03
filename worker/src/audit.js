@@ -1,4 +1,5 @@
 // Read-only self-check of the live data (counts, freshness, obviously wrong values). Served to the owner's tooling only.
+import { since as salesSince } from "./salesparts.js";
 import { kvJson } from "./db.js";
 import { shortName } from "./card.js";
 import { coinChart } from "./coinchart.js";
@@ -32,11 +33,12 @@ export async function audit(env, now = Date.now()) {
   if (!rates) bad("Курс GRAM/Stars не загружен");
   else if (!(rates.gram_rub / rates.star_rub > 0.5 && rates.gram_rub / rates.star_rub < 1000)) bad("Курс GRAM/Stars выглядит неправдоподобно");
 
-  const s = await one(env, "SELECT count(*) AS n, min(at) AS lo, max(at) AS hi, sum(price<=0) AS nonpos, count(DISTINCT name) AS names FROM sales");
+  const recent = await salesSince(env, now - 2 * 86400e3);                          // the last two days only: a full scan of the history would burn the daily read budget
+  const s = await one(env, `SELECT count(*) AS n, min(at) AS lo, max(at) AS hi, sum(price<=0) AS nonpos, count(DISTINCT name) AS names FROM ${recent} WHERE at>?`, now - 2 * 86400e3);
   out.sales = { rows: s.n, oldest: age(s.lo), newest: age(s.hi), nonpositive_prices: s.nonpos, collections: s.names };
   if (s.nonpos) bad(`Продаж с ценой ≤ 0: ${s.nonpos}`);
   if (s.hi && now - s.hi > 6 * 3600e3) bad("Последняя продажа старше 6 часов: сбор продаж мог остановиться");
-  const outl = await q(env, "SELECT name, min(price) AS lo, max(price) AS hi, count(*) AS n FROM sales GROUP BY name HAVING hi > 50*lo AND n > 5 ORDER BY hi/lo DESC LIMIT 5");
+  const outl = await q(env, `SELECT name, min(price) AS lo, max(price) AS hi, count(*) AS n FROM ${recent} WHERE at>? GROUP BY name HAVING hi > 50*lo AND n > 5 ORDER BY hi/lo DESC LIMIT 5`, now - 2 * 86400e3);
   if (outl.length) out.sales_wide_spread = outl;
 
   const d = await one(env, "SELECT count(*) AS n, count(DISTINCT day) AS days, min(day) AS first, max(day) AS last, sum(med IS NOT NULL) AS with_sales, sum(floor_lo IS NOT NULL) AS with_floor FROM daily");

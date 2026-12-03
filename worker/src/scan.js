@@ -1,4 +1,5 @@
 // One monitoring cycle, run by the cron trigger every minute.
+import { addSales, expire } from "./salesparts.js";
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, migrateLegacy, markSent, scanEnv, flushWrites, preloadSent } from "./db.js";
 import { drain } from "./outbox.js";
 import { shortName } from "./card.js";
@@ -16,14 +17,8 @@ import { send, TgError } from "./telegram.js";
 const LISTING_PAGES = 5;
 const NOTICE_COOLDOWN = 12 * 3600e3;
 const FAILURES_BEFORE_NOTICE = 5;
-const LOCK_MS = 120e3;
+const LOCK_MS = 45e3;      // shorter than the cron period (60 s): the lock simply expires, so there is no second write to release it
 const DAY = 86400e3;
-
-async function addSales(env, sold) {
-  let stmts = sold.map((s) => env.DB.prepare("INSERT OR IGNORE INTO sales VALUES (?,?,?,?,?,?,?,?)")
-    .bind(`${s.id}|${s.at}|${s.price}`, s.id, s.name, s.model, s.backdrop, s.symbol, s.price, s.at));
-  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
-}
 
 // Recent sales of one collection and model (index name, model, at): only for lots that a discount filter is considering.
 export const salesLoader = salesByModel;
@@ -105,16 +100,16 @@ async function prune(env, now) {
   if (now - Number(await kvGet(env, "pruned_at", "0")) < 6 * 3600e3) return;
   const cutoff = now - (HISTORY_DAYS + 1) * DAY;
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM sales WHERE at<?").bind(cutoff),
     env.DB.prepare("DELETE FROM sent WHERE at<?").bind(Math.floor(cutoff / 1000)),
     env.DB.prepare("DELETE FROM updates_seen WHERE done=1 AND at<?").bind(now - 3 * DAY),
     env.DB.prepare("DELETE FROM sent_v2 WHERE at<?").bind(Math.floor((now - 7 * DAY) / 1000)),            // a lot older than a week is never offered again
     env.DB.prepare("DELETE FROM dead_letters WHERE at<?").bind(now - 30 * DAY),      // handled Telegram updates: only recent ones matter
   ]);
-  const n = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;     // once per 6 hours, shown in /status
-  await kvSetJson(env, "sales_count", { n, at: now });
-  const popular = (await env.DB.prepare("SELECT name FROM sales WHERE at>? GROUP BY name ORDER BY count(*) DESC LIMIT 8")
-    .bind(now - 14 * DAY).all()).results.map((r) => r.name);                      // for the filter templates
+  await expire(env, now, cutoff);                                                  // whole day-tables are dropped: no per-row deletes
+  const days = (await env.DB.prepare("SELECT count(DISTINCT day) AS d, COALESCE(sum(sales_n),0) AS n FROM daily WHERE day>=?").bind(new Date(now - 14 * DAY).toISOString().slice(0, 10)).first());
+  await kvSetJson(env, "sales_count", { n: days.n, at: now });                     // sales of the last 14 days (from the daily summaries), shown in /status
+  const popular = (await env.DB.prepare("SELECT name FROM daily WHERE day>=? AND name<>'' GROUP BY k ORDER BY sum(sales_n) DESC LIMIT 8")
+    .bind(new Date(now - 14 * DAY).toISOString().slice(0, 10)).all()).results.map((r) => r.name);   // for the filter templates
   await kvSetJson(env, "popular", popular);
   await kvSet(env, "pruned_at", now);
 }
@@ -202,13 +197,13 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
   await ensureSchema(env);
   await migrateLegacy(env);
   const lock = Number(await kvGet(env, "scan_lock", "0"));
-  if (now - lock < LOCK_MS) return { skipped: "busy" };
+  if (lock <= now && now - lock < LOCK_MS) return { skipped: "busy" };      // a lock stamped in the future is stale
   await kvSet(env, "scan_lock", now);
   const meta = await kvJson(env, "cycle", {});
   const rep = { listings: 0, sent: 0, newSales: 0, error: null };
   try {
     const sold = await portals.purchases(2);
-    await addSales(env, sold);
+    await addSales(env, sold, now);
     rep.newSales = sold.length;
     const checkpoint = Number(await kvGet(env, "last_listing_at", "0"));
     const maxAge = 45 * 60e3;
@@ -262,7 +257,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
   } catch (e) {
     rep.error = e?.message ?? String(e);
   } finally {
-    await kvSet(env, "scan_lock", 0);
+    if (rep.error) await kvSet(env, "scan_lock", 0);          // after a failure the next scan may retry at once; otherwise the lock expires by itself
   }
   if (rep.error) {
     meta.failures = (meta.failures ?? 0) + 1;

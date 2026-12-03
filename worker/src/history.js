@@ -1,4 +1,5 @@
 // Price history for the Mini App. Floors every scan refresh, sales aggregated hourly into one row per collection per day.
+import { since as salesSince } from "./salesparts.js";
 import { kvGet, kvSet, kvJson, kvSetJson } from "./db.js";
 import { shortName } from "./card.js";
 
@@ -8,11 +9,11 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.leng
 
 export async function recordFloors(env, map, now) {
   const day = dayOf(now);
-  // Only floors that moved since the last write today: most collections do not change every 15 minutes, and every
+  // Only floors that moved by 1% or more since the last write today: most collections do not change every 15 minutes, and every
   // upsert costs a database write (the free plan allows 100 000 a day).
   const last = await kvJson(env, "floors_rec", null);
   const prev = last?.day === day ? last.map ?? {} : {};
-  const rows = Object.entries(map).filter(([k, v]) => v > 0 && prev[k] !== v);
+  const rows = Object.entries(map).filter(([k, v]) => v > 0 && !(prev[k] > 0 && Math.abs(v / prev[k] - 1) < 0.01));   // a move under 1% is not worth a write
   if (!rows.length) return;
   for (let i = 0; i < rows.length; i += 50) {
     await env.DB.batch(rows.slice(i, i + 50).map(([k, v]) => env.DB.prepare(
@@ -29,7 +30,8 @@ export async function recordSales(env, now) {
   await kvSet(env, "hist_at", now);
   const first = (await kvGet(env, "hist_backfill", "")) !== "1";      // once: turn the sales already stored (≈14 days) into daily rows
   const since = first ? 0 : Date.parse(dayOf(now) + "T00:00:00Z");
-  const rows = (await env.DB.prepare("SELECT name, price, at FROM sales WHERE price>0 AND at>=?").bind(since).all()).results;
+  const from = first ? "sales" : await salesSince(env, since);                // today's day-tables only (no index by time)
+  const rows = (await env.DB.prepare(`SELECT name, price, at FROM ${from} WHERE price>0 AND at>=?`).bind(since).all()).results;
   const by = new Map();
   for (const r of rows) { const key = dayOf(r.at) + "|" + r.name; if (!by.has(key)) by.set(key, []); by.get(key).push(r.price); }
   if (first) await kvSet(env, "hist_backfill", "1");

@@ -1,5 +1,6 @@
 // D1 helpers. Settings are either GLOBAL (table kv) or PER USER (a JSON row in `users`, bulky lists in `uside`).
 // Code calls kvGet/kvSet the same way for both; the key decides. An env without a uid acts as the owner (OWNER_CHAT_ID).
+import { layout } from "./salesparts.js";
 import { SCHEMA } from "./schema.js";
 
 const ready = new WeakMap();
@@ -7,6 +8,7 @@ const ready = new WeakMap();
 export function ensureSchema(env) {
   if (!ready.has(env.DB)) {
     const p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)))
+      .then(() => layout(env))
       .then(() => env.DB.prepare("ALTER TABLE outbox ADD COLUMN prio INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))      // tables made before PREMIUM lack it (error = already there)
       .catch((e) => { ready.delete(env.DB); throw e; });
     ready.set(env.DB, p);
