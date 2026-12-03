@@ -11,7 +11,9 @@ const get = async (url, name) => {
   return res.json();
 };
 const round2 = (n) => Math.round(n * 100) / 100;
-const rowsFrom = (quotes) => TOP.map(([sym, name]) => { const q = quotes.get(sym); return q && q.usd > 0 ? { sym, name, usd: q.usd, chg: Number.isFinite(q.chg) ? round2(q.chg) : null, img: coinLogo(sym) } : null; }).filter(Boolean);
+// Toncoin was renamed GRAM and exchanges list it under either ticker.
+export const TICKERS = { TON: ["TON", "GRAM"], GRAM: ["GRAM", "TON"], STARS: ["GRAM", "TON"] };
+const rowsFrom = (quotes) => TOP.map(([sym, name]) => { const q = quotes.get(sym) ?? (sym === "TON" ? quotes.get("GRAM") : undefined); return q && q.usd > 0 ? { sym, name, usd: q.usd, chg: Number.isFinite(q.chg) ? round2(q.chg) : null, img: coinLogo(sym) } : null; }).filter(Boolean);
 
 // ---- current prices: one request each, 24h change included ----
 export const exchangeCoins = [

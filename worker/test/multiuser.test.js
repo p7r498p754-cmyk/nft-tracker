@@ -381,6 +381,7 @@ test("coin chart: the dollar from Bank of Russia history, GRAM from Toncoin cand
   globalThis.fetch = async (url) => {
     urls.push(String(url));
     if (String(url).includes("cbr.ru")) return new Response('<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01235"><Record Date="01.12.2026" Id="R01235"><Nominal>1</Nominal><Value>79,5000</Value></Record><Record Date="02.12.2026" Id="R01235"><Nominal>1</Nominal><Value>80,2500</Value></Record></ValCurs>', { status: 200 });
+    if (String(url).includes("symbol=GRAMUSDT")) return new Response("{}", { status: 400 });       // the pair under the new ticker does not exist here: the old ticker is tried next
     if (String(url).includes("binance")) return new Response(JSON.stringify([[1000, "1", "2", "0.5", "2", "1"], [2000, "1", "2", "0.5", "3", "1"]]), { status: 200 });
     return new Response("x", { status: 500 });
   };
