@@ -2,7 +2,7 @@
 // (see marketdata.js) in USDT and are converted to rubles by the Mini App endpoint. Cached in kv so a popular coin costs one
 // outside request per cache window, not one per viewer.
 import { kvJson, kvSetJson } from "./db.js";
-import { COIN_PERIODS, candleSources } from "./marketdata.js";
+import { COIN_PERIODS, candleSources, TICKERS } from "./marketdata.js";
 
 export { COIN_PERIODS };
 
@@ -37,7 +37,11 @@ export async function coinChart(env, sym, period, now = Date.now()) {
   const why = [];
   for (const source of candleSources) {
     try {
-      const pts = await source(pair, cfg, now);
+      let pts = [];
+      for (const t of TICKERS[sym] ?? [sym]) {                          // the same coin may be listed under its old or new ticker
+        try { pts = await source(t, cfg, now); } catch (e) { if (t === (TICKERS[sym] ?? [sym]).at(-1)) throw e; continue; }
+        if (pts.length > 1) break;
+      }
       if (pts.length > 1) {
         await kvSetJson(env, key, { at: now, pts }); return { pts };
       }
