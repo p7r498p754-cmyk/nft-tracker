@@ -5,6 +5,7 @@ import { allowance, usableFilters } from "./plans.js";
 import { payMode, PRICE_STARS, PERIOD_DAYS, PLANS, PAID_AMOUNTS, payOn, canBuy, priceFor, limitsOn, planOf, fmtDate, extendSql } from "./plans.js";
 
 const DAY = 86400e3;
+const human = (min) => (min >= 120 ? `${Math.round(min / 60)} ч` : `${min} мин`);
 const payloadFor = (uid) => `premium:${uid}:${PERIOD_DAYS}`;
 
 export const BUY_BUTTON = { text: `💎 Купить PREMIUM · ${PRICE_STARS} ⭐`, callback_data: "p:buy" };
@@ -29,7 +30,7 @@ export async function usageLines(env, now = Date.now()) {
   return ["📊 <b>Ваши лимиты (FREE)</b>",
     `• коллекции: <b>${Math.min(named.size, L.collections)}</b> из ${L.collections}${named.size > L.collections ? ` (лишних: ${named.size - L.collections}, они не работают)` : ""}`,
     `• уведомления сегодня: <b>${used}</b> из ${L.dailyCards}, осталось <b>${left}</b> (сброс через ~${reset} ч)`,
-    `• доставка не чаще раза в ${L.intervalMin} мин${wait ? `, следующая через ~${wait} мин` : ", можно прямо сейчас"}`,
+    `• обновление уведомлений раз в ${L.intervalMin / 60} ч${wait ? `, следующее через ~${human(wait)}` : ", можно прямо сейчас"}`,
     `• история и аналитика: ${L.historyDays} дней`, ""];
 }
 
@@ -41,7 +42,7 @@ export async function premiumScreen(env, now = Date.now(), notice = "") {
     ...(await usageLines(env, now)),
     "<b>🆓 FREE</b>",
     `• мониторинг Portals и Fragment, до ${PLANS.free.collections} коллекций`,
-    `• до ${PLANS.free.dailyCards} уведомлений в сутки, не чаще раза в ${PLANS.free.intervalMin} минут`,
+    `• до ${PLANS.free.dailyCards} уведомлений в сутки, обновление раз в ${PLANS.free.intervalMin / 60} ч`,
     "• базовые фильтры (коллекция, цена)",
     `• мини-приложение: базовая аналитика, история за ${PLANS.free.historyDays} дней`, "",
     `<b>💎 PREMIUM — ${PRICE_STARS} ⭐ на ${PERIOD_DAYS} дней</b>`,
