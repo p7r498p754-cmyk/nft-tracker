@@ -54,7 +54,8 @@ export async function onPreCheckout(env, q) {
 // (changes() is 0 for an ignored duplicate), in ONE transaction, so a crash cannot leave a payment without activation or the other way round.
 export async function onSuccessfulPayment(env, uid, sp, now = Date.now()) {
   const charge = String(sp?.telegram_payment_charge_id ?? "");
-  if (!charge || sp?.currency !== "XTR" || !PAID_AMOUNTS.includes(Number(sp.total_amount)) || sp.invoice_payload !== payloadFor(uid)) {
+  const amounts = (await payMode(env)) === "test" ? PAID_AMOUNTS : [PRICE_STARS];   // 1 Star is accepted only during the closed test
+  if (!charge || sp?.currency !== "XTR" || !amounts.includes(Number(sp.total_amount)) || sp.invoice_payload !== payloadFor(uid)) {
     console.log("payment rejected:", JSON.stringify({ uid, charge, amount: sp?.total_amount, payload: sp?.invoice_payload }));
     if (charge) await send(env, env.OWNER_CHAT_ID, `⚠️ Платёж не распознан (не активирован): пользователь ${uid}, ${sp?.total_amount} ${sp?.currency}, ID <code>${esc(charge)}</code>. Вернуть: <code>/admin refund ${esc(charge)}</code>`).catch(() => {});
     return { ok: false };
