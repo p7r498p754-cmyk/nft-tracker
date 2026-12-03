@@ -13,6 +13,12 @@ if (!token || !/^https:\/\/[\w.-]+\.workers\.dev\/?$/.test(url ?? "")) {
   process.exit(1);
 }
 const call = async (method, payload) => {
+  for (let attempt = 1; ; attempt++) {                       // the runner's route to api.telegram.org sometimes times out: retry
+    try { return await once(method, payload); }
+    catch (e) { if (attempt >= 4 || !/fetch failed|timeout|ETIMEDOUT/i.test(String(e?.message) + String(e?.cause))) throw e; await new Promise((r) => setTimeout(r, 3000 * attempt)); }
+  }
+};
+const once = async (method, payload) => {
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
   const body = await res.json().catch(() => ({}));
