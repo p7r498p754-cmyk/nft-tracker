@@ -1,6 +1,7 @@
 // Read-only self-check of the live data (counts, freshness, obviously wrong values). Served to the owner's tooling only.
 import { kvJson } from "./db.js";
 import { shortName } from "./card.js";
+import { coinChart } from "./coinchart.js";
 
 const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const one = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).first()) ?? {};
@@ -55,6 +56,9 @@ export async function audit(env, now = Date.now()) {
 
   const cr = await kvJson(env, "crypto", null);
   out.rates_tab = { age: age(cr?.at), coins: cr?.rows?.length ?? 0, fiat: cr?.fiat?.length ?? 0, err_coins: cr?.err_coins ?? null, err_fiat: cr?.err_fiat ?? null };
+  const ch = await coinChart(env, "BTC", "7d", now).catch((e) => ({ error: String(e?.message ?? e) }));      // live check of the chart sources
+  out.rates_tab.chart = ch.error ? { ok: false, error: ch.error } : { ok: true, points: ch.pts.length, stale: !!ch.stale };
+  if (ch.error) bad("График монет не работает: " + ch.error);
   if (!cr?.at) bad("Курсы для вкладки «Курсы» ни разу не обновлялись");
   else { if (cr.err_coins) bad("Криптовалюты не загрузились: " + cr.err_coins); if (cr.err_fiat) bad("Курсы валют ЦБ не загрузились: " + cr.err_fiat); }
   const u = await q(env, "SELECT status, count(*) AS n FROM users GROUP BY status");
