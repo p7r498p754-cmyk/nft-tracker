@@ -113,7 +113,8 @@ export async function refreshCrypto(env, now) {
       sym: String(c.symbol ?? "").toUpperCase().slice(0, 10), name: String(c.name ?? "").slice(0, 40), usd: Number(c.current_price),
       chg: Number.isFinite(Number(c.price_change_percentage_24h)) ? Math.round(Number(c.price_change_percentage_24h) * 100) / 100 : null, img: imgOk(c.image) }));
     if (rows.length) next.rows = rows;
-  } catch { /* keep the last coins */ }
+    next.err_coins = null;
+  } catch (e) { next.err_coins = String(e?.message ?? e).slice(0, 120); }
   try {
     const res = await fetch("https://www.cbr-xml-daily.ru/daily_json.js");
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -121,8 +122,9 @@ export async function refreshCrypto(env, now) {
     const fiat = FIAT.map(([code, name]) => { const x = v[code]; const rub = Number(x?.Value) / Number(x?.Nominal || 1); const prev = Number(x?.Previous) / Number(x?.Nominal || 1);
       return { code, name, rub, chg: prev > 0 ? Math.round(((rub / prev) - 1) * 10000) / 100 : null }; }).filter((r) => r.rub > 0);
     if (fiat.length) { next.fiat = fiat; next.usd_rub = fiat.find((r) => r.code === "USD")?.rub ?? null; }
-  } catch { /* keep the last fiat rates */ }
-  if (next.rows || next.fiat) await kvSetJson(env, "crypto", next);
+    next.err_fiat = null;
+  } catch (e) { next.err_fiat = String(e?.message ?? e).slice(0, 120); }
+  await kvSetJson(env, "crypto", next);                       // also records the reason when a source fails
 }
 
 async function refreshCollections(env, now) {

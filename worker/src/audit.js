@@ -53,6 +53,10 @@ export async function audit(env, now = Date.now()) {
   if (mismatch.length) bad(`Есть минимальная цена, но 0 лотов на Portals: ${mismatch.slice(0, 8).join(", ")}`);
   out.thumbs = { collections_with_picture: Object.keys(thumbs).length, of: known.size };
 
+  const cr = await kvJson(env, "crypto", null);
+  out.rates_tab = { age: age(cr?.at), coins: cr?.rows?.length ?? 0, fiat: cr?.fiat?.length ?? 0, err_coins: cr?.err_coins ?? null, err_fiat: cr?.err_fiat ?? null };
+  if (!cr?.at) bad("Курсы для вкладки «Курсы» ни разу не обновлялись");
+  else { if (cr.err_coins) bad("Криптовалюты не загрузились: " + cr.err_coins); if (cr.err_fiat) bad("Курсы валют ЦБ не загрузились: " + cr.err_fiat); }
   const u = await q(env, "SELECT status, count(*) AS n FROM users GROUP BY status");
   out.users = Object.fromEntries(u.map((r) => [r.status, r.n]));
   const ob = await one(env, "SELECT count(*) AS n, min(at) AS oldest FROM outbox");
