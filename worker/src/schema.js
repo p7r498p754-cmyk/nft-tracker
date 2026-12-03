@@ -25,13 +25,16 @@ export const SCHEMA = [
   // Messages waiting to be sent: a Worker invocation can make only ~50 outgoing requests, so delivery is queued and drained in batches.
   `CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, payload TEXT NOT NULL,
-    claimed INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
+    claimed INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, prio INTEGER NOT NULL DEFAULT 0)`,
   "DROP INDEX IF EXISTS outbox_claim",       // the queue is short; an index on `claimed` doubled the writes of every claim and delete
   // Daily price history per collection, kept forever (one small row per collection per day): the Mini App's long periods.
   `CREATE TABLE IF NOT EXISTS daily (
     day TEXT NOT NULL, k TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', floor_lo REAL, floor_last REAL,
     sales_n INTEGER NOT NULL DEFAULT 0, med REAL, sales_lo REAL, sales_hi REAL, PRIMARY KEY (day, k))`,
   "CREATE INDEX IF NOT EXISTS daily_k ON daily(k, day)",
+  // Telegram Stars purchases. charge_id (Telegram's telegram_payment_charge_id) is unique: a repeated delivery of the same payment is ignored.
+  "CREATE TABLE IF NOT EXISTS payments (charge_id TEXT PRIMARY KEY, uid INTEGER NOT NULL, stars INTEGER NOT NULL, days INTEGER NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'paid', refunded_at INTEGER)",
+  "CREATE INDEX IF NOT EXISTS payments_uid ON payments(uid, at)",
   // Journal of notifications and commands that were finally lost (never silently): kind = notification | update.
   "CREATE TABLE IF NOT EXISTS dead_letters (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, uid INTEGER, reason TEXT NOT NULL, payload TEXT)",
   "CREATE INDEX IF NOT EXISTS dead_letters_at ON dead_letters(at)",

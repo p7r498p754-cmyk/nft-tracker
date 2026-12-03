@@ -1,0 +1,112 @@
+// Telegram Stars payments: invoice, pre-checkout, activation, purchase history, refunds, owner tools. Sales are OFF until kv "pay" = "1".
+import { kvGet, kvSet, getUser } from "./db.js";
+import { tg, send, esc, TgError } from "./telegram.js";
+import { PRICE_STARS, PERIOD_DAYS, PLANS, payOn, limitsOn, planOf, fmtDate, extendSql } from "./plans.js";
+
+const DAY = 86400e3;
+const payloadFor = (uid) => `premium:${uid}:${PERIOD_DAYS}`;
+
+export const BUY_BUTTON = { text: `💎 Купить PREMIUM · ${PRICE_STARS} ⭐`, callback_data: "p:buy" };
+
+export async function premiumScreen(env, now = Date.now(), notice = "") {
+  const p = await planOf(env, now);
+  const on = await payOn(env);
+  const lines = [...(notice ? [notice, ""] : []), "💎 <b>PREMIUM</b>", "",
+    p.lifetime ? "Ваш тариф: <b>PREMIUM навсегда</b> (владелец)" : p.premium ? `Ваш тариф: <b>PREMIUM</b> до <b>${fmtDate(p.until)}</b>` : "Ваш тариф: <b>FREE</b>", "",
+    "<b>🆓 FREE</b>",
+    `• мониторинг Portals и Fragment, до ${PLANS.free.collections} коллекций`,
+    `• до ${PLANS.free.dailyCards} уведомлений в сутки, не чаще раза в ${PLANS.free.intervalMin} минут`,
+    "• базовые фильтры (коллекция, цена)",
+    `• мини-приложение: базовая аналитика, история за ${PLANS.free.historyDays} дней`, "",
+    `<b>💎 PREMIUM — ${PRICE_STARS} ⭐ на ${PERIOD_DAYS} дней</b>`,
+    "• все коллекции без ограничений",
+    "• уведомления без суточного лимита и мгновенно, вне очереди",
+    "• расширенные фильтры: модель, фон, узор, скидка к рынку",
+    "• алерты на изменение цены",
+    "• полная история продаж и расширенная аналитика",
+    "• значок PREMIUM"];
+  if (!on && !p.premium) lines.push("", "<i>Оплата откроется позже. Пока всё работает бесплатно для всех.</i>");
+  const kb = [];
+  if (on) kb.push([BUY_BUTTON]);
+  kb.push([{ text: "🧾 История покупок", callback_data: "p:history" }], [{ text: "🏠 Меню", callback_data: "m:home" }]);
+  return [lines.join("\n"), kb];
+}
+
+export async function sendInvoice(env, chat, now = Date.now()) {
+  if (!(await payOn(env))) return false;
+  await tg(env, "sendInvoice", {
+    chat_id: chat, title: "NFT Tracker PREMIUM", description: `Все возможности бота на ${PERIOD_DAYS} дней. Продление прибавляется к оставшемуся сроку.`,
+    payload: payloadFor(chat), provider_token: "", currency: "XTR", prices: [{ label: `PREMIUM, ${PERIOD_DAYS} дней`, amount: PRICE_STARS }],
+  });
+  return true;
+}
+
+// Must be answered within 10 seconds, so it does no database work except the flag.
+export async function onPreCheckout(env, q) {
+  const ok = (await payOn(env)) && q?.currency === "XTR" && Number(q.total_amount) === PRICE_STARS && q.invoice_payload === payloadFor(q.from?.id);
+  await tg(env, "answerPreCheckoutQuery", ok ? { pre_checkout_query_id: String(q.id), ok: true }
+    : { pre_checkout_query_id: String(q.id), ok: false, error_message: "Оплата сейчас недоступна. Попробуйте позже." });
+  return ok;
+}
+
+// Idempotent: the same telegram_payment_charge_id is recorded once, and PREMIUM is extended only when the row was really inserted
+// (changes() is 0 for an ignored duplicate), in ONE transaction, so a crash cannot leave a payment without activation or the other way round.
+export async function onSuccessfulPayment(env, uid, sp, now = Date.now()) {
+  const charge = String(sp?.telegram_payment_charge_id ?? "");
+  if (!charge || sp?.currency !== "XTR" || Number(sp.total_amount) !== PRICE_STARS || sp.invoice_payload !== payloadFor(uid)) {
+    console.log("payment rejected:", JSON.stringify({ uid, charge, amount: sp?.total_amount, payload: sp?.invoice_payload }));
+    return { ok: false };
+  }
+  const res = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO users(uid, status, created_at, data) VALUES (?, 'active', ?, '{}')").bind(uid, now),
+    env.DB.prepare("INSERT OR IGNORE INTO payments(charge_id, uid, stars, days, at, status) VALUES (?,?,?,?,?, 'paid')").bind(charge, uid, PRICE_STARS, PERIOD_DAYS, now),
+    extendSql(env, uid, PERIOD_DAYS, now, true),                 // runs only if the payment row above was really inserted
+  ]);
+  const fresh = Number(res?.[1]?.meta?.changes ?? 0) > 0;
+  return { ok: true, charge, duplicate: !fresh };
+}
+
+export async function history(env, uid, limit = 10) {
+  return (await env.DB.prepare("SELECT charge_id, stars, days, at, status FROM payments WHERE uid=? ORDER BY at DESC LIMIT ?").bind(Number(uid), limit).all()).results;
+}
+
+export async function historyScreen(env, uid) {
+  const rows = await history(env, uid);
+  const lines = ["🧾 <b>История покупок</b>", "", ...(rows.length ? rows.map((r) => `• ${fmtDate(r.at)} · PREMIUM ${r.days} дн. · ${r.stars} ⭐ · ${r.status === "refunded" ? "↩️ возврат" : "оплачено"}`) : ["Покупок пока нет."])];
+  return [lines.join("\n"), [[{ text: "⬅️ Назад", callback_data: "p:menu" }]]];
+}
+
+// Owner tools. `refund` returns the Stars through Telegram and takes the bought days back (never below "now").
+export async function refund(env, charge, now = Date.now()) {
+  const p = await env.DB.prepare("SELECT charge_id, uid, days, status FROM payments WHERE charge_id=?").bind(charge).first();
+  if (!p) return "Платёж не найден.";
+  if (p.status === "refunded") return "Этот платёж уже возвращён.";
+  try { await tg(env, "refundStarPayment", { user_id: p.uid, telegram_payment_charge_id: charge }); }
+  catch (e) { return "Telegram не вернул Stars: " + String(e?.message ?? e).slice(0, 150); }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE payments SET status='refunded', refunded_at=? WHERE charge_id=?").bind(now, charge),
+    env.DB.prepare(`UPDATE users SET data = json_set(data, '$."plan_until"', max(?, COALESCE(json_extract(data, '$."plan_until"'), 0) - ?)) WHERE uid=?`).bind(now, p.days * DAY, p.uid),
+  ]);
+  return `Возвращено: ${PRICE_STARS} ⭐ пользователю ${p.uid}, PREMIUM сокращён на ${p.days} дн.`;
+}
+
+export async function grant(env, uid, days, now = Date.now()) {
+  if (!(await getUser(env, uid))) return "Такого пользователя нет в боте.";
+  await env.DB.batch([extendSql(env, uid, days, now)]);
+  const p = await planOf(Object.assign(Object.create(env), { uid: Number(uid) }), now);
+  return `PREMIUM у ${uid} до ${fmtDate(p.until)}.`;
+}
+
+export async function revoke(env, uid) {
+  await env.DB.prepare(`UPDATE users SET data = json_set(data, '$."plan_until"', 0) WHERE uid=?`).bind(Number(uid)).run();
+  return `PREMIUM у ${uid} снят (FREE).`;
+}
+
+export async function subsSummary(env, now = Date.now()) {
+  const a = await env.DB.prepare("SELECT count(*) AS n FROM users WHERE CAST(json_extract(data, '$.\"plan_until\"') AS INTEGER) > ?").bind(now).first();
+  const pay = await env.DB.prepare("SELECT count(*) AS n, COALESCE(sum(stars),0) AS s FROM payments WHERE status='paid'").first();
+  const rf = await env.DB.prepare("SELECT count(*) AS n FROM payments WHERE status='refunded'").first();
+  return [`💎 PREMIUM сейчас: <b>${a.n}</b>`, `Оплат: <b>${pay.n}</b> на ${pay.s} ⭐, возвратов: ${rf.n}`,
+    `Продажи: <b>${(await payOn(env)) ? "включены" : "выключены"}</b> · Лимиты FREE: <b>${(await limitsOn(env)) ? "включены" : "выключены"}</b>`,
+    "", "<code>/admin pay on|off</code> · <code>/admin limits on|off</code>", "<code>/admin grant UID дни</code> · <code>/admin revoke UID</code> · <code>/admin refund ID_ПЛАТЕЖА</code>"].join("\n");
+}

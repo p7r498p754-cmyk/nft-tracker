@@ -6,7 +6,9 @@ const ready = new WeakMap();
 // Idempotent; runs once per Worker instance.
 export function ensureSchema(env) {
   if (!ready.has(env.DB)) {
-    const p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).catch((e) => { ready.delete(env.DB); throw e; });
+    const p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)))
+      .then(() => env.DB.prepare("ALTER TABLE outbox ADD COLUMN prio INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))      // tables made before PREMIUM lack it (error = already there)
+      .catch((e) => { ready.delete(env.DB); throw e; });
     ready.set(env.DB, p);
   }
   return ready.get(env.DB);
@@ -52,7 +54,7 @@ export async function preloadSent(env, sids) {
 }
 
 // Keys that belong to one user. Everything else (floors, rates, recent listings, cycle status, ...) is global.
-const USER_KEY = /^(watch_filters|watch_draft|await|muted|quiet|tz|digest|digest_day|price_alerts|night|pause_until|active|sent_log|fragment_init|cap_notice|link_template)$/;
+const USER_KEY = /^(plan_until|plan_note|watch_filters|watch_draft|await|muted|quiet|tz|digest|digest_day|price_alerts|night|pause_until|active|sent_log|fragment_init|cap_notice|link_template)$/;
 const SIDE_KEY = /^watch_list:/;
 export const isUserKey = (k) => USER_KEY.test(k);
 export const uidOf = (env) => Number(env.uid ?? env.OWNER_CHAT_ID);
