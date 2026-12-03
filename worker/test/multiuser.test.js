@@ -373,3 +373,26 @@ test("rates: Binance is the main coin source: prices, 24h change and logos, with
   assert.equal(c.err_coins, null);
   assert.ok(!urls.some((u) => /coingecko|coinpaprika/.test(u)));      // the refused sources are not even asked
 });
+
+test("coin chart: the dollar from Bank of Russia history, GRAM from Toncoin candles, Stars from our own saved rate", async () => {
+  const env = makeEnv({ CATALOG: CAT });
+  await kvSetJson(env, "crypto", { at: NOW, usd_rub: 80, rows: [] });
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    if (String(url).includes("cbr.ru")) return new Response('<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01235"><Record Date="01.12.2026" Id="R01235"><Nominal>1</Nominal><Value>79,5000</Value></Record><Record Date="02.12.2026" Id="R01235"><Nominal>1</Nominal><Value>80,2500</Value></Record></ValCurs>', { status: 200 });
+    if (String(url).includes("binance")) return new Response(JSON.stringify([[1000, "1", "2", "0.5", "2", "1"], [2000, "1", "2", "0.5", "3", "1"]]), { status: 200 });
+    return new Response("x", { status: 500 });
+  };
+  const get = async (qs) => miniApp(new Request("https://w.example/api/coinchart?" + qs, { headers: { "x-init-data": initData(env) } }), env, NOW);
+  const usd = await (await get("s=USD&p=1m")).json();
+  assert.deepEqual(usd.pts.map((p) => p[1]), [79.5, 80.25]);          // rubles already, not multiplied again
+  assert.ok(urls.some((u) => u.includes("VAL_NM_RQ=R01235")));
+  const gram = await (await get("s=GRAM&p=7d")).json();
+  assert.deepEqual(gram.pts.map((p) => p[1]), [160, 240]);            // Toncoin candles × the dollar rate
+  assert.ok(urls.some((u) => u.includes("symbol=TONUSDT")));
+  assert.equal((await get("s=STARS&p=7d")).status, 404);              // nothing saved yet
+  await kvSetJson(env, "hist:stars", [[Date.now() - 3600e3, 1.4], [Date.now() - 60e3, 1.5]]);
+  const stars = await (await get("s=STARS&p=1d")).json();
+  assert.deepEqual(stars.pts.map((p) => p[1]), [1.4, 1.5]);
+});

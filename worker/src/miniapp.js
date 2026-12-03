@@ -120,6 +120,7 @@ async function api(url, env, now) {
     if (r.error) return json({ error: r.error }, r.status);
     const c = await kvJson(env, "crypto", null);
     const k = c?.usd_rub > 0 ? c.usd_rub : null;
+    if (r.rub) return json({ cur: "RUB", pts: r.pts });                 // already in rubles (dollar, Stars)
     return json({ cur: k ? "RUB" : "USD", pts: r.pts.map(([t, v]) => [t, k ? v * k : v]) });
   }
   if (url.pathname === "/api/attrs") {
