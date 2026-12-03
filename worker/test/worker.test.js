@@ -192,18 +192,42 @@ test("parse rejects unsafe or empty filters", () => {
 });
 
 // ---- webhook -----------------------------------------------------------------------------
-test("webhook requires the secret token and always answers 200 on handler errors", async () => {
+test("webhook requires the secret token; refusals are final (200), a temporary failure is retried (500)", async () => {
   const env = makeEnv();
   const net = mockNetwork({});
   const req = (body, secret) => new Request("https://w.example/", { method: "POST", body: JSON.stringify(body),
     headers: secret ? { "x-telegram-bot-api-secret-token": secret } : {} });
   assert.equal((await worker.fetch(req(message("/help"), "wrong"), env)).status, 403);
   assert.equal((await worker.fetch(req(message("/help")), env)).status, 403);
-  assert.equal((await worker.fetch(req(message("/help"), "s3cret"), env)).status, 200);
+  assert.equal((await worker.fetch(req({ ...message("/help"), update_id: 1 }, "s3cret"), env)).status, 200);
   assert.match(last(net).text, /Как пользоваться/);
-  mockNetwork({ tgFail: { sendMessage: { code: 500, description: "boom" } } });
-  assert.equal((await worker.fetch(req(message("/help"), "s3cret"), env)).status, 200);
+  mockNetwork({ tgFail: { sendMessage: { code: 400, description: "chat not found" } } });       // Telegram refused: retrying cannot help
+  assert.equal((await worker.fetch(req({ ...message("/help"), update_id: 2 }, "s3cret"), env)).status, 200);
   assert.equal((await worker.fetch(new Request("https://w.example/"), env)).status, 200);
+});
+
+test("a temporary failure is answered 500 and the retried update runs exactly once; a handled update is never run again", async () => {
+  const env = makeEnv();
+  const req = (n, text) => new Request("https://w.example/", { method: "POST", body: JSON.stringify({ ...message(text), update_id: n }),
+    headers: { "x-telegram-bot-api-secret-token": "s3cret" } });
+  const net = mockNetwork({ tgFail: { sendMessage: { code: 502, description: "bad gateway" } } });
+  assert.equal((await worker.fetch(req(10, "/help"), env)).status, 500);       // Telegram will deliver update 10 again
+  const ok = mockNetwork({});
+  assert.equal((await worker.fetch(req(10, "/help"), env)).status, 200);        // the retry succeeds
+  assert.equal(ok.sent().filter((m) => /Как пользоваться/.test(m.payload.text)).length, 1);
+  assert.equal((await worker.fetch(req(10, "/help"), env)).status, 200);        // a duplicate delivery of the same update
+  assert.equal(ok.sent().filter((m) => /Как пользоваться/.test(m.payload.text)).length, 1);   // still only one reply
+});
+
+test("an update that keeps failing is dropped after three deliveries instead of looping forever", async () => {
+  const env = makeEnv();
+  const req = () => new Request("https://w.example/", { method: "POST", body: JSON.stringify({ ...message("/help"), update_id: 20 }),
+    headers: { "x-telegram-bot-api-secret-token": "s3cret" } });
+  mockNetwork({ tgFail: { sendMessage: { code: 502, description: "bad gateway" } } });
+  assert.equal((await worker.fetch(req(), env)).status, 500);
+  assert.equal((await worker.fetch(req(), env)).status, 500);
+  assert.equal((await worker.fetch(req(), env)).status, 200);                   // retry budget spent
+  assert.equal((await worker.fetch(req(), env)).status, 200);                   // and it is not processed again
 });
 
 test("status command reports the last cycle", async () => {
