@@ -289,7 +289,7 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   let calls = 0, cbrDown = false, cgDown = false;
   globalThis.fetch = async (url) => {
     calls++;
-    if (String(url).includes("coinpaprika")) return new Response("x", { status: 500 });
+    if (String(url).includes("coinpaprika") || String(url).includes("binance")) return new Response("x", { status: 500 });
     if (String(url).includes("coingecko")) return cgDown ? new Response("x", { status: 429 }) : new Response(JSON.stringify([
       { symbol: "btc", name: "Bitcoin", current_price: 90000, price_change_percentage_24h: -1.234, image: "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png" },
       { symbol: "evil", name: "Evil", current_price: 1, price_change_percentage_24h: null, image: "https://evil.example/x.png" },
@@ -298,8 +298,7 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   };
   await refreshCrypto(env, NOW);
   await refreshCrypto(env, NOW + 60e3);                      // too soon
-  assert.equal(calls, 2);
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);                                    // Binance (two hosts, both down) + CoinGecko + the Bank of Russia; the second refresh was too soon
   cgDown = true; cbrDown = true;
   await refreshCrypto(env, NOW + 10 * 60e3);                 // both fail: old values stay
   const get = async () => (await miniApp(new Request("https://w.example/api/crypto", { headers: { "x-init-data": initData(env) } }), env, NOW)).json();
@@ -353,4 +352,23 @@ test("coin chart: Binance candles in rubles, cached, falls back to the second ho
   assert.equal((await get("s=DOGE&p=1d")).status, 404);
   assert.equal((await get("s=BT%24&p=1d")).status, 400);
   assert.equal((await get("s=BTC&p=5y")).status, 400);
+});
+
+test("rates: Binance is the main coin source: prices, 24h change and logos, with the listed order kept", async () => {
+  const { refreshCrypto } = await import("../src/scan.js");
+  const { kvJson } = await import("../src/db.js");
+  const env = makeEnv({ CATALOG: CAT });
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    if (String(url).includes("binance")) return new Response(JSON.stringify([
+      { symbol: "TRXUSDT", lastPrice: "0.30", priceChangePercent: "-0.27" }, { symbol: "BTCUSDT", lastPrice: "59000.5", priceChangePercent: "-4.47" }, { symbol: "ETHUSDT", lastPrice: "0" }]), { status: 200 });
+    return new Response(JSON.stringify({ Valute: { USD: { Value: 80, Previous: 80, Nominal: 1 } } }), { status: 200 });
+  };
+  await refreshCrypto(env, NOW);
+  const c = await kvJson(env, "crypto", null);
+  assert.deepEqual(c.rows.map((r) => [r.sym, r.name, r.usd, r.chg]), [["BTC", "Bitcoin", 59000.5, -4.47], ["TRX", "TRON", 0.3, -0.27]]);   // listed order, zero price dropped
+  assert.equal(c.rows[0].img, "https://assets.coincap.io/assets/icons/btc@2x.png");
+  assert.equal(c.err_coins, null);
+  assert.ok(!urls.some((u) => /coingecko|coinpaprika/.test(u)));      // the refused sources are not even asked
 });
