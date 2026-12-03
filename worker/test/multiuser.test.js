@@ -289,6 +289,7 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   let calls = 0, cbrDown = false, cgDown = false;
   globalThis.fetch = async (url) => {
     calls++;
+    if (String(url).includes("coinpaprika")) return new Response("x", { status: 500 });
     if (String(url).includes("coingecko")) return cgDown ? new Response("x", { status: 429 }) : new Response(JSON.stringify([
       { symbol: "btc", name: "Bitcoin", current_price: 90000, price_change_percentage_24h: -1.234, image: "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png" },
       { symbol: "evil", name: "Evil", current_price: 1, price_change_percentage_24h: null, image: "https://evil.example/x.png" },
@@ -297,6 +298,7 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   };
   await refreshCrypto(env, NOW);
   await refreshCrypto(env, NOW + 60e3);                      // too soon
+  assert.equal(calls, 2);
   assert.equal(calls, 2);
   cgDown = true; cbrDown = true;
   await refreshCrypto(env, NOW + 10 * 60e3);                 // both fail: old values stay
@@ -308,4 +310,20 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   assert.equal(d.rows[1].img, null);                         // pictures only from CoinGecko's own hosts
   assert.equal(d.usd_rub, 80);
   assert.deepEqual(d.fiat.map((f) => [f.code, f.rub, f.chg]), [["USD", 80, 2.56], ["KZT", 0.16, 0]]);
+});
+
+test("rates: when CoinGecko is empty or down the Coinpaprika fallback fills the coins and the reason is recorded", async () => {
+  const { refreshCrypto } = await import("../src/scan.js");
+  const { kvJson } = await import("../src/db.js");
+  const env = makeEnv({ CATALOG: CAT });
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("coingecko")) return new Response("[]", { status: 200 });
+    if (String(url).includes("coinpaprika")) return new Response(JSON.stringify([{ id: "btc-bitcoin", symbol: "btc", name: "Bitcoin", rank: 1, quotes: { USD: { price: 91000, percent_change_24h: 0.5 } } }, { id: "bad id!", symbol: "x", name: "X", rank: 2, quotes: { USD: { price: 1 } } }]), { status: 200 });
+    return new Response("x", { status: 500 });
+  };
+  await refreshCrypto(env, NOW);
+  const c = await kvJson(env, "crypto", null);
+  assert.deepEqual(c.rows.map((r) => [r.sym, r.img]), [["BTC", "https://static.coinpaprika.com/coin/btc-bitcoin/logo.png"], ["X", null]]);
+  assert.match(c.err_coins, /пустой ответ/);
+  assert.match(c.err_fiat, /HTTP 500/);
 });

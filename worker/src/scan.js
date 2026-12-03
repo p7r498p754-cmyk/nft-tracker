@@ -100,21 +100,41 @@ async function refreshFloors(env, portals, now) {
 // Rates for the Mini App's "Курсы" tab, every 5 minutes, best effort: coins from CoinGecko (top by market cap, with logos),
 // fiat from the Bank of Russia daily rates. Each source keeps its last good values if it fails.
 export const FIAT = [["USD", "Доллар США"], ["EUR", "Евро"], ["CNY", "Юань"], ["GBP", "Фунт стерлингов"], ["KZT", "Тенге"], ["UAH", "Гривна"], ["BYN", "Белорусский рубль"], ["TRY", "Турецкая лира"]];
-const imgOk = (u) => (typeof u === "string" && /^https:\/\/(coin-images\.coingecko\.com|assets\.coingecko\.com)\//.test(u) ? u : null);
+const imgOk = (u) => (typeof u === "string" && /^https:\/\/(coin-images\.coingecko\.com|assets\.coingecko\.com|static\.coinpaprika\.com)\//.test(u) ? u : null);
 export async function refreshCrypto(env, now) {
   const saved = (await kvJson(env, "crypto", null)) ?? {};
   if (saved.at && now - saved.at < 5 * 60e3) return;
   const next = { ...saved, at: now };
-  try {
-    const res = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=30&page=1&price_change_percentage=24h",
-      { headers: { accept: "application/json" } });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const rows = (await res.json()).filter((c) => c && Number(c.current_price) > 0).map((c) => ({
-      sym: String(c.symbol ?? "").toUpperCase().slice(0, 10), name: String(c.name ?? "").slice(0, 40), usd: Number(c.current_price),
-      chg: Number.isFinite(Number(c.price_change_percentage_24h)) ? Math.round(Number(c.price_change_percentage_24h) * 100) / 100 : null, img: imgOk(c.image) }));
-    if (rows.length) next.rows = rows;
-    next.err_coins = null;
-  } catch (e) { next.err_coins = String(e?.message ?? e).slice(0, 120); }
+  const why = [];
+  const coins = [
+    async () => {                                              // CoinGecko: logos included
+      const res = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=30&page=1&price_change_percentage=24h", { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error("CoinGecko HTTP " + res.status);
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error("CoinGecko: " + JSON.stringify(data).slice(0, 80));
+      return data.filter((c) => c && Number(c.current_price) > 0).map((c) => ({
+        sym: String(c.symbol ?? "").toUpperCase().slice(0, 10), name: String(c.name ?? "").slice(0, 40), usd: Number(c.current_price),
+        chg: Number.isFinite(Number(c.price_change_percentage_24h)) ? Math.round(Number(c.price_change_percentage_24h) * 100) / 100 : null, img: imgOk(c.image) }));
+    },
+    async () => {                                              // Coinpaprika: fallback, logos from its static host
+      const res = await fetch("https://api.coinpaprika.com/v1/tickers?quotes=USD", { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error("Coinpaprika HTTP " + res.status);
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error("Coinpaprika: ответ не список");
+      return data.filter((c) => c && Number(c.rank) > 0 && Number(c.quotes?.USD?.price) > 0).sort((x, y) => x.rank - y.rank).slice(0, 30).map((c) => ({
+        sym: String(c.symbol ?? "").toUpperCase().slice(0, 10), name: String(c.name ?? "").slice(0, 40), usd: Number(c.quotes.USD.price),
+        chg: Number.isFinite(Number(c.quotes.USD.percent_change_24h)) ? Math.round(Number(c.quotes.USD.percent_change_24h) * 100) / 100 : null,
+        img: /^[a-z0-9-]{1,60}$/.test(String(c.id ?? "")) ? `https://static.coinpaprika.com/coin/${c.id}/logo.png` : null }));
+    },
+  ];
+  for (const source of coins) {
+    try {
+      const rows = await source();
+      if (rows.length) { next.rows = rows; break; }
+      why.push("пустой ответ");
+    } catch (e) { why.push(String(e?.message ?? e).slice(0, 80)); }
+  }
+  next.err_coins = next.rows && why.length === 0 ? null : why.join("; ") || null;
   try {
     const res = await fetch("https://www.cbr-xml-daily.ru/daily_json.js");
     if (!res.ok) throw new Error("HTTP " + res.status);

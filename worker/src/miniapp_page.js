@@ -38,17 +38,17 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 <script>
 const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("secondary_bg_color")}catch(e){}
 const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols=[],cur=null,per="all",cur_="GRAM",rate=null,sortBy="name",lotsAt=null,hover=-1,last_d=null,pts=[],fls=[],prog=1,anim=0;
-let tab="cols";
+let tab="cols";const FLAG={USD:"🇺🇸",EUR:"🇪🇺",CNY:"🇨🇳",GBP:"🇬🇧",KZT:"🇰🇿",UAH:"🇺🇦",BYN:"🇧🇾",TRY:"🇹🇷"};
 function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();tab=k;modeChips();$("home").hidden=k!=="cols";$("crypto").hidden=k!=="crypto";if(k==="crypto")loadCrypto()};m.append(b)})}
 async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
 try{const d=await api("/api/crypto");el.innerHTML="";
 const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
 const ch=r.chg==null?"":'<small class="'+(r.chg>=0?"up":"down")+'">'+(r.chg>=0?"▲ +":"▼ ")+r.chg+"%</small>";
-const ic=r.img?'<div class="ic" style="background:var(--card)"><img src="'+r.img+'" alt="" onerror="this.remove()"></div>':'<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+"</div>";
+const ic=r.emo?'<div class="ic" style="background:var(--card);font-size:24px">'+r.emo+"</div>":r.img?'<div class="ic" style="background:var(--card)"><img src="'+r.img+'" alt="" onerror="this.remove()"></div>':'<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+"</div>";
 x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
 const h=t=>{const e=document.createElement("h4");e.className="sec";e.textContent=t;el.append(e)};
-if(d.fiat?.length){h("Валюты к рублю (ЦБ РФ)");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg},i))}
-const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub});
+if(d.fiat?.length){h("Валюты к рублю (ЦБ РФ)");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg,emo:FLAG[r.code]||"💱"},i))}
+const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub,emo:"💎"});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,emo:"⭐"});
 if(own.length){h("Валюты Telegram");own.forEach(row)}
 if(d.rows?.length){h("Криптовалюты");d.rows.forEach(row)}
 if(!d.fiat?.length&&!d.rows?.length&&!own.length){el.innerHTML='<div class="empty"><big>💱</big>Курсы ещё не загружены. Загляните через пару минут.</div>';return}
