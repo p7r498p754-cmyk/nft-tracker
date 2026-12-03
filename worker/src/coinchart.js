@@ -35,7 +35,6 @@ export async function coinChart(env, sym, period, now = Date.now()) {
     catch (e) { return hit?.pts?.length ? { pts: hit.pts, rub: true, stale: true } : { error: String(e?.message ?? e).slice(0, 80), status: 404 }; }
   }
   const why = [];
-  const pair = sym === "GRAM" ? "TON" : sym;                          // GRAM is the former Toncoin
   for (const source of candleSources) {
     try {
       const pts = await source(pair, cfg, now);
