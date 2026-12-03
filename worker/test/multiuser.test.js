@@ -323,7 +323,8 @@ test("rates: when CoinGecko is empty or down the Coinpaprika fallback fills the 
   await refreshCrypto(env, NOW);
   const c = await kvJson(env, "crypto", null);
   assert.deepEqual(c.rows.map((r) => [r.sym, r.img]), [["BTC", "https://static.coinpaprika.com/coin/btc-bitcoin/logo.png"], ["X", null]]);
-  assert.match(c.err_coins, /пустой ответ/);
+  assert.equal(c.err_coins, null);                              // coins did load
+  assert.match(c.coins_skipped, /пустой ответ/);                // the refusing sources are still noted
   assert.match(c.err_fiat, /HTTP 500/);
 });
 

@@ -28,6 +28,7 @@ export async function audit(env, now = Date.now()) {
   const noFloor = [...known].filter((k) => !(floors?.map?.[k] > 0));
   out.floors.catalog_without_floor = noFloor.length;
   out.rates = rates ? { gram_rub: rates.gram_rub, star_rub: rates.star_rub, stars_per_gram: +(rates.gram_rub / rates.star_rub).toFixed(2), age: age(rates.at) } : null;
+  if (rates?.at && now - rates.at > 3 * 3600e3) bad("Курс GRAM/Stars в рублях старше 3 часов (StarPrice)");
   if (!rates) bad("Курс GRAM/Stars не загружен");
   else if (!(rates.gram_rub / rates.star_rub > 0.5 && rates.gram_rub / rates.star_rub < 1000)) bad("Курс GRAM/Stars выглядит неправдоподобно");
 
@@ -55,12 +56,14 @@ export async function audit(env, now = Date.now()) {
   out.thumbs = { collections_with_picture: Object.keys(thumbs).length, of: known.size };
 
   const cr = await kvJson(env, "crypto", null);
-  out.rates_tab = { age: age(cr?.at), coins: cr?.rows?.length ?? 0, fiat: cr?.fiat?.length ?? 0, err_coins: cr?.err_coins ?? null, err_fiat: cr?.err_fiat ?? null };
+  out.rates_tab = { age: age(cr?.at), coins: cr?.rows?.length ?? 0, fiat: cr?.fiat?.length ?? 0, err_coins: cr?.err_coins ?? null, coins_skipped: cr?.coins_skipped ?? null, err_fiat: cr?.err_fiat ?? null };
   const ch = await coinChart(env, "BTC", "7d", now).catch((e) => ({ error: String(e?.message ?? e) }));      // live check of the chart sources
   out.rates_tab.chart = ch.error ? { ok: false, error: ch.error } : { ok: true, points: ch.pts.length, stale: !!ch.stale };
   if (ch.error) bad("График монет не работает: " + ch.error);
+  out.rates_tab.prices = { usd_rub: cr?.usd_rub ?? null, coins: Object.fromEntries((cr?.rows ?? []).map((r) => [r.sym, r.usd])) };    // for cross-checking against outside sources
+  if (!ch.error) out.rates_tab.chart.last_usd = ch.pts.at(-1)?.[1] ?? null;
   out.rates_tab.chart_sample = {};
-  for (const sym of ["TON", "NOT", "TAO"]) { const x = await coinChart(env, sym, "1d", now).catch((e) => ({ error: String(e?.message ?? e) })); out.rates_tab.chart_sample[sym] = x.error ? x.error : x.pts.length; if (x.error) bad("Нет графика " + sym + ": " + x.error); }
+  for (const sym of ["TON", "GRAM", "TRX", "ETH", "NOT"]) { const x = await coinChart(env, sym, "1d", now).catch((e) => ({ error: String(e?.message ?? e) })); out.rates_tab.chart_sample[sym] = x.error ? x.error : x.pts.length; if (x.error) bad("Нет графика " + sym + ": " + x.error); }
   const cu = await coinChart(env, "USD", "1m", now).catch((e) => ({ error: String(e?.message ?? e) }));
   out.rates_tab.chart_usd = cu.error ? { ok: false, error: cu.error } : { ok: true, points: cu.pts.length };
   if (cu.error) bad("График доллара не работает: " + cu.error);
