@@ -268,3 +268,33 @@ test("/admin payments lists purchases with their ids for refunds", async () => {
   await handleUpdate(env, message("/admin payments", OWNER), NOW);
   assert.match(sent(net, OWNER).at(-1).payload.text, /list-1234/);
 });
+
+test("after restoring a backup with payments and active subscriptions, renewal, refund and expiry keep working", async () => {
+  const { dumpPage, restore, toSql, BACKUP_TABLES } = await import("../src/backup.js");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { SCHEMA } = await import("../src/schema.js");
+  const { BASE_SQL } = await import("../src/salesparts.js");
+  const { env } = await ready(555);
+  await handleUpdate(env, message("/start", 556), NOW);
+  await handleUpdate(env, payMsg(555, "rest-001"), NOW);
+  await handleUpdate(env, payMsg(556, "rest-002"), NOW + DAY);
+  const dump = {};
+  for (const t of BACKUP_TABLES) { dump[t] = []; let after = 0; for (;;) { const p = await dumpPage(env, t, String(after)); dump[t].push(...p.rows); if (p.next === null) break; after = p.next; } }
+  // restore through the plain-SQL form into a brand-new database, then run the bot on it
+  const fresh = makeEnv({ emptyDB: true, CATALOG: CAT });
+  for (const s of SCHEMA) fresh.DB.raw.exec(s);
+  for (const s of BASE_SQL) fresh.DB.raw.exec(s);
+  fresh.DB.raw.exec(BACKUP_TABLES.map((t) => toSql(t, dump[t])).join("\n"));
+  const net = mockNetwork({});
+  const plan = async (u, t = NOW) => planOf(forUser(fresh, u, (await getUser(fresh, u)).data), t);
+  assert.equal((await plan(555)).until, NOW + 30 * DAY);                       // active subscriptions survived
+  assert.equal((await plan(556, NOW + DAY)).until, NOW + DAY + 30 * DAY);
+  await handleUpdate(fresh, payMsg(555, "rest-003"), NOW + 2 * DAY);           // renewal on the restored base: added to the remaining time
+  assert.equal((await plan(555)).until, NOW + 60 * DAY);
+  await handleUpdate(fresh, payMsg(555, "rest-001"), NOW + 2 * DAY);           // an old payment delivered again after the restore: still ignored
+  assert.equal((await plan(555)).until, NOW + 60 * DAY);
+  await handleUpdate(fresh, message("/admin refund rest-002", OWNER), NOW + 3 * DAY);
+  assert.ok(net.tgCalls.find((c) => c.method === "refundStarPayment"));       // a pre-backup payment can still be refunded
+  assert.equal((await plan(556, NOW + 3 * DAY)).premium, false);
+  assert.equal((await plan(555, NOW + 61 * DAY)).premium, false);              // and expiry still falls back to FREE
+});

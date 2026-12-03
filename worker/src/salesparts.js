@@ -17,8 +17,8 @@ const DDL = (t) => `CREATE TABLE IF NOT EXISTS ${t} (sale_key TEXT NOT NULL, gif
 const select = (t) => `SELECT ${COLS} FROM ${t}`;
 
 async function tables(env) {
-  const rows = (await env.DB.prepare("SELECT type, name, sql FROM sqlite_master WHERE name='sales' OR name='sales_old' OR name LIKE 'sd\\_%' ESCAPE '\\'").all()).results;
-  return { salesType: rows.find((r) => r.name === "sales")?.type ?? null, viewSql: rows.find((r) => r.name === "sales" && r.type === "view")?.sql ?? "", parts: rows.filter((r) => r.type === "table" && r.name !== "sales" && r.name !== "sales_old").map((r) => r.name),
+  const rows = (await env.DB.prepare("SELECT type, name, sql FROM sqlite_master WHERE name='outbox' OR name='sales' OR name='sales_old' OR name LIKE 'sd\\_%' ESCAPE '\\'").all()).results;
+  return { outboxSql: rows.find((r) => r.name === "outbox" && r.type === "table")?.sql ?? "", salesType: rows.find((r) => r.name === "sales")?.type ?? null, viewSql: rows.find((r) => r.name === "sales" && r.type === "view")?.sql ?? "", parts: rows.filter((r) => r.type === "table" && r.name.startsWith("sd_")).map((r) => r.name),
     old: rows.some((r) => r.name === "sales_old") };
 }
 const numeric = (name) => { const n = Number(name.slice(3)); return Number.isInteger(n) ? n : null; };
@@ -54,7 +54,7 @@ export async function layout(env, now = Date.now(), { drop = [], dropOld = false
   // new tables first, then the view that lists them, and only then the drops (a view must not point at a missing table).
   const stmts = [...creates, ...view, ...drops];
   if (stmts.length) await env.DB.batch(stmts);
-  return { parts: [...want], old: keepOld };
+  return { parts: [...want], old: keepOld, outboxSql: t.outboxSql };
 }
 
 const known = new WeakMap();      // env.DB → Set of day-tables this Worker instance has seen

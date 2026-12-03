@@ -9,7 +9,7 @@ export function ensureSchema(env) {
   if (!ready.has(env.DB)) {
     const p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)))
       .then(() => layout(env))
-      .then(() => env.DB.prepare("ALTER TABLE outbox ADD COLUMN prio INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))      // tables made before PREMIUM lack it (error = already there)
+      .then((l) => (/\bprio\b/.test(l.outboxSql) ? null : env.DB.prepare("ALTER TABLE outbox ADD COLUMN prio INTEGER NOT NULL DEFAULT 0").run().catch(() => {})))   // tables made before PREMIUM lack it; checked with the layout read, no extra call
       .catch((e) => { ready.delete(env.DB); throw e; });
     ready.set(env.DB, p);
   }
@@ -106,6 +106,7 @@ export async function kvSet(env, key, value) {
       env.DB.prepare("UPDATE users SET data = json_set(data, ?, ?) WHERE uid=?").bind(path(key), String(value), uid));
     return;
   }
+  if (env._gc?.get(key) === String(value)) return;            // already stored with this very value in this scan: a write would change nothing but still cost a row
   env._gc?.set(key, String(value));
   await env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")
     .bind(key, String(value)).run();

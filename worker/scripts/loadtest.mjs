@@ -18,13 +18,13 @@ const med = (a) => pct(a, .5);
 async function run(n, { minutes = Number(process.env.MINUTES ?? 30), perMinute = 12 } = {}) {
   const r = rnd(n);
   const env = makeEnv({ CATALOG: CAT });
-  await env.DB.prepare("INSERT OR REPLACE INTO kv VALUES ('user_cap', ?)").bind(String(n + 10)).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO kv VALUES ('user_cap_v2', ?)").bind(String(n + 10)).run();
   for (let u = 1; u <= n; u++) {
     const filters = Array.from({ length: 1 + Math.floor(r() * 3) }, (_, k) => ({ id: `f${k}`, name: COLS[Math.floor(r() * COLS.length)], max: 50 + Math.floor(r() * 400), market: "portals" }));
     await env.DB.prepare("INSERT OR REPLACE INTO users(uid,status,created_at,data) VALUES (?, 'active', 0, ?)")
       .bind(1000 + u, JSON.stringify({ watch_filters: JSON.stringify(filters), digest: '{"on":false}' })).run();
   }
-  const stat = { cpus: [], fetches: [], cycles: 0, maxQ: 0, sumQ: 0, maxFetch: 0, maxCpu: 0, sumCpu: 0, sent: 0, delays: [], dup: 0 };
+  const stat = { over: [], cpus: [], fetches: [], cycles: 0, maxQ: 0, sumQ: 0, maxFetch: 0, maxCpu: 0, sumCpu: 0, sent: 0, delays: [], dup: 0 };
   const seen = new Map();            // chat|text → count (a card sent twice to one person)
   const born = new Map();            // lot id → minute it appeared
   let t = NOW, lotNo = 0;
@@ -53,7 +53,7 @@ async function run(n, { minutes = Number(process.env.MINUTES ?? 30), perMinute =
       const rep = await job();
       if (rep?.error) stat.errors = (stat.errors ?? 0) + 1;
       const u0 = process.cpuUsage(c0); const cpu = Math.max(0, (u0.user + u0.system) / 1000 - env.DB.meter.ms);     // Worker-side CPU: minus the SQLite stand-in
-      stat.cycles++; const qn = env.DB.meter.calls; stat.maxQ = Math.max(stat.maxQ, qn); stat.sumQ += qn;
+      stat.cycles++; const qn = env.DB.meter.calls; if (qn > 45) stat.over.push(`min${m}:${job.toString().slice(6, 26)}=${qn}`); stat.maxQ = Math.max(stat.maxQ, qn); stat.sumQ += qn;
       stat.maxFetch = Math.max(stat.maxFetch, external); stat.cpus.push(cpu); stat.fetches.push(external);
     }
     globalThis.fetch = base;
@@ -62,7 +62,7 @@ async function run(n, { minutes = Number(process.env.MINUTES ?? 30), perMinute =
   let extra = 0; const left0 = await backlog(env);
   while ((await backlog(env)) > 0 && extra < 600) { extra++; await drain(env, 25, NOW + (minutes + extra) * 60e3).catch(() => 0); }
   const d = stat.delays.sort((a, b) => a - b);
-  return { users: n, invocations: stat.cycles, d1_per_invocation_avg: +(stat.sumQ / stat.cycles).toFixed(1), d1_per_invocation_max: stat.maxQ,
+  return { users: n, invocations: stat.cycles, d1_per_invocation_avg: +(stat.sumQ / stat.cycles).toFixed(1), d1_per_invocation_max: stat.maxQ, d1_over_45: stat.over,
     cpu_ms_median: +med(stat.cpus.slice(4)).toFixed(1), cpu_ms_p95: +pct(stat.cpus.slice(4), .95).toFixed(1), external_requests_max: Math.max(...stat.fetches), cards_sent: stat.sent, backlog_after_run: left0,
     extra_minutes_to_clear: left0 ? extra : 0, delay_min_p50: d[Math.floor(d.length / 2)] ?? 0, delay_min_p95: d[Math.floor(d.length * .95)] ?? 0, duplicates: stat.dup, errors: stat.errors ?? 0 };
 }
