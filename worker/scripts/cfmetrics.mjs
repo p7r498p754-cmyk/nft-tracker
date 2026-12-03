@@ -35,3 +35,9 @@ const qy = await gql(`{ viewer { accounts(filter: {accountTag: "${account}"}) { 
   count dimensions { query databaseId } sum { rowsWritten rowsRead } } } } }`);
 if (qy.errors) console.log("D1 запросы: ошибка:", JSON.stringify(qy.errors.map((e) => e.message)));
 else for (const r of qy.data.viewer.accounts[0].d1QueriesAdaptiveGroups) console.log("sql записано", r.sum.rowsWritten, "вызовов", r.count, "прочитано", r.sum.rowsRead, "|", String(r.dimensions.query).replace(/\s+/g, " ").slice(0, 140));
+
+// Which statements read the most rows (daily read budget: 5 000 000).
+const rd = await gql(`{ viewer { accounts(filter: {accountTag: "${account}"}) { d1QueriesAdaptiveGroups(limit: 8, filter: {${range}}, orderBy: [sum_rowsRead_DESC]) {
+  count dimensions { query } sum { rowsWritten rowsRead } } } } }`);
+if (rd.errors) console.log("D1 чтение: ошибка:", JSON.stringify(rd.errors.map((e) => e.message)));
+else for (const r of rd.data.viewer.accounts[0].d1QueriesAdaptiveGroups) console.log("read строк", r.sum.rowsRead, "вызовов", r.count, "|", String(r.dimensions.query).replace(/\s+/g, " ").slice(0, 140));
