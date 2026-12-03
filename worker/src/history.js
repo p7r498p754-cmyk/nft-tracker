@@ -1,5 +1,5 @@
 // Price history for the Mini App. Floors every scan refresh, sales aggregated hourly into one row per collection per day.
-import { kvGet, kvSet } from "./db.js";
+import { kvGet, kvSet, kvJson, kvSetJson } from "./db.js";
 import { shortName } from "./card.js";
 
 const DAY = 86400e3;
@@ -8,13 +8,19 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.leng
 
 export async function recordFloors(env, map, now) {
   const day = dayOf(now);
-  const rows = Object.entries(map).filter(([, v]) => v > 0);
+  // Only floors that moved since the last write today: most collections do not change every 15 minutes, and every
+  // upsert costs a database write (the free plan allows 100 000 a day).
+  const last = await kvJson(env, "floors_rec", null);
+  const prev = last?.day === day ? last.map ?? {} : {};
+  const rows = Object.entries(map).filter(([k, v]) => v > 0 && prev[k] !== v);
+  if (!rows.length) return;
   for (let i = 0; i < rows.length; i += 50) {
     await env.DB.batch(rows.slice(i, i + 50).map(([k, v]) => env.DB.prepare(
       `INSERT INTO daily(day,k,floor_lo,floor_last) VALUES (?,?,?,?)
        ON CONFLICT(day,k) DO UPDATE SET floor_lo=min(coalesce(floor_lo,excluded.floor_lo),excluded.floor_lo), floor_last=excluded.floor_last`)
       .bind(day, k, v, v)));
   }
+  await kvSetJson(env, "floors_rec", { day, map: { ...prev, ...Object.fromEntries(rows) } });
 }
 
 // Once an hour: today's sales per collection (count, median, lowest, highest).

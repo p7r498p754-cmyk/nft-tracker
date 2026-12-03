@@ -75,7 +75,7 @@ test("/delete removes every trace of the person", async () => {
   assert.ok(await getUser(env, 999));
   await handleUpdate(env, callback("u:del:yes", 999), NOW);
   assert.equal(await getUser(env, 999), null);
-  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM sent_u WHERE uid=999").first()).n, 0);
+  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM sent_v2 WHERE uid=999").first()).n, 0);
 });
 
 test("a person who blocks the bot is switched off, and returns when they write again", async () => {
@@ -114,7 +114,7 @@ test("the owner's single-user data moves into their own row once", async () => {
   await migrateLegacy(env);
   await migrateLegacy(env);
   assert.deepEqual(JSON.parse(await kvGet(forUser(env, OWNER), "watch_filters")), [{ id: "x", name: "Pet Snake" }]);
-  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM sent_u WHERE uid=?").bind(OWNER).first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM sent_v2 WHERE uid=?").bind(OWNER).first()).n, 1);
   assert.equal(await countUsers(env), 1);
 });
 
@@ -418,4 +418,77 @@ test("outbox: after Telegram's 429 the rows wait for retry_after before the next
   limited = false;
   assert.equal(await drain(env, 25, NOW + 31e3), 2);               // after the wait both go out, in order
   assert.equal(await backlog(env), 0);
+});
+
+test("upgrade of a live database: old tables keep working, already-sent lots are not sent again, saved indexes are dropped", async () => {
+  const env = makeEnv({ emptyDB: true, CATALOG: CAT });
+  for (const q of ["CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)", "CREATE TABLE sent (sid TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    "CREATE TABLE sales (sale_key TEXT PRIMARY KEY, gift_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL, backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL)",
+    "CREATE INDEX sales_name ON sales(name, at)",
+    "CREATE TABLE users (uid INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, data TEXT NOT NULL DEFAULT '{}')",
+    "CREATE TABLE sent_u (uid INTEGER NOT NULL, sid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (uid, sid))",
+    "CREATE TABLE outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, payload TEXT NOT NULL, claimed INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)",
+    "CREATE INDEX outbox_claim ON outbox(claimed, id)", "INSERT INTO kv VALUES ('migrated_v2','1')"]) env.DB.raw.exec(q);
+  await env.DB.prepare("INSERT INTO users(uid,status,created_at,data) VALUES (?, 'active', 0, ?)").bind(OWNER, JSON.stringify({ watch_filters: JSON.stringify([{ id: "a", name: "Plush Pepe" }]), digest: '{"on":false}' })).run();
+  env.DB.raw.prepare("INSERT INTO sent_u VALUES (?,?,?)").run(OWNER, "watch:portals:old1:125", Math.floor(NOW / 1000));    // sent before the upgrade
+  const net = mockNetwork({ listings: [action({ id: "old1", minutesAgo: 1 }), action({ id: "new1", minutesAgo: 1 })] });
+  await scan(env, NOW, await fastPortals(env));
+  await drain(env, 25, NOW);
+  const texts = net.sent().map((m) => m.payload.text);
+  assert.equal(texts.length, 1, "only the new lot is sent; the one recorded in the old table is not repeated");
+  assert.equal(env.DB.raw.prepare("SELECT count(*) AS n FROM sent_v2").get().n, 2);
+  const idx = env.DB.raw.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map((r) => r.name);
+  assert.ok(!idx.includes("sales_name") && !idx.includes("outbox_claim"));
+});
+
+test("dead letters: a notification Telegram refuses and an update that keeps failing are written to the journal, not lost silently", async () => {
+  const { enqueue } = await import("../src/outbox.js");
+  const { audit } = await import("../src/audit.js");
+  const env = makeEnv({ CATALOG: CAT });
+  await enqueue(env, OWNER, { text: "card that cannot be delivered" }, NOW);
+  await enqueue(env, OWNER, { text: "card that is fine" }, NOW);
+  globalThis.fetch = async (url, init) => /card that cannot/.test(init?.body ?? "")
+    ? new Response(JSON.stringify({ ok: false, description: "Bad Request: message is too long" }), { status: 400 })
+    : new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+  assert.equal(await drain(env, 25, NOW), 1);
+  assert.equal(await backlog(env), 0);
+  const rows = env.DB.raw.prepare("SELECT kind, uid, reason, payload FROM dead_letters").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, "notification");
+  assert.equal(rows[0].uid, OWNER);
+  assert.match(rows[0].reason, /400/);
+  assert.match(rows[0].payload, /cannot be delivered/);
+  const a = await audit(env, NOW + 1000);
+  assert.equal(a.lost_24h.notification, 1);
+});
+
+test("backup: dump in pages, restore into a separate database, fingerprints match; the SQL form restores too; the endpoint needs the secret", async () => {
+  const { dumpPage, restore, fingerprint, toSql, BACKUP_TABLES } = await import("../src/backup.js");
+  const { backupEndpoint } = await import("../src/miniapp.js");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { SCHEMA } = await import("../src/schema.js");
+  const env = makeEnv({ CATALOG: CAT });
+  await kvSetJson(env, "floors", { at: NOW, map: { a: 1.5 } });
+  await env.DB.prepare("INSERT INTO users(uid,status,created_at,data) VALUES (5,'active',1,?)").bind(JSON.stringify({ note: "it's «ok»" })).run();
+  for (let i = 0; i < 1600; i++) env.DB.raw.prepare("INSERT INTO sales VALUES (?,?,?,?,?,?,?,?)").run("k" + i, "g" + i, "Plush Pepe", "M", "B", "S", i + 1, NOW - i * 1000);
+  const dump = {};
+  for (const t of BACKUP_TABLES) { dump[t] = []; let after = 0; for (;;) { const p = await dumpPage(env, t, after); dump[t].push(...p.rows); if (p.next === null) break; after = p.next; } }
+  assert.equal(dump.sales.length, 1600);                                 // more than one page
+  const mk = () => { const raw = new DatabaseSync(":memory:"); for (const s of SCHEMA) raw.exec(s);
+    return { raw, db: { prepare: (sql) => ({ bind: (...a) => ({ run: async () => raw.prepare(sql).run(...a) }) }), batch: async (st) => { for (const s of st) await s.run(); } } }; };
+  const a = mk();
+  await restore(a.db, dump);
+  const b = mk();
+  b.raw.exec(BACKUP_TABLES.map((t) => toSql(t, dump[t])).join("\n"));
+  for (const t of BACKUP_TABLES) {
+    const want = await fingerprint(dump[t]);
+    assert.equal(await fingerprint(a.raw.prepare(`SELECT rowid AS _rowid, * FROM ${t}`).all()), want, t + " via restore()");
+    assert.equal(await fingerprint(b.raw.prepare(`SELECT rowid AS _rowid, * FROM ${t}`).all()), want, t + " via SQL");
+  }
+  assert.equal(JSON.parse(a.raw.prepare("SELECT data FROM users WHERE uid=5").get().data).note, "it's «ok»");     // quotes and non-ASCII survive
+  const get = (h) => backupEndpoint(new Request("https://w.example/api/backup?t=users", { headers: h }), env);
+  assert.equal((await get({})).status, 403);
+  const secret = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("ingest:" + env.TELEGRAM_BOT_TOKEN)))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  assert.equal((await get({ "x-ingest-secret": secret })).status, 200);
+  assert.equal((await backupEndpoint(new Request("https://w.example/api/backup?t=sent_v2", { headers: { "x-ingest-secret": secret } }), env)).status, 400);
 });

@@ -5,19 +5,24 @@ import { SCHEMA } from "../src/schema.js";
 class Stmt {
   constructor(db, sql, args = [], log = null) { this.db = db; this.sql = sql; this.args = args; this.log = log; }
   bind(...args) { return new Stmt(this.db, this.sql, args, this.log); }
-  async first() { this.log?.push(this.sql); return this.db.prepare(this.sql).get(...this.args) ?? null; }
-  async all() { this.log?.push(this.sql); return { results: this.db.prepare(this.sql).all(...this.args) }; }
-  async run() { this.log?.push(this.sql); const r = this.db.prepare(this.sql).run(...this.args); return { meta: { changes: r.changes } }; }
+  tick() { if (this.db.__meter && !this.db.__meter.batching) this.db.__meter.calls++; }
+  // `ms` = CPU spent inside the SQLite stand-in; real D1 runs elsewhere and costs the Worker no CPU, so load tests subtract it.
+  timed(f) { const m = this.db.__meter; const t = m ? process.cpuUsage() : null; try { return f(); } finally { if (m) { const d = process.cpuUsage(t); m.ms += (d.user + d.system) / 1000; } } }
+  async first() { this.tick(); this.log?.push(this.sql); return this.timed(() => this.db.prepare(this.sql).get(...this.args) ?? null); }
+  async all() { this.tick(); this.log?.push(this.sql); return this.timed(() => ({ results: this.db.prepare(this.sql).all(...this.args) })); }
+  async run() { this.tick(); this.log?.push(this.sql); return this.timed(() => { const r = this.db.prepare(this.sql).run(...this.args); return { meta: { changes: r.changes } }; }); }
 }
 
 export function makeDB({ empty = false } = {}) {
   const db = new DatabaseSync(":memory:");
   if (!empty) for (const s of SCHEMA) db.exec(s);
   const log = [];
+  const meter = { calls: 0, batching: false, ms: 0 };       // D1 API calls: a batch() counts once, however many statements it carries
+  db.__meter = meter;
   return {
-    log, raw: db,
+    log, raw: db, meter,
     prepare: (sql) => new Stmt(db, sql, [], log),
-    batch: async (stmts) => { for (const s of stmts) await s.run(); return []; },
+    batch: async (stmts) => { meter.calls++; meter.batching = true; try { const out = []; for (const s of stmts) { const sql = s.sql.trim().toUpperCase(); out.push(/^(SELECT|WITH)/.test(sql) ? await s.all() : await s.run()); } return out; } finally { meter.batching = false; } },
   };
 }
 

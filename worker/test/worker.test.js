@@ -228,6 +228,10 @@ test("an update that keeps failing is dropped after three deliveries instead of 
   assert.equal((await worker.fetch(req(), env)).status, 500);
   assert.equal((await worker.fetch(req(), env)).status, 200);                   // retry budget spent
   assert.equal((await worker.fetch(req(), env)).status, 200);                   // and it is not processed again
+  const lost = env.DB.raw.prepare("SELECT kind, reason, payload FROM dead_letters").all();   // the loss is journaled, not silent
+  assert.equal(lost.length, 1);
+  assert.equal(lost[0].kind, "update");
+  assert.match(lost[0].payload, /"update_id":20/);
 });
 
 test("status command reports the last cycle", async () => {

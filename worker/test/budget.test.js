@@ -15,13 +15,13 @@ test("a busy scan touches the database a few times, not once per lot", async () 
   const lots = Array.from({ length: 100 }, (_, i) => action({ id: "t" + i, name: "Toy Bear", minutesAgo: 1 }));
   mockNetwork({ listings: lots });
   await kvSetJson(env, "watch_filters", [{ id: "a", name: "Plush Pepe", discount: 30 }]);
-  env.DB.log.length = 0;
+  env.DB.log.length = 0; env.DB.meter.calls = 0;
   await scan(env, NOW, await fastPortals(env));
   const q = env.DB.log;
   assert.equal(q.filter((s) => s.includes("FROM sent WHERE sid")).length, 0, "no lot matched, so no 'already sent' lookups");
   assert.equal(q.filter((s) => /FROM sales WHERE at>/.test(s) && !/GROUP BY/.test(s)).length, 0, "never loads all recent sales");
   assert.equal(q.filter((s) => s.includes("INSERT OR IGNORE INTO catalog")).length, 0, "names the catalog knows are not rewritten");
-  assert.ok(q.length < 50, `too many queries: ${q.length}`);
+  assert.ok(env.DB.meter.calls < 40, `too many database calls: ${env.DB.meter.calls}`);   // free plan: 50 per invocation, a batch counts once
 });
 
 test("a discount filter loads sales of that one collection only, once per scan", async () => {
@@ -33,7 +33,7 @@ test("a discount filter loads sales of that one collection only, once per scan",
   await scan(env, NOW, await fastPortals(env));
   const salesQueries = env.DB.log.filter((s) => s.includes("FROM sales WHERE name=?"));
   assert.equal(salesQueries.length, 1);
-  assert.equal(env.DB.log.filter((s) => s.includes("FROM sent_u WHERE uid")).length, 1);
+  assert.equal(env.DB.log.filter((s) => s.includes("FROM sent_v2 WHERE sid IN")).length, 1);   // "already sent" for everybody in one read
 });
 
 test("unknown names are learned once per instance, then not rewritten", async () => {

@@ -1,0 +1,20 @@
+name: backup-verify
+# Manual, read-only: downloads the live data page by page, restores it into a scratch in-memory database and compares row counts and
+# fingerprints. Prints numbers only (this repository is public: no data is saved or uploaded). A real backup file is made locally:
+#   TELEGRAM_BOT_TOKEN=... node worker/scripts/backup.mjs --save backup.json
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node worker/scripts/backup.mjs --verify
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

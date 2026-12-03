@@ -2,11 +2,15 @@ import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
 import { answerCallback, send } from "./telegram.js";
 import { setStatus } from "./db.js";
-import { miniApp, ingest, auditEndpoint } from "./miniapp.js";
+import { miniApp, ingest, auditEndpoint, backupEndpoint } from "./miniapp.js";
 import { claim, finish, release, isTransient } from "./updates.js";
 import { ensureSchema } from "./db.js";
+import { drain } from "./outbox.js";
 
 export const FRAGMENT_CRON = "1-59/2 * * * *";
+// Third trigger, even minutes: only sends queued messages (its own request budget), so a burst of cards clears about twice as fast.
+export const DRAIN_CRON = "0-58/2 * * * *";
+export const drainOnly = async (env, now = Date.now()) => { await ensureSchema(env); return drain(env, 45, now); };
 
 // When the free database refuses work (daily limit), still tell the person what is going on.
 async function explainOutage(env, update, error) {
@@ -27,6 +31,7 @@ export default {
   // Telegram webhook: instant replies to commands and buttons.
   async fetch(request, env) {
     if (request.method === "GET" && new URL(request.url).pathname === "/api/audit") return auditEndpoint(request, env).catch((e) => new Response(String(e?.message ?? e), { status: 500 }));
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/backup") return backupEndpoint(request, env).catch((e) => new Response(String(e?.message ?? e), { status: 500 }));
     if (request.method === "GET") {
       const page = await miniApp(request, env).catch(() => new Response("error", { status: 500 }));
       if (page) return page;
@@ -58,7 +63,7 @@ export default {
       console.log("update failed:", e?.message ?? e);
       // A temporary failure is answered with 500: Telegram redelivers the same update_id, and `claim` makes sure it runs once.
       if (isTransient(e) && id !== null) {
-        const spent = mine ? await release(env, id, mine.tries).catch(() => false) : false;
+        const spent = mine ? await release(env, id, mine.tries, e?.message ?? e, JSON.stringify(update)).catch(() => false) : false;
         if (!spent) return new Response("retry", { status: 500 });
       }
       await explainOutage(env, update, e);              // permanent failure or retries spent: tell the person, answer 200
@@ -69,7 +74,7 @@ export default {
 
   // Cron triggers: every minute Portals, every second minute Fragment (separate invocations, separate CPU budgets).
   async scheduled(event, env, ctx) {
-    const job = event.cron === FRAGMENT_CRON ? scanFragment(env) : scan(env);
+    const job = event.cron === FRAGMENT_CRON ? scanFragment(env) : event.cron === DRAIN_CRON ? drainOnly(env) : scan(env);
     ctx.waitUntil(job.catch((e) => console.log("scan failed:", e?.message ?? e)));
   },
 };
