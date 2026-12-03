@@ -76,7 +76,7 @@ c.addEventListener("touchstart",mv,{passive:true});c.addEventListener("touchmove
 loadCoin()}
 function coinBack(){try{tg.BackButton.offClick(coinBack);tg.BackButton.hide()}catch(e){}$("cview").hidden=true;$("cview").innerHTML="";cd=null;$("mode").style.display="";$("crypto").hidden=false}
 async function loadCoin(){const my=cd;const want=cp;$("cnote").textContent="";
-try{const d=await api("/api/coinchart?s="+encodeURIComponent(my.sym)+"&p="+want);if(cd!==my||cp!==want)return;cpts=d.pts;cch=-1;drawCoin()}
+try{const d=await api("/api/coinchart?s="+encodeURIComponent(my.sym)+"&p="+want);if(cd!==my||cp!==want)return;cpts=d.pts;cch=-1;drawCoin();$("cnote").textContent=d.est?"Для Stars нет биржи: форма графика повторяет цену TON, масштаб по текущему курсу Stars.":my.sym==="USD"?"ЦБ РФ публикует курс один раз в рабочий день.":""}
 catch(e){if(cd!==my||cp!==want)return;cpts=[];drawCoin();$("cnote").textContent="График недоступен: "+e.message.replace(/^[0-9]+: /,"")}}
 function drawCoin(){const c=$("cc");if(!c)return;const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;const x=c.getContext("2d");x.scale(dpr,dpr);
 const hd=$("cpx"),ch=$("cchg");if(!cpts.length){ch.innerHTML="";x.fillStyle="#8a8f98";x.font="14px sans-serif";x.fillText("Нет данных",W/2-36,H/2);return}

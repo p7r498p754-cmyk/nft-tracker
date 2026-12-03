@@ -159,7 +159,6 @@ async function refreshCollections(env, now) {
     await learn(env, names.map((name) => ({ name })));
     const { gram_rub: g, star_rub: s } = data?.rates ?? {};
     if (g > 0 && s > 0) await kvSetJson(env, "rates", { gram_rub: g, star_rub: s, at: now });
-    if (s > 0) { const h = await kvJson(env, "hist:stars", []); h.push([now, s]); await kvSetJson(env, "hist:stars", h.slice(-1500)); }      // Stars chart accumulates from here
   } catch { /* the catalog also fills from market data */ }
 }
 
