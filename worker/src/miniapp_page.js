@@ -18,6 +18,7 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .tabs{display:flex;gap:6px;margin:4px 0 12px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .price{display:flex;align-items:baseline;gap:10px;margin:2px 0 8px}.price b{font-size:32px;letter-spacing:-.5px}.price span{font-weight:600}.up{color:var(--up)}.down{color:var(--down)}
 .chart{position:relative;background:var(--card);border-radius:18px;padding:8px}canvas{width:100%;height:250px;display:block;touch-action:none}.tip{position:absolute;top:8px;left:12px;font-size:12px;color:var(--hint)}
+.coin{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--card);margin-bottom:8px;animation:in .35s both}.coin .ic{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff;flex:none}.coin .t{flex:1}.coin .t span{display:block;color:var(--hint);font-size:12px}.coin .p{text-align:right;font-weight:600}.coin .p small{display:block;font-size:12px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--hint);padding:6px 8px 0}.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .anim{width:150px;height:150px;margin:0 auto 10px;border-radius:24px;background:var(--card);overflow:hidden;position:relative}.anim img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.anim svg{position:relative}.anim:empty{display:none}.acap{text-align:center;color:var(--hint);font-size:12px;margin:-4px 0 10px;min-height:0}
 .th{width:44px;height:44px;border-radius:12px;background:var(--card) center/cover;flex:none;display:grid;place-items:center;color:var(--hint);font-size:18px;overflow:hidden}.th img{width:100%;height:100%;object-fit:cover}.opt .l{display:flex;align-items:center;gap:12px}
@@ -30,13 +31,25 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .empty{text-align:center;color:var(--hint);padding:30px 0}.empty big{display:block;font-size:42px;animation:float 3s ease-in-out infinite}
 </style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
-<div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
-<div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
+<div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
+<div id="crypto" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
 const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("secondary_bg_color")}catch(e){}
 const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols=[],cur=null,per="all",cur_="GRAM",rate=null,sortBy="name",lotsAt=null,hover=-1,last_d=null,pts=[],fls=[],prog=1,anim=0;
+let tab="cols";
+function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();tab=k;modeChips();$("home").hidden=k!=="cols";$("crypto").hidden=k!=="crypto";if(k==="crypto")loadCrypto()};m.append(b)})}
+async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
+try{const d=await api("/api/crypto");const rows=[];
+if(d.gram_rub)rows.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub,usd:null,chg:null});if(d.star_rub)rows.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,usd:null,chg:null});
+rows.push(...d.rows);el.innerHTML="";
+if(!rows.length){el.innerHTML='<div class="empty"><big>💱</big>Курсы ещё не загружены. Загляните через пару минут.</div>';return}
+rows.forEach((r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
+const ch=r.chg==null?"":'<small class="'+(r.chg>=0?"up":"down")+'">'+(r.chg>=0?"▲ +":"▼ ")+r.chg+"% за сутки</small>";
+x.innerHTML='<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+'</div><div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)});
+const n=document.createElement("div");n.className="note";n.textContent="Курсы: CoinGecko"+(d.at?", обновлено "+new Date(d.at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"}):"")+". GRAM и Stars — по курсу StarPrice.";el.append(n)}
+catch(e){el.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить курсы ('+e.message+')</div>'}}
 const L={all:"Всё время","24h":"24 ч","7d":"7 дн","14d":"14 дн","30d":"30 дн","90d":"90 дн","1y":"Год"};
 const SORTS={name:"А–Я",fl:"💰 Дороже",up:"🔥 Растут",down:"📉 Падают",lots:"📦 Больше лотов"};
 const hue=s=>{let h=0;for(const ch of s)h=(h*31+ch.charCodeAt(0))%360;return h};
@@ -59,7 +72,7 @@ rows.forEach((c,i)=>{const d=document.createElement("div");d.className="row";d.s
 const ch=c.chg==null?"":'<small class="'+(c.chg>=0?"up":"down")+'">'+(c.chg>=0?"▲ +":"▼ ")+c.chg+"%</small>";
 d.innerHTML=av(c)+'<div class="t"><b>'+c.name+'</b><span class="lots">'+lotsLine(c)+'</span></div><div class="p">'+(c.floor?money(c.floor):"")+ch+'</div>';
 d.onclick=()=>{haptic();pick(c)};$("list").append(d)})}
-function show(v){$("home").hidden=v;$("view").hidden=!v;$("title").textContent=v?cur.name:"Аналитика цен";$("sub").textContent=v?"Цены в "+(cur_==="STARS"?"Stars":"GRAM")+" · история копится ежедневно":"Цены подарков Telegram: Portals и Fragment";
+function show(v){$("mode").style.display=v?"none":"";$("crypto").hidden=v||tab!=="crypto";$("home").hidden=v||tab!=="cols";$("view").hidden=!v;$("title").textContent=v?cur.name:"Аналитика цен";$("sub").textContent=v?"Цены в "+(cur_==="STARS"?"Stars":"GRAM")+" · история копится ежедневно":"Цены подарков Telegram: Portals и Fragment";
 try{if(v){tg.BackButton.show();tg.BackButton.onClick(back)}else tg.BackButton.hide()}catch(e){}}
 function back(){show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML="";$("acap").textContent=""}}
 function curs(){$("cur").innerHTML="";["GRAM","STARS"].forEach(x=>{const b=document.createElement("button");b.textContent=x==="GRAM"?"GRAM":"⭐ Stars";b.className=x===cur_?"on":"";b.disabled=x==="STARS"&&!rate;b.onclick=()=>{haptic();cur_=x;curs();redraw()};$("cur").append(b)})}
@@ -129,6 +142,6 @@ const touch=e=>{const c=$("c"),b=c.getBoundingClientRect(),x=(e.touches?e.touche
 const t=pts[0].t+(x-8)/(b.width-16)*(pts[pts.length-1].t-pts[0].t);let bi=0;pts.forEach((p,i)=>{if(Math.abs(p.t-t)<Math.abs(pts[bi].t-t))bi=i});if(bi!==hover){hover=bi;draw()}};
 ["touchstart","touchmove","mousemove"].forEach(ev=>$("c").addEventListener(ev,touch,{passive:true}));
 $("c").addEventListener("touchend",()=>{hover=-1;draw()});$("c").addEventListener("mouseleave",()=>{hover=-1;draw()});
-$("q").oninput=list;sortChips();
+$("q").oninput=list;sortChips();modeChips();
 api("/api/collections").then(d=>{cols=d.collections;rate=d.rate;lotsAt=d.lots_at;list()}).catch(e=>{$("list").innerHTML='<div class="empty"><big>🔒</big>Откройте приложение из бота в Telegram.<br><small>'+e.message+'</small></div>'});
 </script></body></html>`;

@@ -97,6 +97,23 @@ async function refreshFloors(env, portals, now) {
   } catch { /* cards simply omit the floor */ }
 }
 
+// Crypto rates for the Mini App's "Курсы" tab, every 5 minutes, best effort (CoinGecko public API, no key).
+export const COINS = [["bitcoin", "BTC", "Bitcoin"], ["ethereum", "ETH", "Ethereum"], ["the-open-network", "TON", "Toncoin"], ["tether", "USDT", "Tether"],
+  ["solana", "SOL", "Solana"], ["binancecoin", "BNB", "BNB"], ["ripple", "XRP", "XRP"], ["dogecoin", "DOGE", "Dogecoin"]];
+export async function refreshCrypto(env, now) {
+  const saved = await kvJson(env, "crypto", null);
+  if (saved?.at && now - saved.at < 5 * 60e3) return;
+  try {
+    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${COINS.map((c) => c[0]).join(",")}&vs_currencies=usd,rub&include_24hr_change=true`,
+      { headers: { accept: "application/json" } });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const rows = COINS.map(([id, sym, name]) => ({ sym, name, usd: Number(data?.[id]?.usd), rub: Number(data?.[id]?.rub), chg: Number(data?.[id]?.usd_24h_change) }))
+      .filter((r) => r.usd > 0).map((r) => ({ ...r, rub: r.rub > 0 ? r.rub : null, chg: Number.isFinite(r.chg) ? Math.round(r.chg * 100) / 100 : null }));
+    if (rows.length) await kvSetJson(env, "crypto", { at: now, rows });
+  } catch { /* the tab keeps showing the last rates, marked with their age */ }
+}
+
 async function refreshCollections(env, now) {
   if (now - Number(await kvGet(env, "collections_at", "0")) < 6 * 3600e3) return;
   await kvSet(env, "collections_at", now);
@@ -132,6 +149,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     await learnThumbs(env, listings);
     await refreshCollections(env, now);
     await refreshFloors(env, portals, now);
+    await refreshCrypto(env, now);
     await recordSales(env, now).catch(() => {});
     const shared = sharedPortals(portals);
     const load = salesLoader(env, now);
