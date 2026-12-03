@@ -309,7 +309,7 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   assert.equal(d.rows[0].img, "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png");
   assert.equal(d.rows[1].img, null);                         // pictures only from CoinGecko's own hosts
   assert.equal(d.usd_rub, 80);
-  assert.deepEqual(d.fiat.map((f) => [f.code, f.rub, f.chg]), [["USD", 80, 2.56], ["KZT", 0.16, 0]]);
+  assert.deepEqual(d.fiat.map((f) => [f.code, f.rub, f.chg]), [["USD", 80, 2.56]]);   // only the dollar, no other countries' currencies
 });
 
 test("rates: when CoinGecko is empty or down the Coinpaprika fallback fills the coins and the reason is recorded", async () => {

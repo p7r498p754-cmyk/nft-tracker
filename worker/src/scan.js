@@ -98,8 +98,8 @@ async function refreshFloors(env, portals, now) {
 }
 
 // Rates for the Mini App's "Курсы" tab, every 5 minutes, best effort: coins from CoinGecko (top by market cap, with logos),
-// fiat from the Bank of Russia daily rates. Each source keeps its last good values if it fails.
-export const FIAT = [["USD", "Доллар США"], ["EUR", "Евро"], ["CNY", "Юань"], ["GBP", "Фунт стерлингов"], ["KZT", "Тенге"], ["UAH", "Гривна"], ["BYN", "Белорусский рубль"], ["TRY", "Турецкая лира"]];
+// the dollar rate from the Bank of Russia daily rates. Each source keeps its last good values if it fails.
+export const FIAT = [["USD", "Доллар США"]];
 const imgOk = (u) => (typeof u === "string" && /^https:\/\/(coin-images\.coingecko\.com|assets\.coingecko\.com|static\.coinpaprika\.com)\//.test(u) ? u : null);
 export async function refreshCrypto(env, now) {
   const saved = (await kvJson(env, "crypto", null)) ?? {};
