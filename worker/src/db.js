@@ -12,6 +12,45 @@ export function ensureSchema(env) {
   return ready.get(env.DB);
 }
 
+// ---- scan-scoped batching ----
+// A free-plan invocation may make only ~50 database calls. During a scan, writes are collected (groups stay together, so a card
+// and its "already sent" mark are saved atomically) and sent in a few batch() calls; global settings and "already sent" marks
+// are read once. `scanEnv` returns a view of the env with these helpers switched on; without it every call runs immediately.
+export function scanEnv(env) {
+  const e = Object.create(env);
+  e._wb = []; e._gc = new Map(); e._sc = new Map(); e._sent = null;
+  return e;
+}
+// Run (or, inside a scan, collect) a group of write statements that must be saved together.
+export async function write(env, ...stmts) {
+  if (env._wb) { env._wb.push(stmts); return; }
+  if (stmts.length === 1) await stmts[0].run(); else await env.DB.batch(stmts);
+}
+export async function flushWrites(env, chunk = 90) {
+  const groups = env._wb ?? [];
+  env._wb = [];
+  let cur = [];
+  const out = [];
+  for (const g of groups) { if (cur.length + g.length > chunk && cur.length) { out.push(cur); cur = []; } cur.push(...g); }
+  if (cur.length) out.push(cur);
+  for (const part of out) await env.DB.batch(part);
+  return out.length;
+}
+// Which (user, lot) pairs were already sent: one indexed read for the whole scan instead of one per user.
+export async function preloadSent(env, sids) {
+  const map = new Map();
+  const list = [...new Set(sids)];
+  for (let i = 0; i < list.length; i += 90) {
+    const part = list.slice(i, i + 90);
+    for (const r of (await env.DB.prepare(`SELECT uid, sid FROM sent_v2 WHERE sid IN (${part.map(() => "?").join(",")})`).bind(...part).all()).results) {
+      if (!map.has(r.sid)) map.set(r.sid, new Set());
+      map.get(r.sid).add(r.uid);
+    }
+  }
+  env._sent = map;
+  return map;
+}
+
 // Keys that belong to one user. Everything else (floors, rates, recent listings, cycle status, ...) is global.
 const USER_KEY = /^(watch_filters|watch_draft|await|muted|quiet|tz|digest|digest_day|price_alerts|night|pause_until|active|sent_log|fragment_init|cap_notice|link_template)$/;
 const SIDE_KEY = /^watch_list:/;
@@ -41,7 +80,9 @@ export async function kvGet(env, key, dflt = null) {
     const row = await env.DB.prepare("SELECT json_extract(data, ?) AS v FROM users WHERE uid=?").bind(path(key), uidOf(env)).first();
     return row && row.v !== null && row.v !== undefined ? String(row.v) : dflt;
   }
+  if (env._gc?.has(key)) { const v = env._gc.get(key); return v === null ? dflt : v; }
   const row = await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind(key).first();
+  env._gc?.set(key, row ? row.v : null);
   return row ? row.v : dflt;
 }
 
@@ -55,13 +96,13 @@ export async function kvSet(env, key, value) {
   }
   if (USER_KEY.test(key)) {
     const uid = uidOf(env);
-    await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO users(uid, status, created_at, data) VALUES (?, 'active', ?, '{}')").bind(uid, Date.now()),
-      env.DB.prepare("UPDATE users SET data = json_set(data, ?, ?) WHERE uid=?").bind(path(key), String(value), uid),
-    ]);
     if (env._cache) env._cache[key] = String(value);
+    await write(env,
+      env.DB.prepare("INSERT OR IGNORE INTO users(uid, status, created_at, data) VALUES (?, 'active', ?, '{}')").bind(uid, Date.now()),
+      env.DB.prepare("UPDATE users SET data = json_set(data, ?, ?) WHERE uid=?").bind(path(key), String(value), uid));
     return;
   }
+  env._gc?.set(key, String(value));
   await env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")
     .bind(key, String(value)).run();
 }
@@ -79,16 +120,17 @@ export const kvSetJson = (env, key, value) => kvSet(env, key, JSON.stringify(val
 
 // ---- delivery bookkeeping (per user) ------------------------------------------------------------
 export async function wasSent(env, sid) {
-  return (await env.DB.prepare("SELECT 1 AS x FROM sent_u WHERE uid=? AND sid=?").bind(uidOf(env), sid).first()) !== null;
+  return (await env.DB.prepare("SELECT 1 AS x FROM sent_v2 WHERE sid=? AND uid=?").bind(sid, uidOf(env)).first()) !== null;
 }
 
 // Which of these sids were already sent to this user: one indexed query per 50 instead of one per lot.
 export async function sentSet(env, sids) {
   const out = new Set();
+  if (env._sent) { const me = uidOf(env); for (const sid of sids) if (env._sent.get(sid)?.has(me)) out.add(sid); return out; }   // preloaded for the scan
   const list = [...new Set(sids)];
   for (let i = 0; i < list.length; i += 50) {
     const part = list.slice(i, i + 50);
-    const rows = (await env.DB.prepare(`SELECT sid FROM sent_u WHERE uid=? AND sid IN (${part.map(() => "?").join(",")})`)
+    const rows = (await env.DB.prepare(`SELECT sid FROM sent_v2 WHERE uid=? AND sid IN (${part.map(() => "?").join(",")})`)
       .bind(uidOf(env), ...part).all()).results;
     for (const r of rows) out.add(r.sid);
   }
@@ -96,7 +138,8 @@ export async function sentSet(env, sids) {
 }
 
 export async function markSent(env, sid, now) {
-  await env.DB.prepare("INSERT OR IGNORE INTO sent_u(uid,sid,at) VALUES(?,?,?)").bind(uidOf(env), sid, Math.floor(now / 1000)).run();
+  if (env._sent) { if (!env._sent.has(sid)) env._sent.set(sid, new Set()); env._sent.get(sid).add(uidOf(env)); }
+  await write(env, env.DB.prepare("INSERT OR IGNORE INTO sent_v2(sid,uid,at) VALUES(?,?,?)").bind(sid, uidOf(env), Math.floor(now / 1000)));
 }
 
 // ---- users ------------------------------------------------------------------------------------------
@@ -120,13 +163,17 @@ export async function deleteUser(env, uid) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM users WHERE uid=?").bind(id),
     env.DB.prepare("DELETE FROM uside WHERE uid=?").bind(id),
-    env.DB.prepare("DELETE FROM sent_u WHERE uid=?").bind(id),
+    env.DB.prepare("DELETE FROM sent_v2 WHERE uid=?").bind(id),
     env.DB.prepare("DELETE FROM outbox WHERE uid=?").bind(id),
   ]);
 }
 
 // One-time move of the single-user data (global kv + `sent`) into the owner's user row.
 export async function migrateLegacy(env) {
+  if (await kvGet(env, "sent_v2", "") !== "1") {            // one-time copy into the new "already sent" table (recent rows only, nothing is resent)
+    await env.DB.prepare("INSERT OR IGNORE INTO sent_v2(sid,uid,at) SELECT sid, uid, at FROM sent_u").run().catch(() => {});
+    await kvSet(env, "sent_v2", "1");
+  }
   if (await kvGet(env, "migrated_v2", "") === "1") return;
   const owner = Number(env.OWNER_CHAT_ID);
   if (owner) {
@@ -136,7 +183,7 @@ export async function migrateLegacy(env) {
     await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO users(uid, status, created_at, data) VALUES (?, 'active', ?, '{}')").bind(owner, Date.now()),
       env.DB.prepare("UPDATE users SET data = json_patch(?, data) WHERE uid=?").bind(JSON.stringify(data), owner),   // existing per-user values win
-      env.DB.prepare("INSERT OR IGNORE INTO sent_u(uid,sid,at) SELECT ?, sid, at FROM sent").bind(owner),
+      env.DB.prepare("INSERT OR IGNORE INTO sent_v2(sid,uid,at) SELECT sid, ?, at FROM sent").bind(owner),
     ]);
   }
   await kvSet(env, "migrated_v2", "1");

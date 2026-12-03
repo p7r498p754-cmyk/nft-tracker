@@ -69,12 +69,15 @@ export async function audit(env, now = Date.now()) {
   if (cu.error) bad("График доллара не работает: " + cu.error);
   if (!cr?.at) bad("Курсы для вкладки «Курсы» ни разу не обновлялись");
   else { if (cr.err_coins) bad("Криптовалюты не загрузились: " + cr.err_coins); if (cr.err_fiat) bad("Курсы валют ЦБ не загрузились: " + cr.err_fiat); }
+  const dl = await q(env, "SELECT kind, count(*) AS n, max(at) AS last FROM dead_letters WHERE at>? GROUP BY kind", now - 86400e3);
+  out.lost_24h = Object.fromEntries(dl.map((r) => [r.kind, r.n]));                    // finally lost notifications / commands (journal table dead_letters)
+  if (dl.some((r) => r.n >= 5)) bad("За сутки окончательно потеряно сообщений: " + dl.map((r) => `${r.kind} ${r.n}`).join(", ") + " (таблица dead_letters)");
   const u = await q(env, "SELECT status, count(*) AS n FROM users GROUP BY status");
   out.users = Object.fromEntries(u.map((r) => [r.status, r.n]));
   const ob = await one(env, "SELECT count(*) AS n, min(at) AS oldest FROM outbox");
   out.outbox = { waiting: ob.n, oldest: age(ob.oldest) };
   if (ob.n > 200) bad("Очередь отправки растёт: " + ob.n);
-  const sent = await one(env, "SELECT count(*) AS n FROM sent_u");
+  const sent = await one(env, "SELECT count(*) AS n FROM sent_v2");
   out.sent_rows = sent.n;
   out.samples = [...known].slice(0, 6).map((k) => ({ k, floor: floors?.map?.[k] ?? null, portals_lots: listed.portals?.[k] ?? null, fragment_lots: listed.fragment?.[k] ?? null }));
   return out;

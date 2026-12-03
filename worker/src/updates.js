@@ -17,8 +17,12 @@ export async function claim(env, id, now = Date.now()) {
 export const finish = (env, id) => env.DB.prepare("UPDATE updates_seen SET done=1 WHERE id=?").bind(id).run();
 
 // Give the update back for Telegram's retry. Returns true when the retry budget is spent (answer 200 and stop).
-export async function release(env, id, tries) {
-  if (tries + 1 >= MAX_TRIES) { await finish(env, id); return true; }
+export async function release(env, id, tries, why = "", payload = "") {
+  if (tries + 1 >= MAX_TRIES) {
+    await env.DB.batch([env.DB.prepare("UPDATE updates_seen SET done=1 WHERE id=?").bind(id),
+      env.DB.prepare("INSERT INTO dead_letters(at, kind, uid, reason, payload) VALUES (?,?,?,?,?)").bind(Date.now(), "update", null, String(why).slice(0, 200), String(payload).slice(0, 600))]);
+    return true;
+  }
   await env.DB.prepare("UPDATE updates_seen SET at=0, tries=tries+1 WHERE id=?").bind(id).run();
   return false;
 }

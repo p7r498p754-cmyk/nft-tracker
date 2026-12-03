@@ -76,6 +76,19 @@ export async function auditEndpoint(request, env, now = Date.now()) {
   return new Response(JSON.stringify(await audit(env, now), null, 1), { headers: { "content-type": "application/json" } });
 }
 
+// Read-only, one page of one table per request (see backup.js). Same secret as the audit.
+export async function backupEndpoint(request, env) {
+  const enc = new TextEncoder();
+  const want = hex(await crypto.subtle.digest("SHA-256", enc.encode("ingest:" + env.TELEGRAM_BOT_TOKEN)));
+  const got = String(request.headers.get("x-ingest-secret") ?? "");
+  if (got.length !== want.length || ![...want].every((c, i) => c === got[i])) return new Response("forbidden", { status: 403 });
+  await ensureSchema(env);
+  const { dumpPage } = await import("./backup.js");
+  const u = new URL(request.url);
+  try { return new Response(JSON.stringify(await dumpPage(env, String(u.searchParams.get("t") ?? ""), u.searchParams.get("after"))), { headers: { "content-type": "application/json", "cache-control": "no-store" } }); }
+  catch (e) { return new Response(String(e?.message ?? e), { status: 400 }); }
+}
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export async function miniApp(request, env, now = Date.now()) {

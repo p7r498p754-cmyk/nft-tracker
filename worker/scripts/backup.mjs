@@ -1,0 +1,45 @@
+// Backup of the live data, and a proof that it can be restored.
+//   node scripts/backup.mjs --verify              restore into a scratch in-memory database and compare row counts and fingerprints (prints numbers only)
+//   node scripts/backup.mjs --save backup.json    also write the dump to a file (personal data: keep it private, do not commit)
+//   node scripts/backup.mjs --sql restore.sql     also write plain SQL; to restore for real: wrangler d1 execute nft-tracker --file restore.sql
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { BACKUP_TABLES, restore, fingerprint, toSql } from "../src/backup.js";
+import { SCHEMA } from "../src/schema.js";
+
+const token = process.env.TELEGRAM_BOT_TOKEN;
+const arg = (n) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] ?? true : null; };
+const info = await (await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`)).json();
+const base = String(info.result?.url ?? "").replace(/\/$/, "");
+const headers = { "x-ingest-secret": createHash("sha256").update("ingest:" + token).digest("hex") };
+const dump = {}, totals = {};
+for (const t of BACKUP_TABLES) {
+  dump[t] = []; let after = 0;
+  for (;;) {
+    const res = await fetch(`${base}/api/backup?t=${t}&after=${after}`, { headers });
+    if (!res.ok) throw new Error(`${t}: HTTP ${res.status} ${await res.text()}`);
+    const page = await res.json();
+    if (page.total !== null) totals[t] = page.total;
+    dump[t].push(...page.rows);
+    if (page.next === null) break;
+    after = page.next;
+  }
+}
+if (arg("--save")) writeFileSync(arg("--save"), JSON.stringify(dump));
+if (arg("--sql")) writeFileSync(arg("--sql"), BACKUP_TABLES.map((t) => toSql(t, dump[t])).join("\n"));
+if (arg("--verify")) {
+  const raw = new DatabaseSync(":memory:");                       // the separate scratch database
+  for (const s of SCHEMA) raw.exec(s);
+  const db = { prepare: (sql) => ({ bind: (...a) => ({ run: async () => raw.prepare(sql).run(...a) }) }), batch: async (st) => { for (const s of st) await s.run(); } };
+  await restore(db, dump);
+  let ok = true;
+  for (const t of BACKUP_TABLES) {
+    const back = raw.prepare(`SELECT rowid AS _rowid, * FROM ${t}`).all();
+    const same = (await fingerprint(back)) === (await fingerprint(dump[t])) && back.length === totals[t];
+    ok &&= same;
+    console.log(`${same ? "OK " : "!! "} ${t}: источник ${totals[t]}, скачано ${dump[t].length}, восстановлено ${back.length}`);
+  }
+  console.log(ok ? "ВОССТАНОВЛЕНИЕ ПРОШЛО УСПЕШНО: все таблицы совпали" : "ВОССТАНОВЛЕНИЕ НЕ СОВПАЛО");
+  process.exit(ok ? 0 : 1);
+}

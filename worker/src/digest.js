@@ -17,9 +17,9 @@ export const digestCfg = async (env) => {
 const saveCfg = (env, cfg) => kvSetJson(env, "digest", cfg);
 
 // Delivery log for the "alerts sent" line: timestamps of the last 48 hours.
-export async function logSent(env, now) {
+export async function logSent(env, now, count = 1) {
   const log = (await kvJson(env, "sent_log", [])).filter((t) => now - t < 2 * DAY);
-  log.push(now);
+  for (let i = 0; i < count; i++) log.push(now);
   await kvSetJson(env, "sent_log", log.slice(-500));
 }
 

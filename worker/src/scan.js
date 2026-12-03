@@ -1,5 +1,5 @@
 // One monitoring cycle, run by the cron trigger every minute.
-import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, migrateLegacy, markSent } from "./db.js";
+import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, migrateLegacy, markSent, scanEnv, flushWrites, preloadSent } from "./db.js";
 import { drain } from "./outbox.js";
 import { shortName } from "./card.js";
 import { recordFloors, recordSales } from "./history.js";
@@ -29,6 +29,36 @@ async function addSales(env, sold) {
 export const salesLoader = salesByModel;
 
 const MAX_USERS_PER_CYCLE = 400;
+
+// One parse per person per scan. `idle` = nothing to do for them this minute: no filter name matches any lot on the page, no stashed
+// night lots, no price alerts, and today's summary was already sent (or is switched off). Idle people cost almost no CPU.
+function inspect(u, events, now) {
+  let d; try { d = typeof u.data === "string" ? JSON.parse(u.data) : u.data; } catch { d = null; }
+  if (!d || typeof d !== "object") d = {};
+  let f = []; try { f = JSON.parse(d.watch_filters ?? "[]"); } catch { /* none */ }
+  if (!Array.isArray(f)) f = [];
+  const live = f.filter((x) => x && !x.paused);
+  let digestOn = true, hour = 9;
+  try { const c = JSON.parse(d.digest ?? "null"); if (c) { digestOn = c.on !== false; if (Number.isInteger(c.hour) && c.hour >= 0 && c.hour < 24) hour = c.hour; } } catch { /* defaults */ }
+  const tzRaw = d.tz === undefined || d.tz === null || d.tz === "" ? NaN : Number(d.tz);
+  const tz = Number.isInteger(tzRaw) && tzRaw >= -12 && tzRaw <= 14 ? tzRaw : 6;
+  const local = new Date(now + tz * 3600e3);
+  const digestDue = digestOn && local.getUTCHours() >= hour && local.getUTCHours() < 23 && d.digest_day !== local.toISOString().slice(0, 10);
+  const any = live.some((x) => !x.name);
+  const names = new Set(live.filter((x) => x.name).map((x) => String(x.name).trim().toLowerCase()));
+  const hit = any || events.some((ev) => names.has(String(ev.name ?? "").trim().toLowerCase()));
+  const nightLots = d.night && d.night !== "[]";
+  const alerts = d.price_alerts && d.price_alerts !== "[]";
+  return { u, d, live, any, names, hit, idle: !hit && !nightLots && !alerts && !digestDue };
+}
+
+// Lots that at least one person's filter could match (by collection name), so the "already sent" read covers only those.
+function candidateSids(people, events) {
+  let any = false;
+  const names = new Set();
+  for (const p of people) { if (p.any) any = true; for (const n of p.names) names.add(n); }
+  return events.filter((ev) => any || names.has(String(ev.name ?? "").trim().toLowerCase())).map(sidOf);
+}
 const wanted = (data, market) => {
   let d; try { d = typeof data === "string" ? JSON.parse(data) : data; } catch { return false; }
   if (!d || d.active === "0") return false;
@@ -77,7 +107,9 @@ async function prune(env, now) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sales WHERE at<?").bind(cutoff),
     env.DB.prepare("DELETE FROM sent WHERE at<?").bind(Math.floor(cutoff / 1000)),
-    env.DB.prepare("DELETE FROM updates_seen WHERE done=1 AND at<?").bind(now - 3 * DAY),      // handled Telegram updates: only recent ones matter
+    env.DB.prepare("DELETE FROM updates_seen WHERE done=1 AND at<?").bind(now - 3 * DAY),
+    env.DB.prepare("DELETE FROM sent_v2 WHERE at<?").bind(Math.floor((now - 7 * DAY) / 1000)),            // a lot older than a week is never offered again
+    env.DB.prepare("DELETE FROM dead_letters WHERE at<?").bind(now - 30 * DAY),      // handled Telegram updates: only recent ones matter
   ]);
   const n = (await env.DB.prepare("SELECT count(*) AS n FROM sales").first()).n;     // once per 6 hours, shown in /status
   await kvSetJson(env, "sales_count", { n, at: now });
@@ -199,8 +231,12 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
       return memo.get(k);
     };
     let failed = false;
-    for (const u of (await activeUsers(env)).slice(0, MAX_USERS_PER_CYCLE)) {
-      const ue = forUser(env, u.uid, u.data);
+    const people = (await activeUsers(env)).slice(0, MAX_USERS_PER_CYCLE).map((u) => inspect(u, listings, now));
+    const senv = scanEnv(env);                                      // writes are collected and saved in a few batches below
+    await preloadSent(senv, candidateSids(people, listings));
+    for (const { u, d, idle, live } of people) {
+      if (idle && d.active !== "0" && !d.pause_until) continue;       // nothing to do for this person this minute
+      const ue = forUser(senv, u.uid, d);
       try {
         const paused = (await watch_paused(ue, now)) || (await isQuiet(ue, now));
         if (!(await watch_paused(ue, now))) await flushNight(ue, shared, now, u.uid).catch(() => {});
@@ -209,7 +245,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
           await checkAlerts(ue, now, u.uid).catch(() => {});
           await maybeDigest(ue, shared, now, u.uid).catch(() => {});
         }
-        if (!wanted(u.data, "portals")) continue;
+        if (!live.length) continue;                                   // no active filter (same as before: only Fragment-only people are caught by `wanted`)
         const out = await runWatch(ue, shared, listings, salesFor, now, u.uid);
         rep.sent += out.sent;
         if (out.error) { rep.error = out.error; failed = true; }
@@ -218,6 +254,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
         console.log("user", u.uid, "failed:", e?.message ?? e);
       }
     }
+    try { await flushWrites(senv); } catch (e) { rep.error = "Сохранение карточек: " + (e?.message ?? e); failed = true; }
     rep.delivered = await drain(env, 25, now).catch(() => 0);
     const newest = Math.max(0, ...listings.filter((e) => e.at <= now).map((e) => e.at));
     if (!portals.truncated && !failed && newest >= since) await kvSet(env, "last_listing_at", newest);
@@ -259,8 +296,10 @@ export async function scanFragment(env, now = Date.now(), listFn = fragment.list
       if (!memo.has(k)) memo.set(k, await load(name, model));
       return memo.get(k);
     };
+    const senv = scanEnv(env);
+    await preloadSent(senv, candidateSids(users.map((u) => inspect(u, events, now)), events));
     for (const u of users) {
-      const ue = forUser(env, u.uid, u.data);
+      const ue = forUser(senv, u.uid, u.data);
       if ((await kvGet(ue, "active", "1")) !== "1") continue;
       const first = (await kvGet(ue, "fragment_init", "0")) !== "1";
       const out = await runWatch(ue, null, events, salesFor, now, u.uid, { silent: first });
@@ -271,7 +310,8 @@ export async function scanFragment(env, now = Date.now(), listFn = fragment.list
       }
       if (out.error) rep.error = out.error;
     }
-    rep.delivered = await drain(env, 25, now).catch(() => 0);
+    try { await flushWrites(senv); } catch (e) { rep.error = "Сохранение карточек: " + (e?.message ?? e); }
+    rep.delivered = await drain(env, 30, now).catch(() => 0);
   } catch (e) {
     rep.error = e?.message ?? String(e);
   }

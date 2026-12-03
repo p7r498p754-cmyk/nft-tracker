@@ -90,13 +90,14 @@ export const cardKeyboard = (ev, template = DEFAULT_LINK) => [
 ];
 
 // Context shown on the card: exchange rates, collection floor and an estimate from recorded sales.
-export async function context(env, ev, now) {
+export async function context(env, ev, now, salesRows = null) {
   const [rates, floors] = await Promise.all([kvJson(env, "rates", null), kvJson(env, "floors", null)]);
   const ctx = { rates, now, floor: floors?.map?.[shortName(ev.name)] ?? null, estimate: null };
   try {
-    const rows = (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE name=? AND at>? LIMIT 2000")
-      .bind(ev.name, now - 14 * 86400e3).all()).results;
-    const sales = rows.map((r) => ({ id: r.gift_id, name: r.name, model: r.model, backdrop: r.backdrop, symbol: r.symbol, price: r.price, at: r.at }));
+    // The estimate needs sales of the same collection AND model (both tiers); callers that already loaded them pass them in.
+    const rows = salesRows ?? (ev.model ? (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE name=? AND model=? AND at>? LIMIT 600")
+      .bind(ev.name, ev.model, now - 14 * 86400e3).all()).results : []);
+    const sales = rows.map((r) => (r.gift_id !== undefined ? { id: r.gift_id, name: r.name, model: r.model, backdrop: r.backdrop, symbol: r.symbol, price: r.price, at: r.at } : r));
     ctx.estimate = estimate({ ...ev, at: Math.max(ev.at ?? now, now) }, sales, now);
   } catch { /* the card is fine without an estimate */ }
   return ctx;
