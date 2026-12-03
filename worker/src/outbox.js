@@ -7,9 +7,9 @@ const CLAIM_MS = 60e3;     // a batch claimed by a crashed or slow invocation is
 const MAX_ATTEMPTS = 3;
 
 // msg: { text, keyboard?, preview? (t.me/nft link shown above the text) }
-export async function enqueue(env, chat, msg, now = Date.now()) {
-  await write(env, env.DB.prepare("INSERT INTO outbox(uid, payload, at) VALUES (?,?,?)")
-    .bind(Number(chat ?? uidOf(env)), JSON.stringify(msg), now));
+export async function enqueue(env, chat, msg, now = Date.now(), prio = 0) {     // prio 1 = PREMIUM: goes out first
+  await write(env, env.DB.prepare("INSERT INTO outbox(uid, payload, at, prio) VALUES (?,?,?,?)")
+    .bind(Number(chat ?? uidOf(env)), JSON.stringify(msg), now, prio));
 }
 
 export async function backlog(env) {
@@ -19,7 +19,7 @@ export async function backlog(env) {
 // Sends up to `limit` queued messages. Safe to run from several cron triggers at once (rows are claimed first).
 export async function drain(env, limit = 25, now = Date.now()) {
   const rows = (await env.DB.prepare(
-    "UPDATE outbox SET claimed=? WHERE id IN (SELECT id FROM outbox WHERE claimed < ? ORDER BY id LIMIT ?) RETURNING id, uid, payload, attempts")
+    "UPDATE outbox SET claimed=? WHERE id IN (SELECT id FROM outbox WHERE claimed < ? ORDER BY prio DESC, id LIMIT ?) RETURNING id, uid, payload, attempts")
     .bind(now, now - CLAIM_MS, limit).all()).results;
   rows.sort((a, b) => a.id - b.id);
   let sent = 0;

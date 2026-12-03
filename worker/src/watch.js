@@ -1,5 +1,5 @@
 // Matching lots against filters and sending «🎯 Подарок найден» cards; the /example preview.
-import { kvGet, kvJson, kvSet, sentSet, markSent, uidOf } from "./db.js";
+import { kvGet, kvJson, kvSet, kvSetJson, sentSet, markSent, uidOf } from "./db.js";
 import { enqueue } from "./outbox.js";
 import { evaluate } from "./valuation.js";
 import { esc, send } from "./telegram.js";
@@ -9,6 +9,7 @@ import { cardKeyboard, cardText, context, deliver, linkTemplate, nftUrl } from "
 import { filters, catalogOf } from "./editor.js";
 import { isQuiet, mutedSet, stash } from "./prefs.js";
 import { logSent } from "./digest.js";
+import { allowance, usableFilters } from "./plans.js";
 
 export * from "./editor.js";
 export { MARKETS, DEFAULT_LINK, validateTemplate, linkTemplate, lotUrl, stars, card, cardText, cardKeyboard } from "./card.js";
@@ -48,7 +49,8 @@ export const sidOf = (ev) => `watch:${ev.market}:${ev.id}:${+ev.price}`;
 
 // salesFor: (collection name) → recent sales of that collection, loaded only when a discount filter needs them.
 export async function run(env, portals, listings, salesFor, now, chat, { maxAgeMin = 45, enrich = enrichFragment, silent = false } = {}) {
-  const items = await filters(env);
+  const allow = await allowance(env, now);          // everyone keeps full access until the owner switches the FREE limits on
+  const items = allow.enforced ? usableFilters(await filters(env), allow.limits) : await filters(env);
   if (!items.some((f) => !f.paused) || !chat) return { sent: 0, error: null };
   const maxAge = maxAgeMin * 60e3;
   const loader = typeof salesFor === "function" ? salesFor : async () => salesFor;
@@ -76,7 +78,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
     const sales = basic.some((f) => f.discount) && ev.model ? await salesOf(ev.name, ev.model) : null;   // no model → no estimate
     if (items.some((f) => matches(ev, f, sales, now))) found.set(sid, ev);
   }
-  const pending = [...found].slice(0, MAX_PER_CYCLE);
+  let pending = [...found].slice(0, MAX_PER_CYCLE);
   if (!pending.length) return { sent: 0, error: null };
   if (silent || (await pausedUntil(env, now))) {   // baseline pass or pause: remember, announce nothing
     for (const [sid] of pending) await markSent(env, sid, now);
@@ -96,6 +98,21 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
     }
     return { sent: 0, error: null };
   }
+  const dayKey = Math.floor((now + 6 * 3600e3) / 86400e3);
+  const dayCnt = allow.enforced ? await kvJson(env, "day_cnt", {}) : {};
+  if (allow.enforced) {
+    if (now - Number(await kvGet(env, "last_card", "0")) < allow.limits.intervalMin * 60e3) return { sent: 0, error: null };   // FREE: one delivery round per interval; the lots wait
+    const left = allow.limits.dailyCards - (dayCnt.d === dayKey ? dayCnt.n : 0);
+    if (left <= 0) {
+      for (const [sid] of pending) await markSent(env, sid, now);
+      if (Number(await kvGet(env, "limit_notice", "0")) !== dayKey) {
+        await kvSet(env, "limit_notice", String(dayKey));
+        await enqueue(env, uidOf(env), { text: `ℹ️ Дневной лимит тарифа FREE (${allow.limits.dailyCards} уведомлений) исчерпан. Новые лоты до завтра не присылаю. PREMIUM снимает лимит: /premium` }, now);
+      }
+      return { sent: 0, error: null };
+    }
+    pending = pending.slice(0, left);
+  }
   const verified = new Map();
   const portalsLots = pending.map(([, e]) => e).filter((e) => e.market === "portals");
   try {
@@ -111,9 +128,13 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
     const sales = ev.model ? await salesOf(ev.name, ev.model) : [];       // the same rows the discount filter used: no second read
     const text = cardText(ev, await context(env, ev, now, sales));
-    await enqueue(env, chat, { text, keyboard: cardKeyboard(ev, template), preview: nftUrl(ev) }, now);
+    await enqueue(env, chat, { text, keyboard: cardKeyboard(ev, template), preview: nftUrl(ev) }, now, allow.premium ? 1 : 0);
     await markSent(env, sid, now);
     sent++;
+  }
+  if (sent && allow.enforced) {
+    await kvSet(env, "last_card", String(now));
+    await kvSetJson(env, "day_cnt", { d: dayKey, n: (dayCnt.d === dayKey ? dayCnt.n : 0) + sent });
   }
   if (sent) await logSent(env, now, sent).catch(() => {});                 // one write per person, not one per card
   return { sent, error };

@@ -5,6 +5,9 @@ import { shortName } from "./card.js";
 import { PERIODS, series, seriesFiltered } from "./history.js";
 import { PAGE } from "./miniapp_page.js";
 import { coinChart } from "./coinchart.js";
+import { forUser, getUser } from "./db.js";
+import { allowance, PLANS, planOf, payOn, fmtDate, PRICE_STARS, PERIOD_DAYS } from "./plans.js";
+import { tg } from "./telegram.js";
 
 const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -99,10 +102,24 @@ export async function miniApp(request, env, now = Date.now()) {
   if (!url.pathname.startsWith("/api/")) return null;
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
   await ensureSchema(env);            // the history table may not exist yet if no scan has run on this deployment
-  try { return await api(url, env, now); } catch (e) { return json({ error: String(e?.message ?? e).slice(0, 200) }, 500); }
+  let uid = 0; try { uid = Number(JSON.parse(new URLSearchParams(request.headers.get("x-init-data")).get("user") ?? "{}").id) || 0; } catch { /* no person */ }
+  try { return await api(url, env, now, uid); } catch (e) { return json({ error: String(e?.message ?? e).slice(0, 200) }, 500); }
 }
 
-async function api(url, env, now) {
+async function personEnv(env, uid) { const u = uid ? await getUser(env, uid) : null; return u ? forUser(env, uid, u.data) : null; }
+
+async function api(url, env, now, uid = 0) {
+  if (url.pathname === "/api/me") {
+    const e = await personEnv(env, uid);
+    const p = e ? await planOf(e, now) : { premium: false, lifetime: false, until: 0 };
+    return json({ premium: p.premium, lifetime: p.lifetime, until: p.until, until_text: p.until ? fmtDate(p.until) : null, pay: await payOn(env), price: PRICE_STARS, days: PERIOD_DAYS });
+  }
+  if (url.pathname === "/api/invoice") {
+    if (!uid || !(await payOn(env))) return json({ error: "closed" }, 403);
+    const link = await tg(env, "createInvoiceLink", { title: "NFT Tracker PREMIUM", description: `Все возможности бота на ${PERIOD_DAYS} дней. Продление прибавляется к оставшемуся сроку.`,
+      payload: `premium:${uid}:${PERIOD_DAYS}`, provider_token: "", currency: "XTR", prices: [{ label: `PREMIUM, ${PERIOD_DAYS} дней`, amount: PRICE_STARS }] });
+    return json({ url: link });
+  }
   if (url.pathname === "/api/collections") {
     const floors = (await kvJson(env, "floors", null))?.map ?? {};
     const thumbs = await kvJson(env, "thumbs", {});
@@ -157,6 +174,8 @@ async function api(url, env, now) {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
     const period = url.searchParams.get("p") ?? "7d";
     if (!k || !PERIODS[period]) return json({ error: "bad request" }, 400);
+    const e = await personEnv(env, uid);
+    if (PERIODS[period] > PLANS.free.historyDays && e && (await allowance(e, now)).enforced) return json({ error: "premium" }, 403);   // FREE history is 30 days (only once the owner switches limits on)
     const f = Object.fromEntries([["model", "m"], ["backdrop", "b"], ["symbol", "s"]].map(([key, q]) => [key, String(url.searchParams.get(q) ?? "").slice(0, 80)]));
     if (f.model || f.backdrop || f.symbol) {
       const name = (catalogOf(env).collections ?? []).find((n) => shortName(n) === k);

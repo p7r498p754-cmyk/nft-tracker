@@ -15,7 +15,7 @@ export const PLANS = {
 
 export const payOn = async (env) => (await kvGet(env, "pay", "0")) === "1";
 export const limitsOn = async (env) => (await kvGet(env, "limits", "0")) === "1";
-export const isOwner = (env) => Number(env.OWNER_CHAT_ID) === Number(env.uid ?? env.OWNER_CHAT_ID);
+export const isOwner = (env) => env.uid !== undefined && Number(env.OWNER_CHAT_ID) === Number(env.uid);
 
 // { premium, until, lifetime, plan }. `until` is when PREMIUM ends (ms), 0 for FREE.
 export async function planOf(env, now = Date.now()) {

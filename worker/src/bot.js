@@ -1,5 +1,7 @@
 // Telegram update handling: screens, commands, buttons and typed input. Open to everyone: each person gets their own filters and settings.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, forUser, getUser, countUsers, setStatus, deleteUser, migrateLegacy } from "./db.js";
+import { premiumScreen, sendInvoice, onPreCheckout, onSuccessfulPayment, historyScreen, refund, grant, revoke, subsSummary } from "./pay.js";
+import { planOf, fmtDate } from "./plans.js";
 import { backlog, enqueue } from "./outbox.js";
 import * as watch from "./watch.js";
 import { contactOf } from "./card.js";
@@ -212,6 +214,15 @@ const WELCOME_NEW = "👋 <b>Добро пожаловать!</b> Бот бес�
   "Самое быстрое начало: «⚡ Шаблоны» — готовые фильтры в одно касание. Или «🔥 Лучшие предложения» без всяких настроек.";
 
 async function adminCommand(env, chat, arg, now) {
+  const sw = arg.match(/^(pay|limits)\s+(on|off)$/i);
+  if (sw) { await kvSet(env, sw[1].toLowerCase(), sw[2].toLowerCase() === "on" ? "1" : "0"); await send(env, chat, `✅ ${sw[1]}: ${sw[2].toLowerCase()}`); return; }
+  const g = arg.match(/^grant\s+(\d{1,15})\s+(\d{1,4})$/i);
+  if (g) { await send(env, chat, await grant(env, g[1], Number(g[2]), now)); return; }
+  const rv = arg.match(/^revoke\s+(\d{1,15})$/i);
+  if (rv) { await send(env, chat, await revoke(env, rv[1])); return; }
+  const rf = arg.match(/^refund\s+([\w-]{4,200})$/i);
+  if (rf) { await send(env, chat, esc(await refund(env, rf[1], now))); return; }
+  if (/^subs$/i.test(arg)) { await send(env, chat, await subsSummary(env, now)); return; }
   const m = arg.match(/^cap\s+(\d{1,5})$/i);
   if (m) {
     await kvSet(env, "user_cap", m[1]);
@@ -230,6 +241,18 @@ async function adminCommand(env, chat, arg, now) {
 
 export async function handleUpdate(root, update, now = Date.now()) {
   await ensureSchema(root);
+  if (update.pre_checkout_query) { await onPreCheckout(root, update.pre_checkout_query); return; }
+  const paid = update.message?.successful_payment;
+  if (paid && Number.isInteger(update.message?.chat?.id) && update.message.from?.id === update.message.chat.id) {
+    const uid = update.message.chat.id;
+    const r = await onSuccessfulPayment(root, uid, paid, now);
+    if (r.ok && !r.duplicate) {
+      const e = forUser(root, uid, (await getUser(root, uid))?.data ?? "{}");
+      const [text, kb] = await premiumScreen(e, now, "✅ <b>Оплата получена, PREMIUM включён.</b> Спасибо!");
+      await send(e, uid, text, kb);
+    }
+    return;
+  }
   const cb = update.callback_query;
   if (cb) {
     const chat = cb.message?.chat?.id;
@@ -267,6 +290,13 @@ export async function handleUpdate(root, update, now = Date.now()) {
       await answerCallback(env, String(cb.id ?? ""), toast).catch(() => {});
       return;
     }
+    if (data.startsWith("p:")) {
+      await answerCallback(env, String(cb.id ?? "")).catch(() => {});
+      if (data === "p:buy") { if (!(await sendInvoice(env, chat, now))) await send(env, chat, "Оплата пока не открыта."); return; }
+      const [text, kb] = data === "p:history" ? await historyScreen(env, chat) : await premiumScreen(env, now);
+      await reply(env, chat, messageId, text, kb);
+      return;
+    }
     const toast = data.startsWith("s:pause:") && data !== "s:pause:0" ? "⏸ Пауза включена" : "";
     await Promise.all([answerCallback(env, String(cb.id ?? ""), toast).catch(() => {}), handleCallback(env, chat, messageId, data, now)]);
     return;
@@ -290,6 +320,8 @@ export async function handleUpdate(root, update, now = Date.now()) {
       [[{ text: "📈 Открыть аналитику", web_app: { url: `${env.APP_URL}/app` } }]]);
     return;
   }
+  if (command === "/premium" || command === "/plan") { await send(env, chat, ...(await premiumScreen(env, now))); return; }
+  if (command === "/purchases") { await send(env, chat, ...(await historyScreen(env, chat))); return; }
   if (command === "/privacy") { await send(env, chat, PRIVACY, [HOME]); return; }
   if (command === "/id") { await send(env, chat, `Ваш Telegram ID: <code>${chat}</code>`); return; }
   if (command === "/delete") {

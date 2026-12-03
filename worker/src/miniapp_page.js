@@ -28,21 +28,21 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .sales{margin-top:12px}.sales h4{margin:0 0 8px;font-size:15px}.sale{display:flex;justify-content:space-between;gap:8px;background:var(--card);border-radius:12px;padding:9px 12px;margin-bottom:6px;font-size:13px}.sale small{color:var(--hint);display:block}.sale b{white-space:nowrap}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.stats div{background:var(--card);border-radius:14px;padding:10px 14px;animation:in .4s both}.stats small{color:var(--hint)}.stats b{display:block;font-size:18px;margin-top:2px}
 .note{color:var(--hint);font-size:13px;margin-top:12px}.sk{height:250px;border-radius:18px;background:linear-gradient(90deg,var(--card) 25%,#ffffff14 50%,var(--card) 75%);background-size:200% 100%;animation:sh 1.2s infinite}
-.empty{text-align:center;color:var(--hint);padding:30px 0}.empty big{display:block;font-size:42px;animation:float 3s ease-in-out infinite}
+.pcard{max-width:560px;margin:0 auto;background:var(--card);border-radius:20px;padding:20px;text-align:center}.pcard h2{margin:6px 0}.pb{font-size:46px;animation:float 3s ease-in-out infinite}.pst{color:var(--hint);margin-bottom:14px}.pr{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:6px;padding:9px 0;border-top:1px solid #ffffff14;font-size:14px;text-align:left}.pr.h{border:0;color:var(--hint);font-size:12px}.pr .g{color:#2fbf71;font-weight:700}.pp{font-size:22px;margin:16px 0 10px}.buy{width:100%;border:0;border-radius:14px;padding:14px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#8b5cf6,#3b82f6)}.buy:disabled{opacity:.6}.empty{text-align:center;color:var(--hint);padding:30px 0}.empty big{display:block;font-size:42px;animation:float 3s ease-in-out infinite}
 .cv .top{display:flex;align-items:center;justify-content:space-between;gap:10px}.cv .big{width:64px;height:64px;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:#fff;font-weight:700;font-size:20px;position:relative}.cv .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cv h2{margin:12px 0 2px;font-size:20px}.cv .px{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:2px 0 8px}.cv .chg{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-bottom:10px}.cv .pill{border-radius:10px;padding:4px 9px}.cv .pill.up{background:#2fbf7122}.cv .pill.down{background:#e5484d22}
 .cv canvas{height:260px}.pers{display:flex;background:var(--card);border-radius:16px;padding:3px;margin:10px 0}.pers button{flex:1;border:0;background:none;color:var(--hint);padding:9px 0;border-radius:13px;font-size:14px;font-weight:600}.pers .on{background:#ffffff1f;color:var(--fg)}
 </style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
 <div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
-<div id="crypto" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
+<div id="crypto" hidden></div><div id="pview" class="pv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
 const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("secondary_bg_color")}catch(e){}
 const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols=[],cur=null,per="all",cur_="GRAM",rate=null,sortBy="name",lotsAt=null,hover=-1,last_d=null,pts=[],fls=[],prog=1,anim=0;
 let tab="cols";const FLAG={USD:"💵"};
-function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();tab=k;modeChips();$("home").hidden=k!=="cols";$("crypto").hidden=k!=="crypto";if(k==="crypto")loadCrypto()};m.append(b)})}
+function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["prem",me&&me.premium?"💎 PREMIUM":"💎 Premium"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();tab=k;modeChips();$("home").hidden=k!=="cols";$("crypto").hidden=k!=="crypto";$("pview").hidden=k!=="prem";if(k==="crypto")loadCrypto();if(k==="prem")premView()};m.append(b)})}
 async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
 try{const d=await api("/api/crypto");el.innerHTML="";
 const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
@@ -111,7 +111,7 @@ rows.forEach((c,i)=>{const d=document.createElement("div");d.className="row";d.s
 const ch=c.chg==null?"":'<small class="'+(c.chg>=0?"up":"down")+'">'+(c.chg>=0?"▲ +":"▼ ")+c.chg+"%</small>";
 d.innerHTML=av(c)+'<div class="t"><b>'+c.name+'</b><span class="lots">'+lotsLine(c)+'</span></div><div class="p">'+(c.floor?money(c.floor):"")+ch+'</div>';
 d.onclick=()=>{haptic();pick(c)};$("list").append(d)})}
-function show(v){$("mode").style.display=v?"none":"";$("crypto").hidden=v||tab!=="crypto";$("home").hidden=v||tab!=="cols";$("view").hidden=!v;$("title").textContent=v?cur.name:"Аналитика цен";$("sub").textContent=v?"Цены в "+(cur_==="STARS"?"Stars":"GRAM")+" · история копится ежедневно":"Цены подарков Telegram: Portals и Fragment";
+function show(v){$("mode").style.display=v?"none":"";$("crypto").hidden=v||tab!=="crypto";$("pview").hidden=v||tab!=="prem";$("home").hidden=v||tab!=="cols";$("view").hidden=!v;$("title").textContent=v?cur.name:"Аналитика цен";$("sub").textContent=v?"Цены в "+(cur_==="STARS"?"Stars":"GRAM")+" · история копится ежедневно":"Цены подарков Telegram: Portals и Fragment";
 try{if(v){tg.BackButton.show();tg.BackButton.onClick(back)}else tg.BackButton.hide()}catch(e){}}
 function back(){show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML="";$("acap").textContent=""}}
 function curs(){$("cur").innerHTML="";["GRAM","STARS"].forEach(x=>{const b=document.createElement("button");b.textContent=x==="GRAM"?"GRAM":"⭐ Stars";b.className=x===cur_?"on":"";b.disabled=x==="STARS"&&!rate;b.onclick=()=>{haptic();cur_=x;curs();redraw()};$("cur").append(b)})}
@@ -181,6 +181,16 @@ const touch=e=>{const c=$("c"),b=c.getBoundingClientRect(),x=(e.touches?e.touche
 const t=pts[0].t+(x-8)/(b.width-16)*(pts[pts.length-1].t-pts[0].t);let bi=0;pts.forEach((p,i)=>{if(Math.abs(p.t-t)<Math.abs(pts[bi].t-t))bi=i});if(bi!==hover){hover=bi;draw()}};
 ["touchstart","touchmove","mousemove"].forEach(ev=>$("c").addEventListener(ev,touch,{passive:true}));
 $("c").addEventListener("touchend",()=>{hover=-1;draw()});$("c").addEventListener("mouseleave",()=>{hover=-1;draw()});
+var me=null;
+function premView(){const v=$("pview");const left=me&&me.until?Math.max(0,Math.ceil((me.until-Date.now())/864e5)):0;
+const st=me&&me.lifetime?"PREMIUM навсегда":me&&me.premium?"PREMIUM до "+me.until_text+" (ещё "+left+" дн.)":"FREE";
+const row=(a,b,c)=>'<div class="pr"><span>'+a+'</span><span>'+b+'</span><span class="g">'+c+'</span></div>';
+v.innerHTML='<div class="pcard"><div class="pb">💎</div><h2>PREMIUM</h2><div class="pst">Ваш тариф: <b>'+st+'</b></div>'+
+'<div class="pr h"><span></span><span>FREE</span><span>PREMIUM</span></div>'+row("Коллекции","до 2","все")+row("Уведомления в сутки","10","без лимита")+row("Интервал","10 мин","мгновенно")+row("Фильтры","базовые","расширенные")+row("Алерты на цену","—","есть")+row("История и аналитика","30 дней","полная")+row("Очередь отправки","обычная","приоритет")+
+'<div class="pp"><b>150 ⭐</b> / 30 дней</div>'+(me&&me.lifetime?"":'<button class="buy" id="buy">'+(me&&me.pay?(me&&me.premium?"Продлить на 30 дней":"Купить PREMIUM"):"Скоро")+'</button>')+
+'<div class="note" id="pnote">'+(me&&me.pay?"Оплата звёздами Telegram. Продление прибавляется к оставшемуся сроку.":"Оплата откроется позже. Пока всё работает бесплатно для всех.")+'</div></div>';
+const b=$("buy");if(b)b.onclick=async()=>{if(!(me&&me.pay))return;b.disabled=true;try{const r=await api("/api/invoice");tg.openInvoice(r.url,st=>{b.disabled=false;if(st==="paid"){$("pnote").textContent="✅ Оплата получена, PREMIUM включится через несколько секунд.";setTimeout(()=>api("/api/me").then(x=>{me=x;modeChips();premView()}),3000)}})}catch(e){b.disabled=false;$("pnote").textContent="Не получилось открыть оплату: "+e.message}}}
+api("/api/me").then(x=>{me=x;modeChips();if(me.premium){$("sub").textContent="💎 PREMIUM"}}).catch(()=>{});
 $("q").oninput=list;sortChips();modeChips();
 api("/api/collections").then(d=>{cols=d.collections;rate=d.rate;lotsAt=d.lots_at;list()}).catch(e=>{$("list").innerHTML='<div class="empty"><big>🔒</big>Откройте приложение из бота в Telegram.<br><small>'+e.message+'</small></div>'});
 </script></body></html>`;
