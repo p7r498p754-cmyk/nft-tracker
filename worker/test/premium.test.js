@@ -113,7 +113,7 @@ test("limits off (default): FREE people keep everything; on: daily limit and int
   await handleUpdate(env2, payMsg(556, "chP"), NOW); await kvSet(env2, "limits", "1");
   await scan(env2, NOW, await fastPortals(env2)); await drain(env2, 100, NOW);
   const c2 = (c) => net2.tgCalls.filter((m) => m.method === "sendMessage" && m.payload.chat_id === c && /Подарок найден/.test(m.payload.text)).length;
-  assert.ok(c2(555) <= 10, "FREE capped at 10, got " + c2(555));
+  assert.ok(c2(555) <= 5, "FREE capped at 5, got " + c2(555));
   assert.ok(c2(556) > 10, "PREMIUM not capped, got " + c2(556));
 });
 
@@ -328,4 +328,24 @@ test("the plan screen shows what is left of the FREE limits", async () => {
   const t = sent(net, 55503).at(-1).payload.text;
   assert.match(t, /уведомления сегодня: <b>3<\/b> из 5, осталось <b>2<\/b>/);
   assert.match(t, /коллекции: <b>0<\/b> из 2/);
+});
+
+test("FREE over the daily limit: preview without price, market and link; PREMIUM button instead", async () => {
+  const env = makeEnv({ CATALOG: CAT });
+  const net = mockNetwork({ listings: Array.from({ length: 6 }, (_, i) => action({ id: "t" + i, name: "Toy Bear", price: String(10 + i) })) });
+  await handleUpdate(env, message("/watch Toy Bear", 55504), NOW);
+  await kvSet(env, "limits", "1");
+  const e = forUser(env, 55504, (await getUser(env, 55504)).data);
+  await kvSet(e, "day_cnt", JSON.stringify({ d: Math.floor((NOW + 6 * 3600e3) / DAY), n: 5 }));
+  await scan(env, NOW, await fastPortals(env)); await drain(env, 100, NOW);
+  const msgs = sent(net, 55504).map((m) => m.payload);
+  const teasers = msgs.filter((m) => /^🔒 <b>Подарок/.test(m.text));
+  assert.ok(teasers.length >= 1 && teasers.length <= 3, "teasers: " + teasers.length);
+  for (const t of teasers) {
+    assert.match(t.text, /Модель/); assert.match(t.text, /Фон/); assert.match(t.text, /Узор/);
+    assert.doesNotMatch(t.text, /GRAM|TON|Portals|Fragment|t\.me/);
+    assert.equal(JSON.stringify(t.reply_markup).includes("startapp"), false);
+    assert.match(JSON.stringify(t.reply_markup), /p:menu/);
+  }
+  assert.equal(msgs.filter((m) => /Подарок найден<\/b>\n/.test(m.text) && !/^🔒/.test(m.text)).length, 0);
 });

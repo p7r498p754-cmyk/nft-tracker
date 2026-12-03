@@ -61,6 +61,19 @@ export function cardText(ev, ctx = {}) {
   return lines.join("\n");
 }
 
+// FREE after the daily limit: a teaser. Only the collection, model, backdrop and pattern are shown; price, number, market, link and
+// the gift preview stay hidden until PREMIUM.
+export function teaserText(ev) {
+  const attr = (icon, label, value) => `${icon} ${label}: <b>${esc(value || "—")}</b>`;
+  return ["🔒 <b>Подарок найден</b> · превью", `<b>${esc(ev.name)}</b>`, "",
+    attr("🎨", "Фон", ev.backdrop), attr("🧩", "Модель", ev.model), attr("🔹", "Узор", ev.symbol), "",
+    "💰 Цена, маркет и ссылка на лот скрыты: дневной лимит FREE исчерпан. Откройте их с PREMIUM."].join("\n");
+}
+export const teaserKeyboard = () => [
+  [{ text: "💎 Открыть цену и ссылку · PREMIUM", callback_data: "p:menu" }],
+  [{ text: "⚙️ Фильтры", callback_data: "c:filters" }, { text: "⏸ Пауза 1 ч", callback_data: "c:pause" }],
+];
+
 // Backwards-compatible name used by older callers and tests.
 export const card = (ev, _unit, rates = null) => cardText(ev, { rates });
 

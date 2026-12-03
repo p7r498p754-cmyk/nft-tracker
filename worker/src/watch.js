@@ -5,7 +5,7 @@ import { evaluate } from "./valuation.js";
 import { esc, send } from "./telegram.js";
 import { Portals } from "./portals.js";
 import { enrich as enrichFragment } from "./fragment.js";
-import { cardKeyboard, cardText, context, deliver, linkTemplate, nftUrl } from "./card.js";
+import { cardKeyboard, cardText, teaserText, teaserKeyboard, context, deliver, linkTemplate, nftUrl } from "./card.js";
 import { filters, catalogOf } from "./editor.js";
 import { isQuiet, mutedSet, stash } from "./prefs.js";
 import { logSent } from "./digest.js";
@@ -16,6 +16,7 @@ export { MARKETS, DEFAULT_LINK, validateTemplate, linkTemplate, lotUrl, stars, c
 
 export const MAX_PER_CYCLE = 25;
 export const HOURLY_CAP = 120;           // anti-flood: cards per person per hour (a broad filter must not bury the chat)
+const TEASER_DAILY = 15, TEASER_ROUND = 3;     // FREE after the daily limit: preview messages per day and per delivery round
 const MAX_ENRICH = 8;
 const norm = (s) => String(s ?? "").trim().toLowerCase();
 
@@ -100,18 +101,23 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   }
   const dayKey = Math.floor((now + 6 * 3600e3) / 86400e3);
   const dayCnt = allow.enforced ? await kvJson(env, "day_cnt", {}) : {};
+  let teaser = false;
   if (allow.enforced) {
     if (now - Number(await kvGet(env, "last_card", "0")) < allow.limits.intervalMin * 60e3) return { sent: 0, error: null };   // FREE: one delivery round per interval; the lots wait
-    const left = allow.limits.dailyCards - (dayCnt.d === dayKey ? dayCnt.n : 0);
-    if (left <= 0) {
-      for (const [sid] of pending) await markSent(env, sid, now);
+    const used = dayCnt.d === dayKey ? Number(dayCnt.n) || 0 : 0;
+    const tUsed = dayCnt.d === dayKey ? Number(dayCnt.t) || 0 : 0;
+    const left = allow.limits.dailyCards - used;
+    if (left <= 0) {                                  // over the limit: teasers (collection, model, backdrop, pattern), a few a day
+      const room = Math.min(TEASER_ROUND, TEASER_DAILY - tUsed);
+      for (const [sid] of pending.slice(Math.max(room, 0))) await markSent(env, sid, now);
       if (Number(await kvGet(env, "limit_notice", "0")) !== dayKey) {
         await kvSet(env, "limit_notice", String(dayKey));
-        await enqueue(env, uidOf(env), { text: `ℹ️ Дневной лимит тарифа FREE (${allow.limits.dailyCards} уведомлений) исчерпан. Новые лоты до завтра не присылаю. PREMIUM снимает лимит: /premium` }, now);
+        await enqueue(env, uidOf(env), { text: `ℹ️ Дневной лимит тарифа FREE (${allow.limits.dailyCards} уведомлений) исчерпан. Дальше присылаю краткие превью (до ${TEASER_DAILY} в сутки): видно коллекцию, модель, фон и узор, а цена, маркет и ссылка скрыты. PREMIUM открывает всё: /premium` }, now);
       }
-      return { sent: 0, error: null };
-    }
-    pending = pending.slice(0, left);
+      if (room <= 0) return { sent: 0, error: null };
+      pending = pending.slice(0, room);
+      teaser = true;
+    } else pending = pending.slice(0, left);
   }
   const verified = new Map();
   const portalsLots = pending.map(([, e]) => e).filter((e) => e.market === "portals");
@@ -126,6 +132,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   const template = await linkTemplate(env);
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
+    if (teaser) { await enqueue(env, chat, { text: teaserText(ev), keyboard: teaserKeyboard() }, now, 0); await markSent(env, sid, now); sent++; continue; }
     const sales = ev.model ? await salesOf(ev.name, ev.model) : [];       // the same rows the discount filter used: no second read
     const text = cardText(ev, await context(env, ev, now, sales));
     await enqueue(env, chat, { text, keyboard: cardKeyboard(ev, template), preview: nftUrl(ev) }, now, allow.premium ? 1 : 0);
@@ -134,7 +141,8 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   }
   if (sent && allow.enforced) {
     await kvSet(env, "last_card", String(now));
-    await kvSetJson(env, "day_cnt", { d: dayKey, n: (dayCnt.d === dayKey ? dayCnt.n : 0) + sent });
+    const same = dayCnt.d === dayKey;
+    await kvSetJson(env, "day_cnt", { d: dayKey, n: (same ? Number(dayCnt.n) || 0 : 0) + (teaser ? 0 : sent), t: (same ? Number(dayCnt.t) || 0 : 0) + (teaser ? sent : 0) });
   }
   if (sent) await logSent(env, now, sent).catch(() => {});                 // one write per person, not one per card
   return { sent, error };
