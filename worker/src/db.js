@@ -106,6 +106,7 @@ export async function kvSet(env, key, value) {
       env.DB.prepare("UPDATE users SET data = json_set(data, ?, ?) WHERE uid=?").bind(path(key), String(value), uid));
     return;
   }
+  if (env._gc?.get(key) === String(value)) return;            // already stored with this very value in this scan: a write would change nothing but still cost a row
   env._gc?.set(key, String(value));
   await env.DB.prepare("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")
     .bind(key, String(value)).run();

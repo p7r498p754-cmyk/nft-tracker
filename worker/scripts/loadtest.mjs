@@ -18,7 +18,7 @@ const med = (a) => pct(a, .5);
 async function run(n, { minutes = Number(process.env.MINUTES ?? 30), perMinute = 12 } = {}) {
   const r = rnd(n);
   const env = makeEnv({ CATALOG: CAT });
-  await env.DB.prepare("INSERT OR REPLACE INTO kv VALUES ('user_cap', ?)").bind(String(n + 10)).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO kv VALUES ('user_cap_v2', ?)").bind(String(n + 10)).run();
   for (let u = 1; u <= n; u++) {
     const filters = Array.from({ length: 1 + Math.floor(r() * 3) }, (_, k) => ({ id: `f${k}`, name: COLS[Math.floor(r() * COLS.length)], max: 50 + Math.floor(r() * 400), market: "portals" }));
     await env.DB.prepare("INSERT OR REPLACE INTO users(uid,status,created_at,data) VALUES (?, 'active', 0, ?)")
