@@ -289,7 +289,7 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   let calls = 0, cbrDown = false, cgDown = false;
   globalThis.fetch = async (url) => {
     calls++;
-    if (String(url).includes("coinpaprika") || String(url).includes("binance")) return new Response("x", { status: 500 });
+    if (/coinpaprika|binance|okx|kucoin/.test(String(url))) return new Response("x", { status: 500 });
     if (String(url).includes("coingecko")) return cgDown ? new Response("x", { status: 429 }) : new Response(JSON.stringify([
       { symbol: "btc", name: "Bitcoin", current_price: 90000, price_change_percentage_24h: -1.234, image: "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png" },
       { symbol: "evil", name: "Evil", current_price: 1, price_change_percentage_24h: null, image: "https://evil.example/x.png" },
@@ -298,7 +298,7 @@ test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures k
   };
   await refreshCrypto(env, NOW);
   await refreshCrypto(env, NOW + 60e3);                      // too soon
-  assert.equal(calls, 4);                                    // Binance (two hosts, both down) + CoinGecko + the Bank of Russia; the second refresh was too soon
+  assert.equal(calls, 5);                                    // three exchanges (all down) + CoinGecko + the Bank of Russia; the second refresh was too soon
   cgDown = true; cbrDown = true;
   await refreshCrypto(env, NOW + 10 * 60e3);                 // both fail: old values stay
   const get = async () => (await miniApp(new Request("https://w.example/api/crypto", { headers: { "x-init-data": initData(env) } }), env, NOW)).json();
@@ -327,14 +327,15 @@ test("rates: when CoinGecko is empty or down the Coinpaprika fallback fills the 
   assert.match(c.err_fiat, /HTTP 500/);
 });
 
-test("coin chart: Binance candles in rubles, cached, falls back to the second host and to stale data, bad input rejected", async () => {
+test("coin chart: Binance candles in rubles, cached, falls back to the next exchange and to stale data, bad input rejected", async () => {
   const env = makeEnv({ CATALOG: CAT });
   await kvSetJson(env, "crypto", { at: NOW, usd_rub: 80, rows: [] });
   let calls = 0, firstDown = false, allDown = false;
   const urls = [];
   globalThis.fetch = async (url) => {
     calls++; urls.push(String(url));
-    if (allDown || (firstDown && String(url).includes("binance.vision"))) return new Response("x", { status: 451 });
+    if (allDown || (firstDown && String(url).includes("binance"))) return new Response("x", { status: 403 });
+    if (String(url).includes("okx")) return new Response(JSON.stringify({ code: "0", data: [["2000", "1", "2", "0.5", "12.5"], ["1000", "1", "2", "0.5", "10"]] }), { status: 200 });   // newest first, like the real API
     return new Response(JSON.stringify([[1000, "1", "2", "0.5", "10", "1"], [2000, "1", "2", "0.5", "12.5", "1"]]), { status: 200 });
   };
   const get = async (qs, t = NOW) => miniApp(new Request("https://w.example/api/coinchart?" + qs, { headers: { "x-init-data": initData(env) } }), env, t);
@@ -346,7 +347,7 @@ test("coin chart: Binance candles in rubles, cached, falls back to the second ho
   await get("s=BTC&p=1d", NOW + 30e3);
   assert.equal(calls, 1);                                         // second view comes from the cache
   firstDown = true;
-  assert.equal((await get("s=ETH&p=7d")).status, 200);            // main host refused: the other host answers
+  assert.equal((await get("s=ETH&p=7d")).status, 200);            // Binance refused: OKX answers
   allDown = true;
   assert.equal((await get("s=BTC&p=1d", NOW + 600e3)).status, 200);   // expired cache but all hosts down: stale chart beats none
   assert.equal((await get("s=DOGE&p=1d")).status, 404);

@@ -101,33 +101,14 @@ async function refreshFloors(env, portals, now) {
 // the dollar rate from the Bank of Russia daily rates. Each source keeps its last good values if it fails.
 export const FIAT = [["USD", "Доллар США"]];
 const imgOk = (u) => (typeof u === "string" && /^https:\/\/(coin-images\.coingecko\.com|assets\.coingecko\.com|static\.coinpaprika\.com|assets\.coincap\.io)\//.test(u) ? u : null);
-// Top coins quoted on Binance (public, no key, reachable from Workers; CoinGecko and Coinpaprika refuse or charge for Worker traffic).
-const TOP = [["BTC", "Bitcoin"], ["ETH", "Ethereum"], ["BNB", "BNB"], ["XRP", "XRP"], ["SOL", "Solana"], ["TRX", "TRON"], ["DOGE", "Dogecoin"], ["ADA", "Cardano"], ["TON", "Toncoin"],
-  ["AVAX", "Avalanche"], ["LINK", "Chainlink"], ["SHIB", "Shiba Inu"], ["DOT", "Polkadot"], ["BCH", "Bitcoin Cash"], ["LTC", "Litecoin"], ["NEAR", "NEAR Protocol"], ["UNI", "Uniswap"],
-  ["ICP", "Internet Computer"], ["APT", "Aptos"], ["XLM", "Stellar"], ["ETC", "Ethereum Classic"], ["ATOM", "Cosmos"], ["FIL", "Filecoin"], ["ARB", "Arbitrum"], ["OP", "Optimism"],
-  ["INJ", "Injective"], ["HBAR", "Hedera"], ["SUI", "Sui"], ["PEPE", "Pepe"], ["AAVE", "Aave"], ["POL", "Polygon"], ["ALGO", "Algorand"], ["VET", "VeChain"], ["NOT", "Notcoin"], ["DOGS", "Dogs"], ["TAO", "Bittensor"]];
-export const coinLogo = (sym) => `https://assets.coincap.io/assets/icons/${sym.toLowerCase()}@2x.png`;
-async function binanceCoins() {
-  const syms = JSON.stringify(TOP.map(([s]) => s + "USDT"));
-  let last = "";
-  for (const host of ["https://data-api.binance.vision", "https://api.binance.com"]) {
-    const res = await fetch(`${host}/api/v3/ticker/24hr?symbols=${encodeURIComponent(syms)}`, { headers: { accept: "application/json" } });
-    if (!res.ok) { last = "Binance HTTP " + res.status; continue; }
-    const data = await res.json();
-    if (!Array.isArray(data)) { last = "Binance: ответ не список"; continue; }
-    const by = new Map(data.map((t) => [String(t?.symbol), t]));
-    return TOP.map(([sym, name]) => { const t = by.get(sym + "USDT"); const usd = Number(t?.lastPrice);
-      return usd > 0 ? { sym, name, usd, chg: Number.isFinite(Number(t.priceChangePercent)) ? Math.round(Number(t.priceChangePercent) * 100) / 100 : null, img: coinLogo(sym) } : null; }).filter(Boolean);
-  }
-  throw new Error(last || "Binance недоступен");
-}
+import { TOP, coinLogo, exchangeCoins } from "./marketdata.js";
 export async function refreshCrypto(env, now) {
   const saved = (await kvJson(env, "crypto", null)) ?? {};
   if (saved.at && now - saved.at < 5 * 60e3) return;
   const next = { ...saved, at: now };
   const why = [];
   const coins = [
-    binanceCoins,
+    ...exchangeCoins,
     async () => {                                              // CoinGecko: logos included
       const res = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&price_change_percentage=24h", { headers: { accept: "application/json" } });
       if (!res.ok) throw new Error("CoinGecko HTTP " + res.status);
