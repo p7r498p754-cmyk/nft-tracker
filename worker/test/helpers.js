@@ -1,6 +1,7 @@
 import { resetCooldowns } from "../src/marketdata.js";
 import { DatabaseSync } from "node:sqlite";
 import { SCHEMA } from "../src/schema.js";
+import { BASE_SQL } from "../src/salesparts.js";
 
 // Minimal D1 look-alike on node:sqlite: prepare().bind().first()/all()/run() and batch().
 class Stmt {
@@ -16,7 +17,7 @@ class Stmt {
 
 export function makeDB({ empty = false } = {}) {
   const db = new DatabaseSync(":memory:");
-  if (!empty) for (const s of SCHEMA) db.exec(s);
+  if (!empty) { for (const s of SCHEMA) db.exec(s); for (const s of BASE_SQL) db.exec(s); }
   const log = [];
   const meter = { calls: 0, batching: false, ms: 0 };       // D1 API calls: a batch() counts once, however many statements it carries
   db.__meter = meter;

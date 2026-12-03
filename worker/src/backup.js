@@ -1,7 +1,8 @@
 // Backup and restore of the Worker's data. The dump is read table by table in small pages (a free-plan invocation has ~10 ms of CPU,
 // so a whole database cannot be serialized in one request), and can be turned into plain SQL for `wrangler d1 execute`.
+// The raw sales history (day-tables, 15 days) is not backed up: it refills from Portals and the long-term history is in `daily`.
 // sent_v2 (the "already sent" marks) and updates_seen are not backed up: losing them can repeat a card seen in the last minutes, nothing more.
-export const BACKUP_TABLES = ["kv", "users", "uside", "daily", "sales", "catalog", "outbox", "dead_letters", "payments"];
+export const BACKUP_TABLES = ["kv", "users", "uside", "daily", "catalog", "outbox", "dead_letters", "payments"];
 const PAGE = 1500;
 
 export async function dumpPage(env, table, afterRaw = 0) {

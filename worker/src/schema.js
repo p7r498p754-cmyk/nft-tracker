@@ -2,12 +2,7 @@
 export const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS sent (sid TEXT PRIMARY KEY, at INTEGER NOT NULL)",     // legacy single-user table, read once by the migration
-  `CREATE TABLE IF NOT EXISTS sales (
-    sale_key TEXT PRIMARY KEY, gift_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
-    backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL)`,
-  "CREATE INDEX IF NOT EXISTS sales_at ON sales(at)",
-  "DROP INDEX IF EXISTS sales_name",          // redundant next to sales_nm (name, model, at): saves one database write per recorded sale
-  "CREATE INDEX IF NOT EXISTS sales_nm ON sales(name, model, at)",
+  // `sales` is a view over per-day tables, created by layout() in salesparts.js (see there for why).
   `CREATE TABLE IF NOT EXISTS catalog (
     kind TEXT NOT NULL, collection TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, collection, value))`,
   // --- many users ---

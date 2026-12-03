@@ -1,4 +1,5 @@
 // Daily summary: what the bot sent, what the market did, price movers and the best deals now.
+import { since as salesSince } from "./salesparts.js";
 import { kvGet, kvSet, kvJson, kvSetJson } from "./db.js";
 import { esc } from "./telegram.js";
 import { enqueue } from "./outbox.js";
@@ -37,8 +38,9 @@ async function digestBase(env, portals, now) {
   const cached = await kvJson(env, "digest_base", null);
   if (cached?.at && now - cached.at < 30 * 60e3) return cached;
   const since = now - DAY;
-  const total = (await env.DB.prepare("SELECT count(*) AS n FROM sales WHERE at>?").bind(since).first()).n;
-  const top = (await env.DB.prepare("SELECT name, count(*) AS c, min(price) AS lo FROM sales WHERE at>? GROUP BY name ORDER BY c DESC LIMIT 5")
+  const from = await salesSince(env, since);
+  const total = (await env.DB.prepare(`SELECT count(*) AS n FROM ${from} WHERE at>?`).bind(since).first()).n;
+  const top = (await env.DB.prepare(`SELECT name, count(*) AS c, min(price) AS lo FROM ${from} WHERE at>? GROUP BY name ORDER BY c DESC LIMIT 5`)
     .bind(since).all()).results;
   const floors = await kvJson(env, "floors", null);
   const prev = await kvJson(env, "floors_prev", null);

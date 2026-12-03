@@ -470,10 +470,10 @@ test("backup: dump in pages, restore into a separate database, fingerprints matc
   const env = makeEnv({ CATALOG: CAT });
   await kvSetJson(env, "floors", { at: NOW, map: { a: 1.5 } });
   await env.DB.prepare("INSERT INTO users(uid,status,created_at,data) VALUES (5,'active',1,?)").bind(JSON.stringify({ note: "it's «ok»" })).run();
-  for (let i = 0; i < 1600; i++) env.DB.raw.prepare("INSERT INTO sales VALUES (?,?,?,?,?,?,?,?)").run("k" + i, "g" + i, "Plush Pepe", "M", "B", "S", i + 1, NOW - i * 1000);
+  for (let i = 0; i < 1600; i++) env.DB.raw.prepare("INSERT INTO catalog VALUES (?,?,?)").run("model", "Plush Pepe", "M" + i);
   const dump = {};
   for (const t of BACKUP_TABLES) { dump[t] = []; let after = 0; for (;;) { const p = await dumpPage(env, t, after); dump[t].push(...p.rows); if (p.next === null) break; after = p.next; } }
-  assert.equal(dump.sales.length, 1600);                                 // more than one page
+  assert.equal(dump.catalog.length, 1600);                                 // more than one page
   const mk = () => { const raw = new DatabaseSync(":memory:"); for (const s of SCHEMA) raw.exec(s);
     return { raw, db: { prepare: (sql) => ({ bind: (...a) => ({ run: async () => raw.prepare(sql).run(...a) }) }), batch: async (st) => { for (const s of st) await s.run(); } } }; };
   const a = mk();
