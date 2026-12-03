@@ -28,3 +28,9 @@ else {
   const top = [...total].sort((a, b) => b[1] - a[1])[0]?.[0];
   for (const r of rows.filter((r) => r.dimensions.databaseId === top)) console.log("hour", r.dimensions.datetimeHour.slice(5, 13), "записано", r.sum.rowsWritten, "запросов записи", r.sum.writeQueries, "прочитано", r.sum.rowsRead);
 }
+
+// Which SQL statements write the most rows (top 15 of the busiest database): the place to save writes.
+const qy = await gql(`{ viewer { accounts(filter: {accountTag: "${account}"}) { d1QueriesAdaptiveGroups(limit: 15, filter: {${range}}, orderBy: [sum_rowsWritten_DESC]) {
+  dimensions { query databaseId } sum { rowsWritten rowsRead queries } } } } }`);
+if (qy.errors) console.log("D1 запросы: ошибка:", JSON.stringify(qy.errors.map((e) => e.message)));
+else for (const r of qy.data.viewer.accounts[0].d1QueriesAdaptiveGroups) console.log("sql записано", r.sum.rowsWritten, "вызовов", r.sum.queries, "прочитано", r.sum.rowsRead, "|", String(r.dimensions.query).replace(/\s+/g, " ").slice(0, 140));
