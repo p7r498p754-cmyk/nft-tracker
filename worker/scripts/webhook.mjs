@@ -1,6 +1,10 @@
 // Points the Telegram bot at the Worker and registers command hints + description.
 import { createHash } from "node:crypto";
 import { COMMANDS } from "../src/bot.js";
+import { DESCRIPTION_FREE, SHORT_FREE, DESCRIPTION_PREMIUM, SHORT_PREMIUM } from "../src/texts.js";
+
+// The PREMIUM wording is published only when the owner sets the GitHub variable PREMIUM_PUBLIC=1 (after public sales are opened).
+const PUBLIC_PREMIUM = process.env.PREMIUM_PUBLIC === "1";
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const url = process.env.WORKER_URL;
@@ -20,9 +24,9 @@ await call("setWebhook", {
   url, allowed_updates: ["message", "callback_query", "my_chat_member", "pre_checkout_query"], max_connections: 20,
   secret_token: createHash("sha256").update("webhook:" + token).digest("hex").slice(0, 48),
 });
-await call("setMyCommands", { scope: { type: "all_private_chats" }, commands: COMMANDS });
-await call("setMyDescription", { description: "Бесплатный бот для коллекционеров подарков Telegram. Следит за Portals и Fragment и присылает карточку, когда появляется лот под ваш фильтр: коллекция, модель, фон, узор, цена, скидка к рынку. Ещё есть лучшие предложения, алерты на цену и ежедневная сводка. Вопросы: @nishjta" });
-await call("setMyShortDescription", { short_description: "Бесплатные уведомления о подарках Telegram: Portals и Fragment" });
+await call("setMyCommands", { scope: { type: "all_private_chats" }, commands: PUBLIC_PREMIUM ? COMMANDS : COMMANDS.filter((c) => !["terms", "paysupport"].includes(c.command)) });
+await call("setMyDescription", { description: PUBLIC_PREMIUM ? DESCRIPTION_PREMIUM : DESCRIPTION_FREE });
+await call("setMyShortDescription", { short_description: PUBLIC_PREMIUM ? SHORT_PREMIUM : SHORT_FREE });
 await call("setChatMenuButton", { menu_button: { type: "web_app", text: "📈 Аналитика", web_app: { url: url.replace(/\/$/, "") + "/app" } } });
 const info = await call("getWebhookInfo", {});
 console.log("Webhook установлен. Ожидает обновлений:", info.pending_update_count, "Последняя ошибка:", info.last_error_message ?? "нет");

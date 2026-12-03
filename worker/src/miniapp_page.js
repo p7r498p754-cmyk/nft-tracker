@@ -4,7 +4,7 @@ export const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 :root{--bg:var(--tg-theme-bg-color,#0e0f14);--fg:var(--tg-theme-text-color,#f3f4f8);--hint:var(--tg-theme-hint-color,#8b8fa3);--card:var(--tg-theme-secondary-bg-color,#1a1c25);--accent:var(--tg-theme-button-color,#5b8cff);--on:var(--tg-theme-button-text-color,#fff);--up:#35c76f;--down:#ff5c6c}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,system-ui,sans-serif;padding:0 16px 32px;overflow-x:hidden}
 .hero{margin:0 -16px 14px;padding:20px 16px 14px;background:linear-gradient(120deg,#5b8cff,#9b5bff,#ff5bb0,#5b8cff);background-size:300% 300%;animation:flow 9s ease infinite;color:#fff;position:relative;overflow:hidden}
-.hero h1{margin:0;font-size:22px}.hero p{margin:4px 0 0;opacity:.88;font-size:13px}
+.badge[hidden]{display:none}.badge{display:inline-block;margin-left:8px;vertical-align:middle;position:relative;background:#ffffff33;border:1px solid #ffffff55;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;backdrop-filter:blur(4px)}.hero h1{margin:0;font-size:22px;display:inline-block;vertical-align:middle}.hero p{margin:4px 0 0;opacity:.88;font-size:13px}
 .hero i{position:absolute;font-style:normal;font-size:34px;opacity:.28;animation:float 5s ease-in-out infinite}.hero i:nth-child(1){right:18px;top:12px}.hero i:nth-child(2){right:70px;top:34px;animation-delay:-1.6s;font-size:24px}.hero i:nth-child(3){right:36px;top:58px;animation-delay:-3s;font-size:20px}
 @keyframes flow{50%{background-position:100% 50%}}@keyframes float{50%{transform:translateY(-10px) rotate(12deg)}}@keyframes in{from{opacity:0;transform:translateY(8px)}}@keyframes sh{to{background-position:-200% 0}}
 input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transparent;background:var(--card);color:var(--fg);font-size:16px;outline:0;transition:border .2s}input:focus{border-color:var(--accent)}
@@ -33,7 +33,7 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .cv h2{margin:12px 0 2px;font-size:20px}.cv .px{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:2px 0 8px}.cv .chg{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-bottom:10px}.cv .pill{border-radius:10px;padding:4px 9px}.cv .pill.up{background:#2fbf7122}.cv .pill.down{background:#e5484d22}
 .cv canvas{height:260px}.pers{display:flex;background:var(--card);border-radius:16px;padding:3px;margin:10px 0}.pers button{flex:1;border:0;background:none;color:var(--hint);padding:9px 0;border-radius:13px;font-size:14px;font-weight:600}.pers .on{background:#ffffff1f;color:var(--fg)}
 </style></head><body>
-<div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
+<div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><span id="badge" class="badge" hidden>💎 PREMIUM</span><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
 <div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
 <div id="crypto" hidden></div><div id="pview" class="pv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
@@ -143,11 +143,11 @@ d.onclick=()=>{haptic();flt[k]=val;close();filters();load();preview()};o.append(
 if(!t)add("Все","",null);list.filter(x=>x.n.toLowerCase().includes(t)).forEach(x=>add(x.n,x.n,x));
 if(!list.length)o.innerHTML='<div class="empty">Список появится после обновления каталога</div>'};
 $("sq").oninput=render;render()}
-function tabs(){$("tabs").innerHTML="";Object.keys(L).forEach(p=>{const b=document.createElement("button");b.textContent=L[p];b.className=p===per?"on":"";b.onclick=()=>{if(p===per)return;haptic();per=p;tabs();load()};$("tabs").append(b)})}
+function tabs(){$("tabs").innerHTML="";Object.keys(L).forEach(p=>{const b=document.createElement("button");const lock=me&&me.limits&&!me.premium&&(p==="all"||p==="90d"||p==="1y");b.textContent=(lock?"🔒 ":"")+L[p];b.className=p===per?"on":"";b.onclick=()=>{if(p===per)return;haptic();per=p;tabs();load()};$("tabs").append(b)})}
 async function load(){$("stats").innerHTML="";$("note").textContent="";$("pv").textContent="—";$("pc").textContent="";
 const cv=$("c");cv.style.display="none";let sk=document.querySelector(".sk");if(!sk){sk=document.createElement("div");sk.className="sk";cv.parentNode.insertBefore(sk,cv)}
 try{const fq=(flt.m?"&m="+encodeURIComponent(flt.m):"")+(flt.b?"&b="+encodeURIComponent(flt.b):"")+(flt.s?"&s="+encodeURIComponent(flt.s):"");const d=await api("/api/series?k="+encodeURIComponent(cur.k)+"&p="+per+fq);sk.remove();cv.style.display="block";last_d=d;rate=d.rate||rate;curs();
-pts=d.points.filter(x=>(x.med??x.lo)!=null);fls=(d.floors||[]).filter(x=>x.v>0);stats(d);prog=0;cancelAnimationFrame(anim);const t0=performance.now();
+pts=d.points.filter(x=>(x.med??x.lo)!=null);fls=(d.floors||[]).filter(x=>x.v>0);stats(d);if(d.limited)$("note").textContent="🔒 На тарифе FREE доступны последние 30 дней. Вся история — в PREMIUM (вкладка 💎).";prog=0;cancelAnimationFrame(anim);const t0=performance.now();
 const step=t=>{prog=Math.min(1,(t-t0)/700);draw();if(prog<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
 catch(e){sk.remove();$("note").textContent="⚠️ Не удалось загрузить данные ("+e.message+"). Закройте и откройте приложение заново из бота."}}
 function redraw(){if(last_d){stats(last_d);draw()}}
@@ -190,7 +190,7 @@ v.innerHTML='<div class="pcard"><div class="pb">💎</div><h2>PREMIUM</h2><div c
 '<div class="pp"><b>150 ⭐</b> / 30 дней</div>'+(me&&me.lifetime?"":'<button class="buy" id="buy">'+(me&&me.pay?(me&&me.premium?"Продлить на 30 дней":"Купить PREMIUM"):"Скоро")+'</button>')+
 '<div class="note" id="pnote">'+(me&&me.pay?"Оплата звёздами Telegram. Продление прибавляется к оставшемуся сроку.":"Оплата откроется позже. Пока всё работает бесплатно для всех.")+'</div></div>';
 const b=$("buy");if(b)b.onclick=async()=>{if(!(me&&me.pay))return;b.disabled=true;try{const r=await api("/api/invoice");tg.openInvoice(r.url,st=>{b.disabled=false;if(st==="paid"){$("pnote").textContent="✅ Оплата получена, PREMIUM включится через несколько секунд.";setTimeout(()=>api("/api/me").then(x=>{me=x;modeChips();premView()}),3000)}})}catch(e){b.disabled=false;$("pnote").textContent="Не получилось открыть оплату: "+e.message}}}
-api("/api/me").then(x=>{me=x;modeChips();if(me.premium){$("sub").textContent="💎 PREMIUM"}}).catch(()=>{});
+api("/api/me").then(x=>{me=x;modeChips();if(me.limits&&!me.premium&&per==="all")per="30d";if($("tabs").children.length)tabs();if(me.premium)$("badge").hidden=false}).catch(()=>{});
 $("q").oninput=list;sortChips();modeChips();
 api("/api/collections").then(d=>{cols=d.collections;rate=d.rate;lotsAt=d.lots_at;list()}).catch(e=>{$("list").innerHTML='<div class="empty"><big>🔒</big>Откройте приложение из бота в Telegram.<br><small>'+e.message+'</small></div>'});
 </script></body></html>`;

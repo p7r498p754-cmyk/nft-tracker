@@ -1,5 +1,6 @@
 // Price alerts: "tell me when the cheapest lot of a collection gets below (or above) X".
 // Uses the collection floors the scan refreshes every 15 minutes; fires once, re-arms when the price leaves the zone.
+import { allowance } from "./plans.js";
 import { kvSet, kvJson, kvSetJson } from "./db.js";
 import { esc } from "./telegram.js";
 import { enqueue } from "./outbox.js";
@@ -41,6 +42,8 @@ export async function parseAlert(env, text) {
 export const describe = (a) => `<b>${esc(a.name)}</b>: мин. цена ${a.dir === "above" ? "выше" : "ниже"} <b>${fmt(a.price)} GRAM</b>`;
 
 export async function addAlert(env, text) {
+  const a = await allowance(env);
+  if (a.enforced && !a.limits.priceAlerts) return { ok: false, text: "🔒 Персональные ценовые уведомления доступны в PREMIUM: /premium" };
   const p = await parseAlert(env, text);
   if (p.error) return { ok: false, text: "⚠️ " + p.error };
   const items = await alertsOf(env);
@@ -100,6 +103,8 @@ export async function onAlertText(env, text, now = Date.now()) {
 
 // Called by the scan after the floors refresh (skipped during pause and quiet hours). Returns how many alerts fired.
 export async function checkAlerts(env, now, chat) {
+  const allow = await allowance(env, now);
+  if (allow.enforced && !allow.limits.priceAlerts) return 0;              // FREE has no personal price alerts (saved ones stay, silent)
   const items = await alertsOf(env);
   if (!items.length) return 0;
   const floors = (await kvJson(env, "floors", null))?.map;
@@ -119,7 +124,7 @@ export async function checkAlerts(env, now, chat) {
         text: `🔔 <b>Алерт на цену</b>\n\n<b>${esc(a.name)}</b>: минимальная цена <b>${fmt(now_)} GRAM</b>\n` +
           `Ваш порог: ${a.dir === "above" ? "выше" : "ниже"} ${fmt(a.price)} GRAM.`,
         keyboard: [[{ text: lot ? "Открыть самый дешёвый лот ↗" : "Открыть Portals ↗", url: lot ? lotUrl(lot, template) : "https://t.me/portals" }],
-           [{ text: "🗑 Убрать алерт", callback_data: "pa:del:" + a.id }, { text: "🔔 Алерты", callback_data: "pa:menu" }]] }, now);
+           [{ text: "🗑 Убрать алерт", callback_data: "pa:del:" + a.id }, { text: "🔔 Алерты", callback_data: "pa:menu" }]] }, now, allow.premium ? 1 : 0);
       a.armed = false; changed = true; fired++;
     } else if (!hit && a.armed === false) {
       a.armed = true; changed = true;

@@ -5,9 +5,21 @@ export const TOP = [["BTC", "Bitcoin"], ["ETH", "Ethereum"], ["BNB", "BNB"], ["X
   ["ICP", "Internet Computer"], ["APT", "Aptos"], ["XLM", "Stellar"], ["ETC", "Ethereum Classic"], ["ATOM", "Cosmos"], ["FIL", "Filecoin"], ["ARB", "Arbitrum"], ["OP", "Optimism"],
   ["INJ", "Injective"], ["HBAR", "Hedera"], ["SUI", "Sui"], ["PEPE", "Pepe"], ["AAVE", "Aave"], ["POL", "Polygon"], ["ALGO", "Algorand"], ["VET", "VeChain"], ["NOT", "Notcoin"], ["DOGS", "Dogs"], ["TAO", "Bittensor"]];
 export const coinLogo = (sym) => `https://assets.coincap.io/assets/icons/${sym.toLowerCase()}@2x.png`;
+// A source that answered 429 (too many requests) or 403 (blocked) is left alone for a while: no point spending the ~50 outgoing requests
+// of an invocation on it, and hammering a rate-limited API only prolongs the ban. The pause lives in this isolate's memory (best effort).
+const cooldown = new Map();
+export const resetCooldowns = () => cooldown.clear();
 const get = async (url, name) => {
+  const until = cooldown.get(name) ?? 0;
+  if (Date.now() < until) throw new Error(`${name} на паузе после отказа`);
   const res = await fetch(url, { headers: { accept: "application/json", "user-agent": "Mozilla/5.0 (compatible; nft-tracker)" } });
-  if (!res.ok) throw new Error(`${name} HTTP ${res.status}`);
+  if (!res.ok) {
+    if (res.status === 429 || res.status === 403) {
+      const wait = Number(res.headers?.get?.("retry-after")) > 0 ? Math.min(Number(res.headers.get("retry-after")), 600) * 1000 : res.status === 429 ? 3 * 60e3 : 15 * 60e3;
+      cooldown.set(name, Date.now() + wait);
+    }
+    throw new Error(`${name} HTTP ${res.status}`);
+  }
   return res.json();
 };
 const round2 = (n) => Math.round(n * 100) / 100;

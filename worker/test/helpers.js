@@ -1,3 +1,4 @@
+import { resetCooldowns } from "../src/marketdata.js";
 import { DatabaseSync } from "node:sqlite";
 import { SCHEMA } from "../src/schema.js";
 
@@ -29,6 +30,7 @@ export function makeDB({ empty = false } = {}) {
 export const OWNER = 777;
 export const NOW = Date.parse("2026-11-30T12:00:00Z");
 export const makeEnv = (extra = {}) => {
+  resetCooldowns();                       // an exchange paused by an earlier test must not hide this test's mock
   const env = {
     DB: makeDB({ empty: extra.emptyDB }), CATALOG: { collections: [], allBackdrops: [], backdropsBy: {}, symbols: {}, models: {} },
     TELEGRAM_BOT_TOKEN: "123:TEST", PORTALS_API_KEY: "key", OWNER_CHAT_ID: String(OWNER),

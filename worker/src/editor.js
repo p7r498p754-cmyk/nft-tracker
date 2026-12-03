@@ -1,4 +1,5 @@
 // Filters: storage, text syntax, the list screen and the button editor (with search and typed prices).
+import { allowance, usableFilters } from "./plans.js";
 import { kvSet, kvJson, kvSetJson } from "./db.js";
 import { esc } from "./telegram.js";
 import { MARKETS } from "./card.js";
@@ -62,7 +63,7 @@ export async function add(env, text) {
   }
   items.push(item);
   await saveFilters(env, items);
-  return "✅ Фильтр сохранён: " + describe(item) + "\nНовые подходящие лоты придут в течение минуты.";
+  return "✅ Фильтр сохранён: " + describe(item) + "\nНовые подходящие лоты придут в течение минуты." + (await limitNote(env, items, item));
 }
 
 export async function remove(env, id) {
@@ -184,13 +185,27 @@ export async function onTemplate(env, data) {
 }
 
 // --- list screen ----------------------------------------------------------------------------
+// FREE (once the limits are switched on): which saved filters do not work on this tariff.
+export async function lockedOf(env, items) {
+  const a = await allowance(env);
+  if (!a.enforced) return new Set();
+  const ok = new Set(usableFilters(items, a.limits));
+  return new Set(items.filter((f) => !ok.has(f)));
+}
+export async function limitNote(env, items, item) {
+  const locked = await lockedOf(env, items);
+  return locked.has(item) ? "\n\n🔒 На тарифе FREE этот фильтр не работает: до 2 коллекций и только базовые условия (цена, маркет). Снять ограничения: /premium" : "";
+}
+
 export async function listScreen(env, notice = "") {
   const items = await filters(env);
+  const locked = await lockedOf(env, items);
   const lines = [];
   if (notice) lines.push(notice, "");
   if (items.length) {
     lines.push(`🎯 <b>Мои фильтры</b> · ${items.length}/${MAX_FILTERS}`, "");
-    items.forEach((f, i) => lines.push(`${f.paused ? "⏸" : "▶️"} <b>${i + 1}.</b> ${describe(f)}${f.paused ? " — <i>на паузе</i>" : ""}`));
+    items.forEach((f, i) => lines.push(`${f.paused ? "⏸" : locked.has(f) ? "🔒" : "▶️"} <b>${i + 1}.</b> ${describe(f)}${f.paused ? " — <i>на паузе</i>" : ""}${locked.has(f) ? " — <i>только в PREMIUM</i>" : ""}`));
+    if (locked.size) lines.push("", "🔒 Тариф FREE: до 2 коллекций, базовые фильтры. Подробнее: /premium");
     lines.push("", "✏️ изменить · ⏸ приостановить · 🗑 удалить");
   } else {
     lines.push("🎯 <b>Фильтров пока нет</b>", "",

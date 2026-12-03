@@ -1,7 +1,8 @@
 // Telegram update handling: screens, commands, buttons and typed input. Open to everyone: each person gets their own filters and settings.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, forUser, getUser, countUsers, setStatus, deleteUser, migrateLegacy } from "./db.js";
-import { premiumScreen, sendInvoice, onPreCheckout, onSuccessfulPayment, historyScreen, refund, grant, revoke, subsSummary } from "./pay.js";
-import { planOf, fmtDate } from "./plans.js";
+import { premiumScreen, sendInvoice, onPreCheckout, onSuccessfulPayment, historyScreen, refund, grant, revoke, subsSummary, paymentsList } from "./pay.js";
+import { planOf, fmtDate, limitsOn, canBuy, payOn } from "./plans.js";
+import { WELCOME_FREE, WELCOME_PREMIUM_LINE, TERMS, PAYSUPPORT } from "./texts.js";
 import { backlog, enqueue } from "./outbox.js";
 import * as watch from "./watch.js";
 import { contactOf } from "./card.js";
@@ -27,6 +28,8 @@ export const COMMANDS = [
   ["contact", "Связаться с автором"],
   ["link", "Формат ссылки на лот Portals"],
   ["privacy", "Какие данные хранит бот"],
+  ["terms", "Условия покупки PREMIUM"],
+  ["paysupport", "Поддержка по платежам"],
   ["delete", "Удалить мои данные"],
 ].map(([command, description]) => ({ command, description }));
 
@@ -60,10 +63,11 @@ async function notifyLine(env, now) {
 
 async function homeScreen(env, now, notice = "") {
   const h = await health(env, now);
+  const tariffShown = (await planOf(env, now)).premium || (await limitsOn(env)) || (await canBuy(env, env.uid));
   const active = h.items.filter((f) => !f.paused).length;
   const lines = [
     ...(notice ? [notice, ""] : []),
-    "💎 <b>NFT Tracker</b>",
+    `💎 <b>NFT Tracker</b>${(await planOf(env, now)).premium ? " · <b>PREMIUM</b>" : ""}`,
     "Бесплатные уведомления о подарках Telegram под ваши фильтры.",
     "",
     await notifyLine(env, now),
@@ -78,7 +82,7 @@ async function homeScreen(env, now, notice = "") {
     [{ text: "🔔 Алерты на цену", callback_data: "pa:menu" }, { text: "🧪 Пример", callback_data: "watch:example" }],
     [env.APP_URL ? { text: "📈 Аналитика цен", web_app: { url: `${env.APP_URL}/app` } } : { text: "📈 Аналитика цен", callback_data: "m:app" }],
     [{ text: "📊 Статус", callback_data: "m:status" }, { text: "⚙️ Настройки", callback_data: "m:settings" }],
-    [{ text: "❓ Помощь", callback_data: "m:help" }],
+    [{ text: "❓ Помощь", callback_data: "m:help" }, ...(tariffShown ? [{ text: "💎 Тариф", callback_data: "p:menu" }] : [])],
   ]];
 }
 
@@ -172,8 +176,9 @@ async function onSetting(env, data, now) {
   return settingsScreen(env, now);
 }
 
-const DEFAULT_CAP = 300;
-export const capOf = async (env) => Number(await kvGet(env, "user_cap", String(DEFAULT_CAP))) || DEFAULT_CAP;
+// Temporary launch limit: 200 people at once (CPU of the free plan is the limit); the rest wait in line and are let in as places free up. Raise with /admin cap N.
+const DEFAULT_CAP = 200;
+export const capOf = async (env) => Number(await kvGet(env, "user_cap_v2", String(DEFAULT_CAP))) || DEFAULT_CAP;
 const isAdmin = (env, uid) => Number(env.OWNER_CHAT_ID) === uid;
 
 // Returns "ok" (active user), or "waiting" (the bot is full and this person is in the queue).
@@ -210,22 +215,26 @@ const PRIVACY = [
   "Удалить всё: /delete",
 ].join("\n");
 
-const WELCOME_NEW = "👋 <b>Добро пожаловать!</b> Бот бесплатно следит за подарками Telegram на Portals и Fragment и пишет, когда появляется лот под ваш фильтр.\n\n" +
-  "Самое быстрое начало: «⚡ Шаблоны» — готовые фильтры в одно касание. Или «🔥 Лучшие предложения» без всяких настроек.";
+const welcomeText = async (env) => WELCOME_FREE + ((await payOn(env)) ? WELCOME_PREMIUM_LINE : "");
 
 async function adminCommand(env, chat, arg, now) {
-  const sw = arg.match(/^(pay|limits)\s+(on|off)$/i);
-  if (sw) { await kvSet(env, sw[1].toLowerCase(), sw[2].toLowerCase() === "on" ? "1" : "0"); await send(env, chat, `✅ ${sw[1]}: ${sw[2].toLowerCase()}`); return; }
+  const sw = arg.match(/^(pay|limits)\s+(on|off|test)$/i);
+  if (sw && !(sw[2].toLowerCase() === "test" && sw[1].toLowerCase() !== "pay")) { const v = sw[2].toLowerCase(); await kvSet(env, sw[1].toLowerCase(), v === "on" ? "1" : v === "test" ? "test" : "0"); await send(env, chat, `✅ ${sw[1]}: ${v}`); return; }
+  const as = arg.match(/^asfree\s+(on|off)$/i);
+  if (as) { await kvSet(env, "owner_asfree", as[1].toLowerCase() === "on" ? "1" : "0"); await send(env, chat, as[1].toLowerCase() === "on" ? "✅ Для проверки вы теперь на тарифе FREE (как все). Вернуть пожизненный PREMIUM: /admin asfree off" : "✅ Пожизненный PREMIUM владельца снова включён."); return; }
+  const te = arg.match(/^tester\s+(\d{1,15})$/i);
+  if (te) { const list = new Set((await kvJson(env, "pay_testers", [])).map(Number)); list.add(Number(te[1])); await kvSetJson(env, "pay_testers", [...list]); await send(env, chat, `✅ Тестер добавлен: ${te[1]} (покупает при /admin pay test)`); return; }
   const g = arg.match(/^grant\s+(\d{1,15})\s+(\d{1,4})$/i);
   if (g) { await send(env, chat, await grant(env, g[1], Number(g[2]), now)); return; }
   const rv = arg.match(/^revoke\s+(\d{1,15})$/i);
   if (rv) { await send(env, chat, await revoke(env, rv[1])); return; }
   const rf = arg.match(/^refund\s+([\w-]{4,200})$/i);
   if (rf) { await send(env, chat, esc(await refund(env, rf[1], now))); return; }
+  if (/^payments$/i.test(arg)) { await send(env, chat, await paymentsList(env)); return; }
   if (/^subs$/i.test(arg)) { await send(env, chat, await subsSummary(env, now)); return; }
   const m = arg.match(/^cap\s+(\d{1,5})$/i);
   if (m) {
-    await kvSet(env, "user_cap", m[1]);
+    await kvSet(env, "user_cap_v2", m[1]);
     const n = await promoteWaiting(env, now);
     await send(env, chat, `✅ Лимит пользователей: ${m[1]}.${n ? ` Впустил из очереди: ${n}.` : ""}`);
     return;
@@ -314,13 +323,15 @@ export async function handleUpdate(root, update, now = Date.now()) {
     await send(env, chat, "⏳ Сейчас бот заполнен, и вы в очереди. Как только появится место, я напишу вам сам." + await contactLine(env));
     return;
   }
-  if (!known && command !== "/start" && command !== "/privacy") await send(env, chat, WELCOME_NEW);
+  if (!known && command !== "/start" && command !== "/privacy") await send(env, chat, await welcomeText(env));
   if (command === "/app") {
     await send(env, chat, "📈 <b>Аналитика цен</b>\nГрафики минимальной цены и продаж по любой коллекции: 24 часа, неделя, месяц, год и всё время. История копится с запуска бота.",
       [[{ text: "📈 Открыть аналитику", web_app: { url: `${env.APP_URL}/app` } }]]);
     return;
   }
   if (command === "/premium" || command === "/plan") { await send(env, chat, ...(await premiumScreen(env, now))); return; }
+  if (command === "/terms") { await send(env, chat, TERMS, [[{ text: "💎 PREMIUM", callback_data: "p:menu" }]]); return; }
+  if (command === "/paysupport") { await send(env, chat, PAYSUPPORT); return; }
   if (command === "/purchases") { await send(env, chat, ...(await historyScreen(env, chat))); return; }
   if (command === "/privacy") { await send(env, chat, PRIVACY, [HOME]); return; }
   if (command === "/id") { await send(env, chat, `Ваш Telegram ID: <code>${chat}</code>`); return; }
@@ -352,7 +363,7 @@ export async function handleUpdate(root, update, now = Date.now()) {
     return;
   }
   if (command === "/start") {
-    if (!known) await send(env, chat, ...(await homeScreen(env, now, WELCOME_NEW)));
+    if (!known) await send(env, chat, ...(await homeScreen(env, now, await welcomeText(env))));
     else
     {const wasOff = (await kvGet(env, "active", "1")) !== "1";
     await kvSet(env, "active", "1");

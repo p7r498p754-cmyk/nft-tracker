@@ -6,7 +6,7 @@ import { PERIODS, series, seriesFiltered } from "./history.js";
 import { PAGE } from "./miniapp_page.js";
 import { coinChart } from "./coinchart.js";
 import { forUser, getUser } from "./db.js";
-import { allowance, PLANS, planOf, payOn, fmtDate, PRICE_STARS, PERIOD_DAYS } from "./plans.js";
+import { allowance, PLANS, planOf, canBuy, priceFor, limitsOn, fmtDate, PERIOD_DAYS } from "./plans.js";
 import { tg } from "./telegram.js";
 
 const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
@@ -112,12 +112,12 @@ async function api(url, env, now, uid = 0) {
   if (url.pathname === "/api/me") {
     const e = await personEnv(env, uid);
     const p = e ? await planOf(e, now) : { premium: false, lifetime: false, until: 0 };
-    return json({ premium: p.premium, lifetime: p.lifetime, until: p.until, until_text: p.until ? fmtDate(p.until) : null, pay: await payOn(env), price: PRICE_STARS, days: PERIOD_DAYS });
+    return json({ premium: p.premium, lifetime: p.lifetime, until: p.until, until_text: p.until ? fmtDate(p.until) : null, pay: uid ? await canBuy(env, uid) : false, limits: await limitsOn(env), price: await priceFor(env), days: PERIOD_DAYS });
   }
   if (url.pathname === "/api/invoice") {
-    if (!uid || !(await payOn(env))) return json({ error: "closed" }, 403);
+    if (!uid || !(await canBuy(env, uid))) return json({ error: "closed" }, 403);
     const link = await tg(env, "createInvoiceLink", { title: "NFT Tracker PREMIUM", description: `Все возможности бота на ${PERIOD_DAYS} дней. Продление прибавляется к оставшемуся сроку.`,
-      payload: `premium:${uid}:${PERIOD_DAYS}`, provider_token: "", currency: "XTR", prices: [{ label: `PREMIUM, ${PERIOD_DAYS} дней`, amount: PRICE_STARS }] });
+      payload: `premium:${uid}:${PERIOD_DAYS}`, provider_token: "", currency: "XTR", prices: [{ label: `PREMIUM, ${PERIOD_DAYS} дней`, amount: await priceFor(env) }] });
     return json({ url: link });
   }
   if (url.pathname === "/api/collections") {
@@ -172,21 +172,22 @@ async function api(url, env, now, uid = 0) {
   }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
-    const period = url.searchParams.get("p") ?? "7d";
+    let period = url.searchParams.get("p") ?? "7d";
     if (!k || !PERIODS[period]) return json({ error: "bad request" }, 400);
     const e = await personEnv(env, uid);
-    if (PERIODS[period] > PLANS.free.historyDays && e && (await allowance(e, now)).enforced) return json({ error: "premium" }, 403);   // FREE history is 30 days (only once the owner switches limits on)
+    let limited = false;                                // FREE (once limits are on): history is clamped to 30 days instead of an error
+    if (PERIODS[period] > PLANS.free.historyDays && e && (await allowance(e, now)).enforced) { period = "30d"; limited = true; }
     const f = Object.fromEntries([["model", "m"], ["backdrop", "b"], ["symbol", "s"]].map(([key, q]) => [key, String(url.searchParams.get(q) ?? "").slice(0, 80)]));
     if (f.model || f.backdrop || f.symbol) {
       const name = (catalogOf(env).collections ?? []).find((n) => shortName(n) === k);
       if (!name) return json({ error: "not found" }, 404);
       const rates = await kvJson(env, "rates", null);
-      return json({ ...(await seriesFiltered(env, name, period, now, f)), rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
+      return json({ ...(await seriesFiltered(env, name, period, now, f)), limited, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
     }
     const out = await series(env, k, period, now);
     const first = await env.DB.prepare("SELECT min(day) AS d FROM daily WHERE k=?").bind(k).first();
     const rates = await kvJson(env, "rates", null);
-    return json({ ...out, since_day: first?.d ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
+    return json({ ...out, limited, since_day: first?.d ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
   return json({ error: "not found" }, 404);
 }
