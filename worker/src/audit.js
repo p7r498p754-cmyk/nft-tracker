@@ -59,6 +59,9 @@ export async function audit(env, now = Date.now()) {
   const ch = await coinChart(env, "BTC", "7d", now).catch((e) => ({ error: String(e?.message ?? e) }));      // live check of the chart sources
   out.rates_tab.chart = ch.error ? { ok: false, error: ch.error } : { ok: true, points: ch.pts.length, stale: !!ch.stale };
   if (ch.error) bad("График монет не работает: " + ch.error);
+  const cu = await coinChart(env, "USD", "1m", now).catch((e) => ({ error: String(e?.message ?? e) }));
+  out.rates_tab.chart_usd = cu.error ? { ok: false, error: cu.error } : { ok: true, points: cu.pts.length };
+  if (cu.error) bad("График доллара не работает: " + cu.error);
   if (!cr?.at) bad("Курсы для вкладки «Курсы» ни разу не обновлялись");
   else { if (cr.err_coins) bad("Криптовалюты не загрузились: " + cr.err_coins); if (cr.err_fiat) bad("Курсы валют ЦБ не загрузились: " + cr.err_fiat); }
   const u = await q(env, "SELECT status, count(*) AS n FROM users GROUP BY status");

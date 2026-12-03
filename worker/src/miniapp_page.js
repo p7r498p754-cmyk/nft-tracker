@@ -48,7 +48,7 @@ try{const d=await api("/api/crypto");el.innerHTML="";
 const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
 const ch=r.chg==null?"":'<small class="'+(r.chg>=0?"up":"down")+'">'+(r.chg>=0?"▲ +":"▼ ")+r.chg+"%</small>";
 const ic=r.emo?'<div class="ic" style="background:var(--card);font-size:24px">'+r.emo+"</div>":r.img?'<div class="ic" style="background:var(--card)"><img src="'+r.img+'" alt="" onerror="this.remove()"></div>':'<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+"</div>";
-if(r.usd&&r.sym){x.style.cursor="pointer";x.onclick=()=>{haptic();openCoin(r)}}x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
+x.style.cursor="pointer";x.onclick=()=>{haptic();openCoin(r)};x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
 const h=t=>{const e=document.createElement("h4");e.className="sec";e.textContent=t;el.append(e)};
 if(d.fiat?.length){h("Доллар к рублю (ЦБ РФ)");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg,emo:FLAG[r.code]||"💱"},i))}
 const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub,emo:"💎"});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,emo:"⭐"});
@@ -67,7 +67,7 @@ const axis=v=>Math.abs(v)>=1e6?(v/1e6).toFixed(2)+"M":Math.abs(v)>=1e4?(v/1e3).t
 const dstr=t=>new Date(t).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).replace(" в ",", ");
 const PL={"1d":"Сегодня","7d":"За 7 дней","1m":"За месяц","1y":"За год",all:"Всё время"};
 function openCoin(r){cd=r;cp="1d";cpts=[];cch=-1;$("mode").style.display="none";$("crypto").hidden=true;const v=$("cview");v.hidden=false;
-const ic=r.img?'<img src="'+r.img+'" alt="" onerror="this.remove()">':r.sym.slice(0,4);
+const ic=r.emo?r.emo:r.img?'<img src="'+r.img+'" alt="" onerror="this.remove()">':r.sym.slice(0,4);
 v.innerHTML='<div class="top"><div class="big" style="background:hsl('+hue(r.sym)+',65%,50%)">'+ic+'</div></div><h2>'+r.name+' <small style="color:var(--hint);font-weight:500">'+r.sym+'</small></h2><div class="px" id="cpx">'+(r.rub?rub(r.rub):"—")+'</div><div class="chg" id="cchg"></div><div class="chart"><canvas id="cc"></canvas></div><div class="pers" id="cper"></div><div class="note" id="cnote"></div>';
 const per=$("cper");[["1d","1Д"],["7d","7Д"],["1m","1М"],["1y","1Г"],["all","Все"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===cp?"on":"";b.onclick=()=>{haptic();cp=k;[...per.children].forEach(x=>x.className=x===b?"on":"");loadCoin()};per.append(b)});
 try{tg.BackButton.show();tg.BackButton.onClick(coinBack)}catch(e){}
@@ -77,7 +77,7 @@ loadCoin()}
 function coinBack(){try{tg.BackButton.offClick(coinBack);tg.BackButton.hide()}catch(e){}$("cview").hidden=true;$("cview").innerHTML="";cd=null;$("mode").style.display="";$("crypto").hidden=false}
 async function loadCoin(){const my=cd;const want=cp;$("cnote").textContent="";
 try{const d=await api("/api/coinchart?s="+encodeURIComponent(my.sym)+"&p="+want);if(cd!==my||cp!==want)return;cpts=d.pts;cch=-1;drawCoin()}
-catch(e){if(cd!==my||cp!==want)return;cpts=[];drawCoin();$("cnote").textContent="График для этой монеты недоступен ("+e.message+")"}}
+catch(e){if(cd!==my||cp!==want)return;cpts=[];drawCoin();$("cnote").textContent="График недоступен: "+e.message.replace(/^[0-9]+: /,"")}}
 function drawCoin(){const c=$("cc");if(!c)return;const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;const x=c.getContext("2d");x.scale(dpr,dpr);
 const hd=$("cpx"),ch=$("cchg");if(!cpts.length){ch.innerHTML="";x.fillStyle="#8a8f98";x.font="14px sans-serif";x.fillText("Нет данных",W/2-36,H/2);return}
 const first=cpts[0][1],i=cch>=0?cch:cpts.length-1,now=cpts[i][1];const diff=now-first,pc=first?diff/first*100:0,up=diff>=0;
