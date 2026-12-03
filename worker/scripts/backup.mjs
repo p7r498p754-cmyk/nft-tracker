@@ -36,7 +36,7 @@ if (arg("--verify")) {
   let ok = true;
   for (const t of BACKUP_TABLES) {
     const back = raw.prepare(`SELECT rowid AS _rowid, * FROM ${t}`).all();
-    const same = (await fingerprint(back)) === (await fingerprint(dump[t])) && back.length === totals[t];
+    const same = (await fingerprint(back)) === (await fingerprint(dump[t])) && back.length === dump[t].length;   // the live table keeps growing while it is downloaded, so its count at the start is only shown for information
     ok &&= same;
     console.log(`${same ? "OK " : "!! "} ${t}: источник ${totals[t]}, скачано ${dump[t].length}, восстановлено ${back.length}`);
   }
