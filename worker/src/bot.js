@@ -257,7 +257,7 @@ export async function handleUpdate(root, update, now = Date.now()) {
     const r = await onSuccessfulPayment(root, uid, paid, now);
     if (r.ok && !r.duplicate) {
       const e = forUser(root, uid, (await getUser(root, uid))?.data ?? "{}");
-      const [text, kb] = await premiumScreen(e, now, "✅ <b>Оплата получена, PREMIUM включён.</b> Спасибо!");
+      const [text, kb] = await premiumScreen(e, now, paid.is_recurring && !paid.is_first_recurring ? "🔄 <b>Подписка продлена, PREMIUM действует ещё 30 дней.</b>" : "✅ <b>Оплата получена, PREMIUM включён.</b> Подписка продлевается автоматически, отменить можно в Telegram → Мои звёзды → Подписки.");
       await send(e, uid, text, kb);
     }
     return;

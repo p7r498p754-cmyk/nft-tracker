@@ -32,13 +32,22 @@ export async function premiumScreen(env, now = Date.now(), notice = "") {
   return [lines.join("\n"), kb];
 }
 
+// A Telegram Stars subscription: only createInvoiceLink supports it (sendInvoice does not). Telegram charges the same amount again every 30 days
+// until the user cancels (Telegram → Stars → Subscriptions); every charge arrives as a successful_payment with is_recurring.
+export const SUBSCRIPTION_SECONDS = 2592000;
+export async function subscriptionLink(env, uid) {
+  return tg(env, "createInvoiceLink", {
+    title: "NFT Tracker PREMIUM", description: `Все возможности бота. Подписка ${PERIOD_DAYS} дней с автопродлением, отменить можно в любой момент в Telegram.`,
+    payload: payloadFor(uid), provider_token: "", currency: "XTR", subscription_period: SUBSCRIPTION_SECONDS,
+    prices: [{ label: `PREMIUM, ${PERIOD_DAYS} дней`, amount: await priceFor(env) }],
+  });
+}
+
 export async function sendInvoice(env, chat, now = Date.now()) {
   if (!(await canBuy(env, chat))) return false;
-  const price = await priceFor(env);
-  await tg(env, "sendInvoice", {
-    chat_id: chat, title: "NFT Tracker PREMIUM", description: `Все возможности бота на ${PERIOD_DAYS} дней. Продление прибавляется к оставшемуся сроку.`,
-    payload: payloadFor(chat), provider_token: "", currency: "XTR", prices: [{ label: `PREMIUM, ${PERIOD_DAYS} дней`, amount: price }],
-  });
+  const link = await subscriptionLink(env, chat);
+  await send(env, chat, `💎 <b>PREMIUM · ${await priceFor(env)} ⭐ за ${PERIOD_DAYS} дней</b>\nПодписка продлевается автоматически каждые ${PERIOD_DAYS} дней. Отменить можно в любой момент: Telegram → Настройки → Мои звёзды → Подписки.`,
+    [[{ text: `Оформить подписку · ${await priceFor(env)} ⭐`, url: link }], [{ text: "⬅️ Назад", callback_data: "p:menu" }]]);
   return true;
 }
 
@@ -90,6 +99,7 @@ export async function refund(env, charge, now = Date.now()) {
   if (!p) return "Платёж не найден.";
   charge = p.charge_id;
   if (p.status === "refunded") return "Этот платёж уже возвращён.";
+  await tg(env, "editUserStarSubscription", { user_id: p.uid, telegram_payment_charge_id: charge, is_canceled: true }).catch(() => {});   // stop future renewals
   try { await tg(env, "refundStarPayment", { user_id: p.uid, telegram_payment_charge_id: charge }); }
   catch (e) { return "Telegram не вернул Stars: " + String(e?.message ?? e).slice(0, 150); }
   await env.DB.batch([

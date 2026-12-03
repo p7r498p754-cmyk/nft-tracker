@@ -27,7 +27,7 @@ test("a new person is on FREE; the owner has PREMIUM for life", async () => {
 test("with sales off: no invoice, pre-checkout is declined, nothing changes", async () => {
   const { env, net } = await ready(555);
   await handleUpdate(env, callback("p:buy", 555), NOW);
-  assert.equal(net.tgCalls.filter((c) => c.method === "sendInvoice").length, 0);
+  assert.equal(net.tgCalls.filter((c) => c.method === "createInvoiceLink").length, 0);
   await handleUpdate(env, preCheckout(555), NOW);
   assert.equal(net.tgCalls.find((c) => c.method === "answerPreCheckoutQuery").payload.ok, false);
 });
@@ -36,8 +36,8 @@ test("buying: invoice in Stars, pre-checkout approved, payment activates PREMIUM
   const { env, net } = await ready(555);
   await kvSet(env, "pay", "1");
   await handleUpdate(env, callback("p:buy", 555), NOW);
-  const inv = net.tgCalls.find((c) => c.method === "sendInvoice").payload;
-  assert.equal(inv.currency, "XTR"); assert.equal(inv.prices[0].amount, 150); assert.equal(inv.provider_token, "");
+  const inv = net.tgCalls.find((c) => c.method === "createInvoiceLink").payload;
+  assert.equal(inv.subscription_period, 2592000); assert.equal(inv.currency, "XTR"); assert.equal(inv.prices[0].amount, 150); assert.equal(inv.provider_token, "");
   await handleUpdate(env, preCheckout(555), NOW);
   assert.equal(net.tgCalls.find((c) => c.method === "answerPreCheckoutQuery").payload.ok, true);
   await handleUpdate(env, payMsg(555, "ch1"), NOW);
@@ -152,9 +152,9 @@ test("closed test: only the owner and listed testers can buy, at 1 Star; the pub
   await handleUpdate(env, message("/admin pay test", OWNER), NOW);
   await handleUpdate(env, message("/admin tester 556", OWNER), NOW);
   await handleUpdate(env, callback("p:buy", 555), NOW);
-  assert.equal(net.tgCalls.filter((c) => c.method === "sendInvoice").length, 0);            // not a tester
+  assert.equal(net.tgCalls.filter((c) => c.method === "createInvoiceLink").length, 0);            // not a tester
   await handleUpdate(env, callback("p:buy", 556), NOW);
-  const inv = net.tgCalls.find((c) => c.method === "sendInvoice");
+  const inv = net.tgCalls.find((c) => c.method === "createInvoiceLink");
   assert.equal(inv.payload.prices[0].amount, 1);
   await handleUpdate(env, { update_id: 5, pre_checkout_query: { id: "a", from: { id: 556 }, currency: "XTR", total_amount: 1, invoice_payload: "premium:556:30" } }, NOW);
   assert.equal(net.tgCalls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1).payload.ok, true);
@@ -307,4 +307,14 @@ test("refund accepts the beginning of the charge id or the user id", async () =>
   await handleUpdate(env, { ...payMsg(55501, "chSecond99"), update_id: 77 }, NOW);
   await handleUpdate(env, message("/admin refund 55501", OWNER), NOW);
   assert.equal((await env.DB.prepare("SELECT status FROM payments WHERE charge_id='chSecond99'").first()).status, "refunded");
+});
+
+test("renewal: a recurring charge extends PREMIUM again and a refund cancels the subscription", async () => {
+  const { env, net } = await ready(55502);
+  await kvSet(env, "pay", "1");
+  await handleUpdate(env, { update_id: 11, message: { chat: { id: 55502, type: "private" }, from: { id: 55502 }, successful_payment: sp(55502, "rcharge1", { is_recurring: true, is_first_recurring: true }) } }, NOW);
+  await handleUpdate(env, { update_id: 12, message: { chat: { id: 55502, type: "private" }, from: { id: 55502 }, successful_payment: sp(55502, "rcharge2", { is_recurring: true }) } }, NOW + 30 * DAY);
+  assert.equal((await planOf(forUser(env, 55502, (await getUser(env, 55502)).data), NOW + 30 * DAY)).until, NOW + 60 * DAY);
+  await handleUpdate(env, message("/admin refund rcharge2", OWNER), NOW + 30 * DAY);
+  assert.ok(net.tgCalls.find((c) => c.method === "editUserStarSubscription" && c.payload.is_canceled === true));
 });
