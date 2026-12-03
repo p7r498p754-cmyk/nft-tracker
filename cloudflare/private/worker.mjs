@@ -69,6 +69,7 @@ const saveLatest = `INSERT INTO state(key,value) VALUES (?,?)
 
 const worker = {
     async scheduled(event, env) {
+        const started = Date.now();
         let market;
         try { market = await recentListings(env.PORTALS_API_KEY,event.scheduledTime); }
         catch { market = {status:"request_failed"}; }
@@ -79,9 +80,11 @@ const worker = {
         const probe = name => worker.fetch(new Request("https://internal/command?name="+name, {
             method:"POST", headers:{"X-NFT-Internal-Token":env.INTERNAL_TOKEN}
         }),env);
-        const result = {at:event.scheduledTime, status:null, prices:null, rows:0};
+        const result = {at:event.scheduledTime, started, status:null, prices:null, rows:0};
         try {
+            const beforeStatus = Date.now();
             const status = await probe("status");
+            result.status_ms = Date.now() - beforeStatus;
             result.status = status.status;
             const prices = await probe("prices");
             result.prices = prices.status;
@@ -89,6 +92,10 @@ const worker = {
         } finally {
             await env.DB.prepare(saveLatest)
                 .bind("rc_route_health", JSON.stringify(result)).run();
+            // Bound storage to 288 scheduled samples (one day at five-minute cadence).
+            const slot = Math.floor(event.scheduledTime / 300000) % 288;
+            await env.DB.prepare(saveLatest)
+                .bind("rc_sample_" + slot, JSON.stringify(result)).run();
         }
     },
     async fetch(request, env) {
