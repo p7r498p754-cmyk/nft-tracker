@@ -16,14 +16,3 @@ const d = await gql(`{ viewer { accounts(filter: {accountTag: "${account}"}) { d
   dimensions { databaseId } sum { readQueries writeQueries rowsRead rowsWritten } } } } }`);
 if (d.errors) console.log("D1: нет доступа к метрикам:", JSON.stringify(d.errors.map((e) => e.message)));
 else for (const r of d.data.viewer.accounts[0].d1AnalyticsAdaptiveGroups) console.log("d1", JSON.stringify(r.sum), "(лимиты в сутки: чтение 5 000 000, запись 100 000)");
-
-// Hour by hour, for the busiest database: shows whether the daily write budget is eaten steadily or in bursts (e.g. after a deploy).
-const h = await gql(`{ viewer { accounts(filter: {accountTag: "${account}"}) { d1AnalyticsAdaptiveGroups(limit: 200, orderBy: [datetimeHour_ASC], filter: {${range}}) {
-  dimensions { databaseId datetimeHour } sum { rowsRead rowsWritten writeQueries } } } } }`);
-if (h.errors) console.log("D1 по часам: нет доступа:", JSON.stringify(h.errors.map((e) => e.message)));
-else {
-  const rows = h.data.viewer.accounts[0].d1AnalyticsAdaptiveGroups;
-  const total = new Map(); for (const r of rows) total.set(r.dimensions.databaseId, (total.get(r.dimensions.databaseId) ?? 0) + r.sum.rowsWritten);
-  const top = [...total].sort((a, b) => b[1] - a[1])[0]?.[0];
-  for (const r of rows.filter((r) => r.dimensions.databaseId === top)) console.log("hour", r.dimensions.datetimeHour.slice(5, 13), "записано", r.sum.rowsWritten, "запросов записи", r.sum.writeQueries, "прочитано", r.sum.rowsRead);
-}
