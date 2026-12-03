@@ -9,7 +9,7 @@ export const PERIOD_DAYS = 30;
 const DAY = 86400e3;
 
 export const PLANS = {
-  free: { name: "FREE", collections: 2, dailyCards: 10, intervalMin: 10, advancedFilters: false, priceAlerts: false, historyDays: 30, queue: 0 },
+  free: { name: "FREE", collections: 2, dailyCards: 5, intervalMin: 10, advancedFilters: false, priceAlerts: false, historyDays: 30, queue: 0 },
   premium: { name: "PREMIUM", collections: Infinity, dailyCards: Infinity, intervalMin: 0, advancedFilters: true, priceAlerts: true, historyDays: Infinity, queue: 1 },
 };
 

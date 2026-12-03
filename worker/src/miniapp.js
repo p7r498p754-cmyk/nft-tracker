@@ -8,6 +8,7 @@ import { coinChart } from "./coinchart.js";
 import { forUser, getUser } from "./db.js";
 import { allowance, PLANS, planOf, canBuy, priceFor, limitsOn, fmtDate, PERIOD_DAYS } from "./plans.js";
 import { tg } from "./telegram.js";
+import { subscriptionLink } from "./pay.js";
 
 const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -116,8 +117,7 @@ async function api(url, env, now, uid = 0) {
   }
   if (url.pathname === "/api/invoice") {
     if (!uid || !(await canBuy(env, uid))) return json({ error: "closed" }, 403);
-    const link = await tg(env, "createInvoiceLink", { title: "NFT Tracker PREMIUM", description: `Все возможности бота на ${PERIOD_DAYS} дней. Продление прибавляется к оставшемуся сроку.`,
-      payload: `premium:${uid}:${PERIOD_DAYS}`, provider_token: "", currency: "XTR", prices: [{ label: `PREMIUM, ${PERIOD_DAYS} дней`, amount: await priceFor(env) }] });
+    const link = await subscriptionLink(env, uid);
     return json({ url: link });
   }
   if (url.pathname === "/api/collections") {
