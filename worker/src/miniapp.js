@@ -116,12 +116,19 @@ async function api(url, env, now) {
     return json({ at: c?.at ?? null, usd_rub: k, fiat: c?.fiat ?? [], rows: (c?.rows ?? []).map((r) => ({ ...r, rub: k ? r.usd * k : null })), gram_rub: r?.gram_rub ?? null, star_rub: r?.star_rub ?? null });
   }
   if (url.pathname === "/api/coinchart") {
-    const r = await coinChart(env, String(url.searchParams.get("s") ?? "").toUpperCase(), String(url.searchParams.get("p") ?? "1d"));
+    const sym = String(url.searchParams.get("s") ?? "").toUpperCase();
+    const r = await coinChart(env, sym, String(url.searchParams.get("p") ?? "1d"));
     if (r.error) return json({ error: r.error }, r.status);
     const c = await kvJson(env, "crypto", null);
     const k = c?.usd_rub > 0 ? c.usd_rub : null;
     if (r.rub) return json({ cur: "RUB", pts: r.pts });                 // already in rubles (dollar, Stars)
-    return json({ cur: k ? "RUB" : "USD", pts: r.pts.map(([t, v]) => [t, k ? v * k : v]) });
+    let f = k ?? 1;
+    if (sym === "STARS") {                                                  // Stars: Toncoin's price shape scaled to today's Stars rate
+      const rt = await kvJson(env, "rates", null);
+      if (!(rt?.gram_rub > 0 && rt?.star_rub > 0) || !k) return json({ error: "курс Stars недоступен" }, 404);
+      f = k * rt.star_rub / rt.gram_rub;
+    }
+    return json({ cur: k ? "RUB" : "USD", pts: r.pts.map(([t, v]) => [t, v * f]), est: sym === "STARS" });
   }
   if (url.pathname === "/api/attrs") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);

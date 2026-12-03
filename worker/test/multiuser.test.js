@@ -374,7 +374,7 @@ test("rates: Binance is the main coin source: prices, 24h change and logos, with
   assert.ok(!urls.some((u) => /coingecko|coinpaprika/.test(u)));      // the refused sources are not even asked
 });
 
-test("coin chart: the dollar from Bank of Russia history, GRAM from Toncoin candles, Stars from our own saved rate", async () => {
+test("coin chart: the dollar from Bank of Russia history, GRAM from Toncoin candles, Stars scaled from Toncoin", async () => {
   const env = makeEnv({ CATALOG: CAT });
   await kvSetJson(env, "crypto", { at: NOW, usd_rub: 80, rows: [] });
   const urls = [];
@@ -391,8 +391,9 @@ test("coin chart: the dollar from Bank of Russia history, GRAM from Toncoin cand
   const gram = await (await get("s=GRAM&p=7d")).json();
   assert.deepEqual(gram.pts.map((p) => p[1]), [160, 240]);            // Toncoin candles × the dollar rate
   assert.ok(urls.some((u) => u.includes("symbol=TONUSDT")));
-  assert.equal((await get("s=STARS&p=7d")).status, 404);              // nothing saved yet
-  await kvSetJson(env, "hist:stars", [[Date.now() - 3600e3, 1.4], [Date.now() - 60e3, 1.5]]);
-  const stars = await (await get("s=STARS&p=1d")).json();
-  assert.deepEqual(stars.pts.map((p) => p[1]), [1.4, 1.5]);
+  assert.equal((await get("s=STARS&p=7d")).status, 404);              // no Stars rate saved yet
+  await kvSetJson(env, "rates", { gram_rub: 160, star_rub: 1.6, at: NOW });
+  const stars = await (await get("s=STARS&p=7d")).json();
+  assert.deepEqual(stars.pts.map((p) => Math.round(p[1] * 100) / 100), [1.6, 2.4]);   // Toncoin's shape × (Stars rate / GRAM rate)
+  assert.equal(stars.est, true);
 });

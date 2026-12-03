@@ -26,23 +26,22 @@ async function cbrDollar(period, now) {
 export async function coinChart(env, sym, period, now = Date.now()) {
   const cfg = COIN_PERIODS[period];
   if (!cfg || !/^[A-Z0-9]{2,10}$/.test(sym)) return { error: "bad request", status: 400 };
-  const key = `cc:${sym}:${period}`;
+  const pair = sym === "GRAM" || sym === "STARS" ? "TON" : sym;      // GRAM is the former Toncoin; Stars are priced off the same market (scaled by the endpoint)
+  const key = `cc:${pair}:${period}`;
   const hit = await kvJson(env, key, null);
   if (hit?.pts?.length && now - hit.at < cfg.ttl * 1000) return { pts: hit.pts, cached: true };
   if (sym === "USD") {
     try { const pts = await cbrDollar(period, now); await kvSetJson(env, key, { at: now, pts }); return { pts, rub: true }; }
     catch (e) { return hit?.pts?.length ? { pts: hit.pts, rub: true, stale: true } : { error: String(e?.message ?? e).slice(0, 80), status: 404 }; }
   }
-  if (sym === "STARS") {                                               // no market for Stars: our own history of the StarPrice rate
-    const h = (await kvJson(env, "hist:stars", [])).filter((p) => now - p[0] <= { "1d": 86400e3, "7d": 7 * 86400e3, "1m": 31 * 86400e3, "1y": 366 * 86400e3, all: 1e15 }[period]);
-    return h.length > 1 ? { pts: h, rub: true } : { error: "история Stars копится с сегодняшнего дня, график появится позже", status: 404 };
-  }
   const why = [];
   const pair = sym === "GRAM" ? "TON" : sym;                          // GRAM is the former Toncoin
   for (const source of candleSources) {
     try {
       const pts = await source(pair, cfg, now);
-      if (pts.length > 1) { await kvSetJson(env, key, { at: now, pts }); return { pts }; }
+      if (pts.length > 1) {
+        await kvSetJson(env, key, { at: now, pts }); return { pts };
+      }
       why.push("нет данных");
     } catch (e) { why.push(String(e?.message ?? e).slice(0, 60)); }
   }

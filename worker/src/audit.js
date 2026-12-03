@@ -59,6 +59,8 @@ export async function audit(env, now = Date.now()) {
   const ch = await coinChart(env, "BTC", "7d", now).catch((e) => ({ error: String(e?.message ?? e) }));      // live check of the chart sources
   out.rates_tab.chart = ch.error ? { ok: false, error: ch.error } : { ok: true, points: ch.pts.length, stale: !!ch.stale };
   if (ch.error) bad("График монет не работает: " + ch.error);
+  out.rates_tab.chart_sample = {};
+  for (const sym of ["TON", "NOT", "TAO"]) { const x = await coinChart(env, sym, "1d", now).catch((e) => ({ error: String(e?.message ?? e) })); out.rates_tab.chart_sample[sym] = x.error ? x.error : x.pts.length; if (x.error) bad("Нет графика " + sym + ": " + x.error); }
   const cu = await coinChart(env, "USD", "1m", now).catch((e) => ({ error: String(e?.message ?? e) }));
   out.rates_tab.chart_usd = cu.error ? { ok: false, error: cu.error } : { ok: true, points: cu.pts.length };
   if (cu.error) bad("График доллара не работает: " + cu.error);
