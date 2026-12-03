@@ -108,7 +108,7 @@ export async function refreshCrypto(env, now) {
   const why = [];
   const coins = [
     async () => {                                              // CoinGecko: logos included
-      const res = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=30&page=1&price_change_percentage=24h", { headers: { accept: "application/json" } });
+      const res = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&price_change_percentage=24h", { headers: { accept: "application/json" } });
       if (!res.ok) throw new Error("CoinGecko HTTP " + res.status);
       const data = await res.json();
       if (!Array.isArray(data)) throw new Error("CoinGecko: " + JSON.stringify(data).slice(0, 80));
@@ -121,7 +121,7 @@ export async function refreshCrypto(env, now) {
       if (!res.ok) throw new Error("Coinpaprika HTTP " + res.status);
       const data = await res.json();
       if (!Array.isArray(data)) throw new Error("Coinpaprika: ответ не список");
-      return data.filter((c) => c && Number(c.rank) > 0 && Number(c.quotes?.USD?.price) > 0).sort((x, y) => x.rank - y.rank).slice(0, 30).map((c) => ({
+      return data.filter((c) => c && Number(c.rank) > 0 && Number(c.quotes?.USD?.price) > 0).sort((x, y) => x.rank - y.rank).slice(0, 50).map((c) => ({
         sym: String(c.symbol ?? "").toUpperCase().slice(0, 10), name: String(c.name ?? "").slice(0, 40), usd: Number(c.quotes.USD.price),
         chg: Number.isFinite(Number(c.quotes.USD.percent_change_24h)) ? Math.round(Number(c.quotes.USD.percent_change_24h) * 100) / 100 : null,
         img: /^[a-z0-9-]{1,60}$/.test(String(c.id ?? "")) ? `https://static.coinpaprika.com/coin/${c.id}/logo.png` : null }));

@@ -327,3 +327,30 @@ test("rates: when CoinGecko is empty or down the Coinpaprika fallback fills the 
   assert.match(c.err_coins, /пустой ответ/);
   assert.match(c.err_fiat, /HTTP 500/);
 });
+
+test("coin chart: Binance candles in rubles, cached, falls back to the second host and to stale data, bad input rejected", async () => {
+  const env = makeEnv({ CATALOG: CAT });
+  await kvSetJson(env, "crypto", { at: NOW, usd_rub: 80, rows: [] });
+  let calls = 0, firstDown = false, allDown = false;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    calls++; urls.push(String(url));
+    if (allDown || (firstDown && String(url).includes("binance.vision"))) return new Response("x", { status: 451 });
+    return new Response(JSON.stringify([[1000, "1", "2", "0.5", "10", "1"], [2000, "1", "2", "0.5", "12.5", "1"]]), { status: 200 });
+  };
+  const get = async (qs, t = NOW) => miniApp(new Request("https://w.example/api/coinchart?" + qs, { headers: { "x-init-data": initData(env) } }), env, t);
+  let r = await get("s=BTC&p=1d");
+  const d = await r.json();
+  assert.equal(d.cur, "RUB");
+  assert.deepEqual(d.pts, [[1000, 800], [2000, 1000]]);          // closing price × the dollar rate
+  assert.ok(urls[0].includes("symbol=BTCUSDT") && urls[0].includes("interval=15m"));
+  await get("s=BTC&p=1d", NOW + 30e3);
+  assert.equal(calls, 1);                                         // second view comes from the cache
+  firstDown = true;
+  assert.equal((await get("s=ETH&p=7d")).status, 200);            // main host refused: the other host answers
+  allDown = true;
+  assert.equal((await get("s=BTC&p=1d", NOW + 600e3)).status, 200);   // expired cache but all hosts down: stale chart beats none
+  assert.equal((await get("s=DOGE&p=1d")).status, 404);
+  assert.equal((await get("s=BT%24&p=1d")).status, 400);
+  assert.equal((await get("s=BTC&p=5y")).status, 400);
+});

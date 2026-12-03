@@ -29,10 +29,13 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.stats div{background:var(--card);border-radius:14px;padding:10px 14px;animation:in .4s both}.stats small{color:var(--hint)}.stats b{display:block;font-size:18px;margin-top:2px}
 .note{color:var(--hint);font-size:13px;margin-top:12px}.sk{height:250px;border-radius:18px;background:linear-gradient(90deg,var(--card) 25%,#ffffff14 50%,var(--card) 75%);background-size:200% 100%;animation:sh 1.2s infinite}
 .empty{text-align:center;color:var(--hint);padding:30px 0}.empty big{display:block;font-size:42px;animation:float 3s ease-in-out infinite}
+.cv .top{display:flex;align-items:center;justify-content:space-between;gap:10px}.cv .big{width:64px;height:64px;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:#fff;font-weight:700;font-size:20px;position:relative}.cv .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cv h2{margin:12px 0 2px;font-size:20px}.cv .px{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:2px 0 8px}.cv .chg{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-bottom:10px}.cv .pill{border-radius:10px;padding:4px 9px}.cv .pill.up{background:#2fbf7122}.cv .pill.down{background:#e5484d22}
+.cv canvas{height:260px}.pers{display:flex;background:var(--card);border-radius:16px;padding:3px;margin:10px 0}.pers button{flex:1;border:0;background:none;color:var(--hint);padding:9px 0;border-radius:13px;font-size:14px;font-weight:600}.pers .on{background:#ffffff1f;color:var(--fg)}
 </style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
 <div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
-<div id="crypto" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
+<div id="crypto" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
@@ -45,7 +48,7 @@ try{const d=await api("/api/crypto");el.innerHTML="";
 const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
 const ch=r.chg==null?"":'<small class="'+(r.chg>=0?"up":"down")+'">'+(r.chg>=0?"▲ +":"▼ ")+r.chg+"%</small>";
 const ic=r.emo?'<div class="ic" style="background:var(--card);font-size:24px">'+r.emo+"</div>":r.img?'<div class="ic" style="background:var(--card)"><img src="'+r.img+'" alt="" onerror="this.remove()"></div>':'<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+"</div>";
-x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
+if(r.usd&&r.sym){x.style.cursor="pointer";x.onclick=()=>{haptic();openCoin(r)}}x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
 const h=t=>{const e=document.createElement("h4");e.className="sec";e.textContent=t;el.append(e)};
 if(d.fiat?.length){h("Доллар к рублю (ЦБ РФ)");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg,emo:FLAG[r.code]||"💱"},i))}
 const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub,emo:"💎"});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,emo:"⭐"});
@@ -56,6 +59,38 @@ const n=document.createElement("div");n.className="note";n.textContent="Исто
 catch(e){el.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить курсы ('+e.message+')</div>'}}
 const L={all:"Всё время","24h":"24 ч","7d":"7 дн","14d":"14 дн","30d":"30 дн","90d":"90 дн","1y":"Год"};
 const SORTS={name:"А–Я",fl:"💰 Дороже",up:"🔥 Растут",down:"📉 Падают",lots:"📦 Больше лотов"};
+let cp="1d",cd=null,cpts=[],cch=-1;
+const rnum=(v,d)=>v.toLocaleString("ru",{minimumFractionDigits:d,maximumFractionDigits:d});
+const dec=v=>Math.abs(v)>=100?2:Math.abs(v)>=1?2:Math.abs(v)>=0.01?4:6;
+const rub=v=>rnum(v,dec(v))+" ₽";
+const axis=v=>Math.abs(v)>=1e6?(v/1e6).toFixed(2)+"M":Math.abs(v)>=1e4?(v/1e3).toFixed(2)+"K":Math.abs(v)>=1?v.toFixed(2):v.toFixed(4);
+const dstr=t=>new Date(t).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).replace(" в ",", ");
+const PL={"1d":"Сегодня","7d":"За 7 дней","1m":"За месяц","1y":"За год",all:"Всё время"};
+function openCoin(r){cd=r;cp="1d";cpts=[];cch=-1;$("mode").style.display="none";$("crypto").hidden=true;const v=$("cview");v.hidden=false;
+const ic=r.img?'<img src="'+r.img+'" alt="" onerror="this.remove()">':r.sym.slice(0,4);
+v.innerHTML='<div class="top"><div class="big" style="background:hsl('+hue(r.sym)+',65%,50%)">'+ic+'</div></div><h2>'+r.name+' <small style="color:var(--hint);font-weight:500">'+r.sym+'</small></h2><div class="px" id="cpx">'+(r.rub?rub(r.rub):"—")+'</div><div class="chg" id="cchg"></div><div class="chart"><canvas id="cc"></canvas></div><div class="pers" id="cper"></div><div class="note" id="cnote"></div>';
+const per=$("cper");[["1d","1Д"],["7d","7Д"],["1m","1М"],["1y","1Г"],["all","Все"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===cp?"on":"";b.onclick=()=>{haptic();cp=k;[...per.children].forEach(x=>x.className=x===b?"on":"");loadCoin()};per.append(b)});
+try{tg.BackButton.show();tg.BackButton.onClick(coinBack)}catch(e){}
+const c=$("cc");const mv=e=>{if(!cpts.length)return;const t=e.touches?e.touches[0]:e;const bx=c.getBoundingClientRect();const f=Math.min(1,Math.max(0,(t.clientX-bx.left-6)/(bx.width-62)));cch=Math.round(f*(cpts.length-1));drawCoin()};
+c.addEventListener("touchstart",mv,{passive:true});c.addEventListener("touchmove",mv,{passive:true});c.addEventListener("mousemove",mv);c.addEventListener("mouseleave",()=>{cch=-1;drawCoin()});c.addEventListener("touchend",()=>{cch=-1;drawCoin()});
+loadCoin()}
+function coinBack(){try{tg.BackButton.offClick(coinBack);tg.BackButton.hide()}catch(e){}$("cview").hidden=true;$("cview").innerHTML="";cd=null;$("mode").style.display="";$("crypto").hidden=false}
+async function loadCoin(){const my=cd;const want=cp;$("cnote").textContent="";
+try{const d=await api("/api/coinchart?s="+encodeURIComponent(my.sym)+"&p="+want);if(cd!==my||cp!==want)return;cpts=d.pts;cch=-1;drawCoin()}
+catch(e){if(cd!==my||cp!==want)return;cpts=[];drawCoin();$("cnote").textContent="График для этой монеты недоступен ("+e.message+")"}}
+function drawCoin(){const c=$("cc");if(!c)return;const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;const x=c.getContext("2d");x.scale(dpr,dpr);
+const hd=$("cpx"),ch=$("cchg");if(!cpts.length){ch.innerHTML="";x.fillStyle="#8a8f98";x.font="14px sans-serif";x.fillText("Нет данных",W/2-36,H/2);return}
+const first=cpts[0][1],i=cch>=0?cch:cpts.length-1,now=cpts[i][1];const diff=now-first,pc=first?diff/first*100:0,up=diff>=0;
+hd.textContent=rub(now);ch.innerHTML='<span class="pill '+(up?"up":"down")+'">'+(up?"↑ ":"↓ ")+rnum(Math.abs(pc),2)+'%</span><span class="'+(up?"up":"down")+'">'+(up?"+":"−")+rub(Math.abs(diff))+'</span><span style="color:var(--hint);font-weight:600">'+(cch>=0?dstr(cpts[i][0]):PL[cp])+"</span>";
+let lo=Math.min(...cpts.map(p=>p[1])),hi=Math.max(...cpts.map(p=>p[1]));if(hi===lo){hi+=1;lo-=1}const pad=(hi-lo)*.06;lo-=pad;hi+=pad;
+const L=6,R=W-56,T=10,B=H-26,sx=k=>L+k/(cpts.length-1||1)*(R-L),sy=v=>B-(v-lo)/(hi-lo)*(B-T);
+const col=up?"#2fbf71":"#e5484d";x.font="12px sans-serif";x.textBaseline="middle";
+for(let g=0;g<4;g++){const v=lo+(hi-lo)*(g+.5)/4,y=sy(v);x.strokeStyle="#ffffff14";x.lineWidth=1;x.beginPath();x.moveTo(L,y);x.lineTo(R,y);x.stroke();x.fillStyle="#8a8f98";x.textAlign="left";x.fillText(axis(v),R+8,y)}
+const grad=x.createLinearGradient(0,T,0,B);grad.addColorStop(0,col+"44");grad.addColorStop(1,col+"00");
+x.beginPath();cpts.forEach((p,k)=>k?x.lineTo(sx(k),sy(p[1])):x.moveTo(sx(k),sy(p[1])));x.strokeStyle=col;x.lineWidth=2;x.lineJoin="round";x.stroke();
+x.lineTo(sx(cpts.length-1),B);x.lineTo(sx(0),B);x.closePath();x.fillStyle=grad;x.fill();
+x.fillStyle="#8a8f98";x.textBaseline="alphabetic";x.textAlign="left";x.fillText(dstr(cpts[0][0]),L,H-6);x.textAlign="right";x.fillText(dstr(cpts[cpts.length-1][0]),R,H-6);
+if(cch>=0){x.strokeStyle="#ffffff55";x.beginPath();x.moveTo(sx(i),T);x.lineTo(sx(i),B);x.stroke();x.fillStyle=col;x.beginPath();x.arc(sx(i),sy(now),5,0,7);x.fill()}}
 const hue=s=>{let h=0;for(const ch of s)h=(h*31+ch.charCodeAt(0))%360;return h};
 const haptic=()=>{try{tg?.HapticFeedback?.selectionChanged()}catch(e){}};
 const av=(c,big)=>'<div class="av'+(big?" big":"")+'" style="background:linear-gradient(135deg,hsl('+hue(c.name)+',75%,58%),hsl('+(hue(c.name)+40)+',75%,45%))">'+c.name[0]+(c.img?'<img src="'+c.img+'" alt="" onerror="this.remove()">':"")+'</div>';
