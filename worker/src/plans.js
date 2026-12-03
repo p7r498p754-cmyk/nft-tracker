@@ -2,7 +2,7 @@
 //   kv "pay"    = "1"  → people can buy PREMIUM (invoice, pre-checkout, activation)
 //   kv "limits" = "1"  → FREE limits are enforced (until then everyone keeps full access, as before)
 // The owner has PREMIUM for life. Expiry is computed from the stored date (plan_until), so there is no job that could miss a downgrade.
-import { kvGet, kvSet } from "./db.js";
+import { kvGet, kvSet, kvJson } from "./db.js";
 
 export const PRICE_STARS = 150;
 export const PERIOD_DAYS = 30;
@@ -13,13 +13,24 @@ export const PLANS = {
   premium: { name: "PREMIUM", collections: Infinity, dailyCards: Infinity, intervalMin: 0, advancedFilters: true, priceAlerts: true, historyDays: Infinity, queue: 1 },
 };
 
-export const payOn = async (env) => (await kvGet(env, "pay", "0")) === "1";
+// kv "pay": "0" closed · "test" only the owner and the people in kv "pay_testers" can buy (1 Star, refundable) · "1" open to everyone.
+export const TEST_PRICE = 1;
+export const payMode = async (env) => { const v = await kvGet(env, "pay", "0"); return v === "1" || v === "test" ? v : "0"; };
+export const payOn = async (env) => (await payMode(env)) === "1";
+export async function canBuy(env, uid) {
+  const m = await payMode(env);
+  if (m === "1") return true;
+  if (m !== "test") return false;
+  return Number(env.OWNER_CHAT_ID) === Number(uid) || (await kvJson(env, "pay_testers", [])).map(Number).includes(Number(uid));
+}
+export const priceFor = async (env) => ((await payMode(env)) === "test" ? TEST_PRICE : PRICE_STARS);
+export const PAID_AMOUNTS = [PRICE_STARS, TEST_PRICE];
 export const limitsOn = async (env) => (await kvGet(env, "limits", "0")) === "1";
 export const isOwner = (env) => env.uid !== undefined && Number(env.OWNER_CHAT_ID) === Number(env.uid);
 
 // { premium, until, lifetime, plan }. `until` is when PREMIUM ends (ms), 0 for FREE.
 export async function planOf(env, now = Date.now()) {
-  if (isOwner(env)) return { premium: true, lifetime: true, until: 0, plan: PLANS.premium };
+  if (isOwner(env) && (await kvGet(env, "owner_asfree", "0")) !== "1") return { premium: true, lifetime: true, until: 0, plan: PLANS.premium };
   const until = Number(await kvGet(env, "plan_until", "0")) || 0;
   return until > now ? { premium: true, lifetime: false, until, plan: PLANS.premium } : { premium: false, lifetime: false, until: 0, plan: PLANS.free };
 }

@@ -99,4 +99,5 @@ jobs:
       - name: Connect Telegram to the Worker
         env:
           WORKER_URL: ${{ steps.deploy.outputs.url }}
+          PREMIUM_PUBLIC: ${{ vars.PREMIUM_PUBLIC }}
         run: node scripts/webhook.mjs

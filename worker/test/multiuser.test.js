@@ -41,7 +41,7 @@ test("a newcomer is registered, welcomed, and has independent settings", async (
 test("when the bot is full people wait in a queue and get in when the limit grows", async () => {
   const env = makeEnv({ CATALOG: CAT });
   const net = mockNetwork({});
-  await kvSetJson(env, "user_cap", 2);                                                             // owner + one more
+  await kvSetJson(env, "user_cap_v2", 2);                                                             // owner + one more
   await handleUpdate(env, message("/start", 11), NOW);
   await handleUpdate(env, message("/start", 12), NOW);
   assert.equal((await getUser(env, 11)).status, "active");

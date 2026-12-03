@@ -63,7 +63,7 @@ test("the same payment delivered twice is counted once; renewal adds to the rema
 
 test("a payment with a wrong amount or payload is rejected", async () => {
   const { env } = await ready(555);
-  assert.equal((await onSuccessfulPayment(env, 555, sp(555, "x1", { total_amount: 1 }), NOW)).ok, false);
+  assert.equal((await onSuccessfulPayment(env, 555, sp(555, "x1", { total_amount: 7 }), NOW)).ok, false);
   assert.equal((await onSuccessfulPayment(env, 555, sp(555, "x2", { invoice_payload: "premium:1:30" }), NOW)).ok, false);
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM payments").first()).n, 0);
 });
@@ -135,13 +135,136 @@ test("Mini App: tariff in /api/me, invoice link only when sales are on, history 
   assert.equal((await call(env, 555, "/api/invoice"))[0], 403);
   assert.equal((await call(env, 555, "/api/series?k=toybear&p=1y"))[0], 200);            // limits off: open
   await kvSet(env, "pay", "1"); await kvSet(env, "limits", "1");
-  assert.equal((await call(env, 555, "/api/series?k=toybear&p=1y"))[0], 403);
-  assert.equal((await call(env, 555, "/api/series?k=toybear&p=7d"))[0], 200);
-  assert.equal((await call(env, OWNER, "/api/series?k=toybear&p=1y"))[0], 200);          // owner: PREMIUM
+  assert.equal((await call(env, 555, "/api/series?k=toybear&p=1y"))[1].limited, true);   // FREE: clamped to 30 days
+  assert.equal((await call(env, 555, "/api/series?k=toybear&p=7d"))[1].limited, false);
+  assert.equal((await call(env, OWNER, "/api/series?k=toybear&p=1y"))[1].limited, false);   // owner: PREMIUM
   const [st, inv] = await call(env, 555, "/api/invoice");
   assert.equal(st, 200); assert.ok(net.tgCalls.find((c) => c.method === "createInvoiceLink").payload.currency === "XTR");
   await handleUpdate(env, payMsg(555, "chM"), NOW);
   [, me] = await call(env, 555, "/api/me");
   assert.equal(me.premium, true);
-  assert.equal((await call(env, 555, "/api/series?k=toybear&p=1y"))[0], 200);
+  assert.equal((await call(env, 555, "/api/series?k=toybear&p=1y"))[1].limited, false);
+});
+
+test("closed test: only the owner and listed testers can buy, at 1 Star; the public cannot", async () => {
+  const { env, net } = await ready(555);
+  await handleUpdate(env, message("/start", 556), NOW);
+  await handleUpdate(env, message("/admin pay test", OWNER), NOW);
+  await handleUpdate(env, message("/admin tester 556", OWNER), NOW);
+  await handleUpdate(env, callback("p:buy", 555), NOW);
+  assert.equal(net.tgCalls.filter((c) => c.method === "sendInvoice").length, 0);            // not a tester
+  await handleUpdate(env, callback("p:buy", 556), NOW);
+  const inv = net.tgCalls.find((c) => c.method === "sendInvoice");
+  assert.equal(inv.payload.prices[0].amount, 1);
+  await handleUpdate(env, { update_id: 5, pre_checkout_query: { id: "a", from: { id: 556 }, currency: "XTR", total_amount: 1, invoice_payload: "premium:556:30" } }, NOW);
+  assert.equal(net.tgCalls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1).payload.ok, true);
+  await handleUpdate(env, { update_id: 6, pre_checkout_query: { id: "b", from: { id: 555 }, currency: "XTR", total_amount: 1, invoice_payload: "premium:555:30" } }, NOW);
+  assert.equal(net.tgCalls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1).payload.ok, false);
+  await handleUpdate(env, payMsg(556, "chT", { total_amount: 1 }), NOW);
+  assert.equal((await planOf(forUser(env, 556, (await getUser(env, 556)).data), NOW)).premium, true);
+});
+
+test("the owner can test as a normal FREE person and then get lifetime PREMIUM back", async () => {
+  const { env } = await ready(555);
+  const owner = async () => planOf(forUser(env, OWNER, (await getUser(env, OWNER))?.data ?? "{}"), NOW);
+  assert.equal((await owner()).lifetime, true);
+  await handleUpdate(env, message("/admin asfree on", OWNER), NOW);
+  assert.equal((await owner()).premium, false);
+  await handleUpdate(env, message("/admin asfree off", OWNER), NOW);
+  assert.equal((await owner()).lifetime, true);
+});
+
+test("price alerts and filters: locked on FREE (limits on), open on PREMIUM", async () => {
+  const { env, net } = await ready(555);
+  await kvSet(env, "limits", "1");
+  await handleUpdate(env, message("/watch Toy Bear", 555), NOW);
+  await handleUpdate(env, message("/watch Pet Snake", 555), NOW);
+  await handleUpdate(env, message("/watch Plush Pepe", 555), NOW);
+  assert.match(sent(net, 555).at(-1).payload.text, /🔒/);
+  await handleUpdate(env, callback("pa:menu", 555), NOW);
+  const { addAlert } = await import("../src/pricealerts.js");
+  const e = forUser(env, 555, (await getUser(env, 555)).data);
+  assert.match((await addAlert(e, "Toy Bear ниже 5")).text, /PREMIUM/);
+  await handleUpdate(env, payMsg(555, "chA"), NOW);
+  const e2 = forUser(env, 555, (await getUser(env, 555)).data);
+  assert.doesNotMatch((await addAlert(e2, "Toy Bear ниже 5")).text, /PREMIUM:/);
+});
+
+test("an exchange that answered 429 is not asked again during its pause", async () => {
+  const { exchangeCoins, resetCooldowns } = await import("../src/marketdata.js");
+  resetCooldowns();
+  let calls = 0; const orig = globalThis.fetch;
+  globalThis.fetch = async () => { calls++; return new Response("slow down", { status: 429 }); };
+  try {
+    await assert.rejects(exchangeCoins[0]());
+    await assert.rejects(exchangeCoins[0]());
+    assert.equal(calls, 1);                                         // the second call never left the Worker
+  } finally { globalThis.fetch = orig; resetCooldowns(); }
+});
+
+test("the 200-person limit keeps newcomers in the waiting line", async () => {
+  const env = makeEnv({ CATALOG: CAT }); const net = mockNetwork({});
+  await kvSet(env, "user_cap_v2", "3");
+  for (const id of [11, 12, 13]) await handleUpdate(env, message("/start", id), NOW);
+  assert.equal((await getUser(env, 13)).status, "waiting");
+  assert.match(sent(net, 13).at(-1).payload.text, /очеред/);
+});
+
+test("payment data survives a backup and restore into a clean database: purchases, expiry date, refund status", async () => {
+  const { dumpPage, restore, fingerprint, BACKUP_TABLES } = await import("../src/backup.js");
+  const { env } = await ready(555);
+  await handleUpdate(env, payMsg(555, "chB1"), NOW);
+  await handleUpdate(env, payMsg(555, "chB2"), NOW + DAY);
+  await handleUpdate(env, message("/admin refund chB2", OWNER), NOW + DAY);
+  const dump = {};
+  for (const t of BACKUP_TABLES) { dump[t] = []; let after = 0; for (;;) { const p = await dumpPage(env, t, String(after)); dump[t].push(...p.rows); if (p.next === null) break; after = p.next; } }
+  const fresh = makeEnv({ CATALOG: CAT });
+  await restore(fresh.DB, dump);
+  assert.equal(await fingerprint((await fresh.DB.prepare("SELECT rowid AS _rowid, * FROM payments").all()).results), await fingerprint(dump.payments));
+  assert.equal(dump.payments.length, 2);
+  const u = await getUser(fresh, 555);
+  assert.equal((await planOf(forUser(fresh, 555, u.data), NOW)).until, NOW + 30 * DAY);
+  assert.deepEqual((await fresh.DB.prepare("SELECT charge_id, status FROM payments ORDER BY charge_id").all()).results.map((r) => r.status), ["paid", "refunded"]);
+});
+
+test("refund of a renewal takes back only its 30 days; a refund after expiry leaves FREE; expiry is exact", async () => {
+  const { env } = await ready(555);
+  const until = async (t = NOW) => (await planOf(forUser(env, 555, (await getUser(env, 555)).data), t));
+  await handleUpdate(env, payMsg(555, "ee11"), NOW);
+  await handleUpdate(env, payMsg(555, "ee22"), NOW + 10 * DAY);
+  assert.equal((await until()).until, NOW + 60 * DAY);
+  await handleUpdate(env, message("/admin refund ee22", OWNER), NOW + 11 * DAY);
+  assert.equal((await until()).until, NOW + 30 * DAY);                             // the first purchase stays
+  assert.equal((await until(NOW + 30 * DAY - 1)).premium, true);
+  assert.equal((await until(NOW + 30 * DAY)).premium, false);                      // exact end
+  await handleUpdate(env, message("/admin refund ee11", OWNER), NOW + 40 * DAY);     // refund after it ended
+  assert.equal((await until(NOW + 40 * DAY)).premium, false);
+  await handleUpdate(env, payMsg(555, "ee33"), NOW + 50 * DAY);                      // buying again later starts from "now"
+  assert.equal((await until(NOW + 50 * DAY)).until, NOW + 80 * DAY);
+});
+
+test("isolation: one person's tariff, purchases and refunds never touch another's; strangers cannot use owner tools", async () => {
+  const { env, net } = await ready(555);
+  await handleUpdate(env, message("/start", 556), NOW);
+  await handleUpdate(env, payMsg(555, "iso1"), NOW);
+  const plan = async (u) => planOf(forUser(env, u, (await getUser(env, u)).data), NOW);
+  assert.equal((await plan(555)).premium, true);
+  assert.equal((await plan(556)).premium, false);
+  await handleUpdate(env, message("/purchases", 556), NOW);
+  assert.match(sent(net, 556).at(-1).payload.text, /Покупок пока нет/);
+  await handleUpdate(env, message("/admin refund iso1", 556), NOW);                        // not the owner
+  await handleUpdate(env, message("/admin pay on", 556), NOW);
+  assert.equal(net.tgCalls.filter((c) => c.method === "refundStarPayment").length, 0);
+  assert.equal(await kvGet(env, "pay", "0"), "0");
+  await handleUpdate(env, { update_id: 9, pre_checkout_query: { id: "z", from: { id: 556 }, currency: "XTR", total_amount: 150, invoice_payload: "premium:555:30" } }, NOW);
+  assert.equal(net.tgCalls.filter((c) => c.method === "answerPreCheckoutQuery").at(-1).payload.ok, false);   // someone else's invoice payload
+  await handleUpdate(env, payMsg(556, "iso2", { invoice_payload: "premium:555:30" }), NOW);                 // paid with another person's payload: not activated for anyone new
+  assert.equal((await plan(556)).premium, false);
+});
+
+test("/admin payments lists purchases with their ids for refunds", async () => {
+  const { env, net } = await ready(555);
+  await handleUpdate(env, payMsg(555, "list-1234"), NOW);
+  await handleUpdate(env, message("/admin payments", OWNER), NOW);
+  assert.match(sent(net, OWNER).at(-1).payload.text, /list-1234/);
 });
