@@ -282,3 +282,21 @@ test("combos: whole gifts are stored per collection and served for previewing a 
   const res = await miniApp(new Request("https://w.example/api/attrs?k=toybear", { headers: { "x-init-data": initData(env) } }), env, NOW);
   assert.deepEqual((await res.json()).combos, [[11, "Aqua", "Amber", "Star"], [12, "Gold", "Onyx", "Moon"]]);
 });
+
+test("crypto rates: fetched every 5 minutes, bad answers ignored, served to the Mini App", async () => {
+  const { refreshCrypto } = await import("../src/scan.js");
+  const env = makeEnv({ CATALOG: CAT });
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ bitcoin: { usd: 90000, rub: 7000000, usd_24h_change: -1.234 }, "the-open-network": { usd: 1.5, rub: 120 }, tether: { usd: 0 } }), { status: 200 }); };
+  await refreshCrypto(env, NOW);
+  await refreshCrypto(env, NOW + 60e3);                       // too soon: no second request
+  assert.equal(calls, 1);
+  globalThis.fetch = async () => new Response("rate limited", { status: 429 });
+  await refreshCrypto(env, NOW + 10 * 60e3);                  // failure keeps the old rates
+  const res = await miniApp(new Request("https://w.example/api/crypto", { headers: { "x-init-data": initData(env) } }), env, NOW);
+  const d = await res.json();
+  assert.deepEqual(d.rows.map((r) => r.sym), ["BTC", "TON"]);
+  assert.equal(d.rows[0].chg, -1.23);
+  assert.equal(d.rows[1].chg, null);
+  assert.equal(d.at, NOW);
+});

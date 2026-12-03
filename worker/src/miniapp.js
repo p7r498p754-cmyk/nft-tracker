@@ -108,6 +108,11 @@ async function api(url, env, now) {
       return { k, name, floor: floors[k] ?? null, lots: { portals: listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, chg: chg.get(k) ?? null }; });
     return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), lots_at: listed.at ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
+  if (url.pathname === "/api/crypto") {
+    const c = await kvJson(env, "crypto", null);
+    const r = await kvJson(env, "rates", null);
+    return json({ at: c?.at ?? null, rows: c?.rows ?? [], gram_rub: r?.gram_rub ?? null, star_rub: r?.star_rub ?? null });
+  }
   if (url.pathname === "/api/attrs") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
     const cat = catalogOf(env);
