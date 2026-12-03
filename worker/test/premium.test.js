@@ -298,3 +298,13 @@ test("after restoring a backup with payments and active subscriptions, renewal, 
   assert.equal((await plan(556, NOW + 3 * DAY)).premium, false);
   assert.equal((await plan(555, NOW + 61 * DAY)).premium, false);              // and expiry still falls back to FREE
 });
+
+test("refund accepts the beginning of the charge id or the user id", async () => {
+  const { env, net } = await ready(555);
+  await handleUpdate(env, payMsg(555, "chLongId_ab-12"), NOW);
+  await handleUpdate(env, message("/admin refund chLongI", OWNER), NOW);
+  assert.equal(net.tgCalls.filter((c) => c.method === "refundStarPayment").length, 1);
+  await handleUpdate(env, payMsg(555, "chSecond99"), NOW);
+  await handleUpdate(env, message("/admin refund 555", OWNER), NOW);
+  assert.equal((await env.DB.prepare("SELECT status FROM payments WHERE charge_id='chSecond99'").first()).status, "refunded");
+});

@@ -80,8 +80,14 @@ export async function historyScreen(env, uid) {
 
 // Owner tools. `refund` returns the Stars through Telegram and takes the bought days back (never below "now").
 export async function refund(env, charge, now = Date.now()) {
-  const p = await env.DB.prepare("SELECT charge_id, uid, days, stars, status FROM payments WHERE charge_id=?").bind(charge).first();
+  // exact id, or the beginning of it (case-sensitive), or a user id (then that user's latest paid payment)
+  const cols = "SELECT charge_id, uid, days, stars, status FROM payments";
+  let rows = (await env.DB.prepare(`${cols} WHERE substr(charge_id,1,length(?1))=?1 ORDER BY (status='paid') DESC LIMIT 2`).bind(charge).all()).results;
+  if (!rows.length && /^\d+$/.test(charge)) rows = (await env.DB.prepare(`${cols} WHERE uid=? ORDER BY (status='paid') DESC, rowid DESC LIMIT 1`).bind(Number(charge)).all()).results;
+  if (rows.length > 1 && rows[0].charge_id !== charge) return "Под это начало подходит несколько платежей, укажите больше символов.";
+  const p = rows[0];
   if (!p) return "Платёж не найден.";
+  charge = p.charge_id;
   if (p.status === "refunded") return "Этот платёж уже возвращён.";
   try { await tg(env, "refundStarPayment", { user_id: p.uid, telegram_payment_charge_id: charge }); }
   catch (e) { return "Telegram не вернул Stars: " + String(e?.message ?? e).slice(0, 150); }
