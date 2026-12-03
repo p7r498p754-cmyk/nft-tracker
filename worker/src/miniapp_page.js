@@ -18,7 +18,7 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .tabs{display:flex;gap:6px;margin:4px 0 12px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .price{display:flex;align-items:baseline;gap:10px;margin:2px 0 8px}.price b{font-size:32px;letter-spacing:-.5px}.price span{font-weight:600}.up{color:var(--up)}.down{color:var(--down)}
 .chart{position:relative;background:var(--card);border-radius:18px;padding:8px}canvas{width:100%;height:250px;display:block;touch-action:none}.tip{position:absolute;top:8px;left:12px;font-size:12px;color:var(--hint)}
-.coin{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--card);margin-bottom:8px;animation:in .35s both}.coin .ic{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff;flex:none}.coin .t{flex:1}.coin .t span{display:block;color:var(--hint);font-size:12px}.coin .p{text-align:right;font-weight:600}.coin .p small{display:block;font-size:12px}
+.coin{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--card);margin-bottom:8px;animation:in .35s both}.sec{margin:14px 0 8px;font-size:14px;color:var(--hint);font-weight:600}.coin .ic img{width:100%;height:100%;object-fit:cover;border-radius:50%}.coin .ic{overflow:hidden;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff;flex:none}.coin .t{flex:1}.coin .t span{display:block;color:var(--hint);font-size:12px}.coin .p{text-align:right;font-weight:600}.coin .p small{display:block;font-size:12px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--hint);padding:6px 8px 0}.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .anim{width:150px;height:150px;margin:0 auto 10px;border-radius:24px;background:var(--card);overflow:hidden;position:relative}.anim img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.anim svg{position:relative}.anim:empty{display:none}.acap{text-align:center;color:var(--hint);font-size:12px;margin:-4px 0 10px;min-height:0}
 .th{width:44px;height:44px;border-radius:12px;background:var(--card) center/cover;flex:none;display:grid;place-items:center;color:var(--hint);font-size:18px;overflow:hidden}.th img{width:100%;height:100%;object-fit:cover}.opt .l{display:flex;align-items:center;gap:12px}
@@ -41,14 +41,18 @@ const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols
 let tab="cols";
 function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();tab=k;modeChips();$("home").hidden=k!=="cols";$("crypto").hidden=k!=="crypto";if(k==="crypto")loadCrypto()};m.append(b)})}
 async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
-try{const d=await api("/api/crypto");const rows=[];
-if(d.gram_rub)rows.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub,usd:null,chg:null});if(d.star_rub)rows.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,usd:null,chg:null});
-rows.push(...d.rows);el.innerHTML="";
-if(!rows.length){el.innerHTML='<div class="empty"><big>💱</big>Курсы ещё не загружены. Загляните через пару минут.</div>';return}
-rows.forEach((r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
-const ch=r.chg==null?"":'<small class="'+(r.chg>=0?"up":"down")+'">'+(r.chg>=0?"▲ +":"▼ ")+r.chg+"% за сутки</small>";
-x.innerHTML='<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+'</div><div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)});
-const n=document.createElement("div");n.className="note";n.textContent="Курсы: CoinGecko"+(d.at?", обновлено "+new Date(d.at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"}):"")+". GRAM и Stars — по курсу StarPrice.";el.append(n)}
+try{const d=await api("/api/crypto");el.innerHTML="";
+const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
+const ch=r.chg==null?"":'<small class="'+(r.chg>=0?"up":"down")+'">'+(r.chg>=0?"▲ +":"▼ ")+r.chg+"%</small>";
+const ic=r.img?'<div class="ic" style="background:var(--card)"><img src="'+r.img+'" alt="" onerror="this.remove()"></div>':'<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+"</div>";
+x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
+const h=t=>{const e=document.createElement("h4");e.className="sec";e.textContent=t;el.append(e)};
+if(d.fiat?.length){h("Валюты к рублю (ЦБ РФ)");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg},i))}
+const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub});
+if(own.length){h("Валюты Telegram");own.forEach(row)}
+if(d.rows?.length){h("Криптовалюты");d.rows.forEach(row)}
+if(!d.fiat?.length&&!d.rows?.length&&!own.length){el.innerHTML='<div class="empty"><big>💱</big>Курсы ещё не загружены. Загляните через пару минут.</div>';return}
+const n=document.createElement("div");n.className="note";n.textContent="Источники: CoinGecko (крипта), Банк России (валюты), StarPrice (GRAM и Stars)"+(d.at?". Обновлено "+new Date(d.at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"}):"")+".";el.append(n)}
 catch(e){el.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить курсы ('+e.message+')</div>'}}
 const L={all:"Всё время","24h":"24 ч","7d":"7 дн","14d":"14 дн","30d":"30 дн","90d":"90 дн","1y":"Год"};
 const SORTS={name:"А–Я",fl:"💰 Дороже",up:"🔥 Растут",down:"📉 Падают",lots:"📦 Больше лотов"};
