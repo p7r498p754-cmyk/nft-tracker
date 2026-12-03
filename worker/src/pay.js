@@ -1,6 +1,7 @@
 // Telegram Stars payments: invoice, pre-checkout, activation, purchase history, refunds, owner tools. Sales are OFF until kv "pay" = "1".
-import { kvGet, kvSet, getUser } from "./db.js";
+import { kvGet, kvSet, getUser, kvJson } from "./db.js";
 import { tg, send, esc, TgError } from "./telegram.js";
+import { allowance, usableFilters } from "./plans.js";
 import { payMode, PRICE_STARS, PERIOD_DAYS, PLANS, PAID_AMOUNTS, payOn, canBuy, priceFor, limitsOn, planOf, fmtDate, extendSql } from "./plans.js";
 
 const DAY = 86400e3;
@@ -8,11 +9,36 @@ const payloadFor = (uid) => `premium:${uid}:${PERIOD_DAYS}`;
 
 export const BUY_BUTTON = { text: `💎 Купить PREMIUM · ${PRICE_STARS} ⭐`, callback_data: "p:buy" };
 
+
+const norm = (x) => String(x ?? "").trim().toLowerCase();
+// "How much is left" block: collections used, notifications today, time to the next delivery, history. Without limits it says so.
+export async function usageLines(env, now = Date.now()) {
+  const a = await allowance(env, now);
+  const p = await planOf(env, now);
+  if (p.premium) return ["📊 <b>Ваши лимиты</b>", "• без ограничений: все коллекции, уведомления без лимита, вся история", ""];
+  const items = await kvJson(env, "watch_filters", []);
+  const named = new Set((Array.isArray(items) ? items : []).filter((f) => f?.name && !f.paused).map((f) => norm(f.name)));
+  const L = PLANS.free;
+  if (!a.enforced) return ["📊 <b>Ваши лимиты</b>", `• сейчас ограничений нет. После их включения: ${L.collections} коллекции, ${L.dailyCards} уведомлений в сутки`, `• коллекций в фильтрах: ${named.size}`, ""];
+  const dayKey = Math.floor((now + 6 * 3600e3) / DAY);
+  const cnt = await kvJson(env, "day_cnt", {});
+  const used = cnt.d === dayKey ? Number(cnt.n) || 0 : 0;
+  const left = Math.max(0, L.dailyCards - used);
+  const wait = Math.max(0, Math.ceil((Number(await kvGet(env, "last_card", "0")) + L.intervalMin * 60e3 - now) / 60e3));
+  const reset = Math.ceil(((dayKey + 1) * DAY - 6 * 3600e3 - now) / 3600e3);
+  return ["📊 <b>Ваши лимиты (FREE)</b>",
+    `• коллекции: <b>${Math.min(named.size, L.collections)}</b> из ${L.collections}${named.size > L.collections ? ` (лишних: ${named.size - L.collections}, они не работают)` : ""}`,
+    `• уведомления сегодня: <b>${used}</b> из ${L.dailyCards}, осталось <b>${left}</b> (сброс через ~${reset} ч)`,
+    `• доставка не чаще раза в ${L.intervalMin} мин${wait ? `, следующая через ~${wait} мин` : ", можно прямо сейчас"}`,
+    `• история и аналитика: ${L.historyDays} дней`, ""];
+}
+
 export async function premiumScreen(env, now = Date.now(), notice = "") {
   const p = await planOf(env, now);
   const on = await canBuy(env, env.uid);
   const lines = [...(notice ? [notice, ""] : []), "💎 <b>PREMIUM</b>", "",
     p.lifetime ? "Ваш тариф: <b>PREMIUM навсегда</b> (владелец)" : p.premium ? `Ваш тариф: <b>PREMIUM</b> до <b>${fmtDate(p.until)}</b>` : "Ваш тариф: <b>FREE</b>", "",
+    ...(await usageLines(env, now)),
     "<b>🆓 FREE</b>",
     `• мониторинг Portals и Fragment, до ${PLANS.free.collections} коллекций`,
     `• до ${PLANS.free.dailyCards} уведомлений в сутки, не чаще раза в ${PLANS.free.intervalMin} минут`,

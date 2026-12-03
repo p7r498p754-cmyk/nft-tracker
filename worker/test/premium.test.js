@@ -318,3 +318,14 @@ test("renewal: a recurring charge extends PREMIUM again and a refund cancels the
   await handleUpdate(env, message("/admin refund rcharge2", OWNER), NOW + 30 * DAY);
   assert.ok(net.tgCalls.find((c) => c.method === "editUserStarSubscription" && c.payload.is_canceled === true));
 });
+
+test("the plan screen shows what is left of the FREE limits", async () => {
+  const { env, net } = await ready(55503);
+  await kvSet(env, "limits", "1");
+  const e = forUser(env, 55503, (await getUser(env, 55503)).data);
+  await kvSet(e, "day_cnt", JSON.stringify({ d: Math.floor((NOW + 6 * 3600e3) / DAY), n: 3 }));
+  await handleUpdate(env, message("/premium", 55503), NOW);
+  const t = sent(net, 55503).at(-1).payload.text;
+  assert.match(t, /уведомления сегодня: <b>3<\/b> из 5, осталось <b>2<\/b>/);
+  assert.match(t, /коллекции: <b>0<\/b> из 2/);
+});
