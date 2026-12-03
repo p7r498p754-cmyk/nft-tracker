@@ -9,7 +9,7 @@ export function ensureSchema(env) {
   if (!ready.has(env.DB)) {
     const p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)))
       .then(() => layout(env))
-      .then(() => env.DB.prepare("ALTER TABLE outbox ADD COLUMN prio INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))      // tables made before PREMIUM lack it (error = already there)
+      .then((l) => (/\bprio\b/.test(l.outboxSql) ? null : env.DB.prepare("ALTER TABLE outbox ADD COLUMN prio INTEGER NOT NULL DEFAULT 0").run().catch(() => {})))   // tables made before PREMIUM lack it; checked with the layout read, no extra call
       .catch((e) => { ready.delete(env.DB); throw e; });
     ready.set(env.DB, p);
   }
