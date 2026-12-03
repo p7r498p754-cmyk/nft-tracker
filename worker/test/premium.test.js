@@ -344,6 +344,7 @@ test("FREE over the daily limit: preview without price, market and link; PREMIUM
   for (const t of teasers) {
     assert.match(t.text, /Модель/); assert.match(t.text, /Фон/); assert.match(t.text, /Узор/);
     assert.doesNotMatch(t.text, /GRAM|TON|Portals|Fragment|t\.me/);
+    assert.ok(/t\.me\/nft\//.test(JSON.stringify(t.link_preview_options ?? {})), "animated gift preview is attached");
     assert.equal(JSON.stringify(t.reply_markup).includes("startapp"), false);
     assert.match(JSON.stringify(t.reply_markup), /p:menu/);
   }
