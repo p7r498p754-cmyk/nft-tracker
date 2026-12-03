@@ -132,7 +132,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   const template = await linkTemplate(env);
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
-    if (teaser) { await enqueue(env, chat, { text: teaserText(ev), keyboard: teaserKeyboard() }, now, 0); await markSent(env, sid, now); sent++; continue; }
+    if (teaser) { await enqueue(env, chat, { text: teaserText(ev), keyboard: teaserKeyboard(), preview: nftUrl(ev) }, now, 0); await markSent(env, sid, now); sent++; continue; }
     const sales = ev.model ? await salesOf(ev.name, ev.model) : [];       // the same rows the discount filter used: no second read
     const text = cardText(ev, await context(env, ev, now, sales));
     await enqueue(env, chat, { text, keyboard: cardKeyboard(ev, template), preview: nftUrl(ev) }, now, allow.premium ? 1 : 0);
