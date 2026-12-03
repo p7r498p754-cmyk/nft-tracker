@@ -4,9 +4,10 @@
 export const BACKUP_TABLES = ["kv", "users", "uside", "daily", "sales", "catalog", "outbox", "dead_letters"];
 const PAGE = 1500;
 
-export async function dumpPage(env, table, after = 0) {
+export async function dumpPage(env, table, afterRaw = 0) {
+  const after = Number(afterRaw) || 0;                  // the query string gives "0", which is truthy as text
   if (!BACKUP_TABLES.includes(table)) throw new Error("unknown table");
-  const rows = (await env.DB.prepare(`SELECT rowid AS _rowid, * FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`).bind(Number(after) || 0).all()).results;
+  const rows = (await env.DB.prepare(`SELECT rowid AS _rowid, * FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`).bind(after).all()).results;
   const total = after ? null : (await env.DB.prepare(`SELECT count(*) AS n FROM ${table}`).first()).n;
   return { table, total, rows, next: rows.length === PAGE ? rows[rows.length - 1]._rowid : null };
 }

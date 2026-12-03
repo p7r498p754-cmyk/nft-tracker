@@ -492,3 +492,11 @@ test("backup: dump in pages, restore into a separate database, fingerprints matc
   assert.equal((await get({ "x-ingest-secret": secret })).status, 200);
   assert.equal((await backupEndpoint(new Request("https://w.example/api/backup?t=sent_v2", { headers: { "x-ingest-secret": secret } }), env)).status, 400);
 });
+
+test("backup: the first page reports the row count even when 'after' arrives as the text \"0\"", async () => {
+  const { dumpPage } = await import("../src/backup.js");
+  const env = await makeEnv();
+  await env.DB.prepare("INSERT INTO kv(k,v) VALUES ('a','1')").run().catch(() => {});
+  const p = await dumpPage(env, "kv", "0");
+  assert.equal(typeof p.total, "number");
+});
