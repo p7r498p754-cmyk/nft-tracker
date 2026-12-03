@@ -111,7 +111,8 @@ async function api(url, env, now) {
   if (url.pathname === "/api/crypto") {
     const c = await kvJson(env, "crypto", null);
     const r = await kvJson(env, "rates", null);
-    return json({ at: c?.at ?? null, rows: c?.rows ?? [], gram_rub: r?.gram_rub ?? null, star_rub: r?.star_rub ?? null });
+    const k = c?.usd_rub > 0 ? c.usd_rub : null;
+    return json({ at: c?.at ?? null, usd_rub: k, fiat: c?.fiat ?? [], rows: (c?.rows ?? []).map((r) => ({ ...r, rub: k ? r.usd * k : null })), gram_rub: r?.gram_rub ?? null, star_rub: r?.star_rub ?? null });
   }
   if (url.pathname === "/api/attrs") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);

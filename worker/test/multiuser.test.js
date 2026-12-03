@@ -283,20 +283,29 @@ test("combos: whole gifts are stored per collection and served for previewing a 
   assert.deepEqual((await res.json()).combos, [[11, "Aqua", "Amber", "Star"], [12, "Gold", "Onyx", "Moon"]]);
 });
 
-test("crypto rates: fetched every 5 minutes, bad answers ignored, served to the Mini App", async () => {
+test("rates: coins with logos + Bank of Russia fiat, every 5 minutes, failures keep the last values", async () => {
   const { refreshCrypto } = await import("../src/scan.js");
   const env = makeEnv({ CATALOG: CAT });
-  let calls = 0;
-  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ bitcoin: { usd: 90000, rub: 7000000, usd_24h_change: -1.234 }, "the-open-network": { usd: 1.5, rub: 120 }, tether: { usd: 0 } }), { status: 200 }); };
+  let calls = 0, cbrDown = false, cgDown = false;
+  globalThis.fetch = async (url) => {
+    calls++;
+    if (String(url).includes("coingecko")) return cgDown ? new Response("x", { status: 429 }) : new Response(JSON.stringify([
+      { symbol: "btc", name: "Bitcoin", current_price: 90000, price_change_percentage_24h: -1.234, image: "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png" },
+      { symbol: "evil", name: "Evil", current_price: 1, price_change_percentage_24h: null, image: "https://evil.example/x.png" },
+      { symbol: "zero", name: "Zero", current_price: 0 }]), { status: 200 });
+    return cbrDown ? new Response("x", { status: 500 }) : new Response(JSON.stringify({ Valute: { USD: { Value: 80, Previous: 78, Nominal: 1 }, KZT: { Value: 16, Previous: 16, Nominal: 100 } } }), { status: 200 });
+  };
   await refreshCrypto(env, NOW);
-  await refreshCrypto(env, NOW + 60e3);                       // too soon: no second request
-  assert.equal(calls, 1);
-  globalThis.fetch = async () => new Response("rate limited", { status: 429 });
-  await refreshCrypto(env, NOW + 10 * 60e3);                  // failure keeps the old rates
-  const res = await miniApp(new Request("https://w.example/api/crypto", { headers: { "x-init-data": initData(env) } }), env, NOW);
-  const d = await res.json();
-  assert.deepEqual(d.rows.map((r) => r.sym), ["BTC", "TON"]);
-  assert.equal(d.rows[0].chg, -1.23);
-  assert.equal(d.rows[1].chg, null);
-  assert.equal(d.at, NOW);
+  await refreshCrypto(env, NOW + 60e3);                      // too soon
+  assert.equal(calls, 2);
+  cgDown = true; cbrDown = true;
+  await refreshCrypto(env, NOW + 10 * 60e3);                 // both fail: old values stay
+  const get = async () => (await miniApp(new Request("https://w.example/api/crypto", { headers: { "x-init-data": initData(env) } }), env, NOW)).json();
+  const d = await get();
+  assert.deepEqual(d.rows.map((r) => r.sym), ["BTC", "EVIL"]);
+  assert.equal(d.rows[0].rub, 7200000);                      // dollars × the Bank of Russia dollar rate
+  assert.equal(d.rows[0].img, "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png");
+  assert.equal(d.rows[1].img, null);                         // pictures only from CoinGecko's own hosts
+  assert.equal(d.usd_rub, 80);
+  assert.deepEqual(d.fiat.map((f) => [f.code, f.rub, f.chg]), [["USD", 80, 2.56], ["KZT", 0.16, 0]]);
 });

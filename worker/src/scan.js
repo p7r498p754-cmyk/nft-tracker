@@ -97,21 +97,32 @@ async function refreshFloors(env, portals, now) {
   } catch { /* cards simply omit the floor */ }
 }
 
-// Crypto rates for the Mini App's "Курсы" tab, every 5 minutes, best effort (CoinGecko public API, no key).
-export const COINS = [["bitcoin", "BTC", "Bitcoin"], ["ethereum", "ETH", "Ethereum"], ["the-open-network", "TON", "Toncoin"], ["tether", "USDT", "Tether"],
-  ["solana", "SOL", "Solana"], ["binancecoin", "BNB", "BNB"], ["ripple", "XRP", "XRP"], ["dogecoin", "DOGE", "Dogecoin"]];
+// Rates for the Mini App's "Курсы" tab, every 5 minutes, best effort: coins from CoinGecko (top by market cap, with logos),
+// fiat from the Bank of Russia daily rates. Each source keeps its last good values if it fails.
+export const FIAT = [["USD", "Доллар США"], ["EUR", "Евро"], ["CNY", "Юань"], ["GBP", "Фунт стерлингов"], ["KZT", "Тенге"], ["UAH", "Гривна"], ["BYN", "Белорусский рубль"], ["TRY", "Турецкая лира"]];
+const imgOk = (u) => (typeof u === "string" && /^https:\/\/(coin-images\.coingecko\.com|assets\.coingecko\.com)\//.test(u) ? u : null);
 export async function refreshCrypto(env, now) {
-  const saved = await kvJson(env, "crypto", null);
-  if (saved?.at && now - saved.at < 5 * 60e3) return;
+  const saved = (await kvJson(env, "crypto", null)) ?? {};
+  if (saved.at && now - saved.at < 5 * 60e3) return;
+  const next = { ...saved, at: now };
   try {
-    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${COINS.map((c) => c[0]).join(",")}&vs_currencies=usd,rub&include_24hr_change=true`,
+    const res = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=30&page=1&price_change_percentage=24h",
       { headers: { accept: "application/json" } });
     if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = await res.json();
-    const rows = COINS.map(([id, sym, name]) => ({ sym, name, usd: Number(data?.[id]?.usd), rub: Number(data?.[id]?.rub), chg: Number(data?.[id]?.usd_24h_change) }))
-      .filter((r) => r.usd > 0).map((r) => ({ ...r, rub: r.rub > 0 ? r.rub : null, chg: Number.isFinite(r.chg) ? Math.round(r.chg * 100) / 100 : null }));
-    if (rows.length) await kvSetJson(env, "crypto", { at: now, rows });
-  } catch { /* the tab keeps showing the last rates, marked with their age */ }
+    const rows = (await res.json()).filter((c) => c && Number(c.current_price) > 0).map((c) => ({
+      sym: String(c.symbol ?? "").toUpperCase().slice(0, 10), name: String(c.name ?? "").slice(0, 40), usd: Number(c.current_price),
+      chg: Number.isFinite(Number(c.price_change_percentage_24h)) ? Math.round(Number(c.price_change_percentage_24h) * 100) / 100 : null, img: imgOk(c.image) }));
+    if (rows.length) next.rows = rows;
+  } catch { /* keep the last coins */ }
+  try {
+    const res = await fetch("https://www.cbr-xml-daily.ru/daily_json.js");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const v = (await res.json()).Valute ?? {};
+    const fiat = FIAT.map(([code, name]) => { const x = v[code]; const rub = Number(x?.Value) / Number(x?.Nominal || 1); const prev = Number(x?.Previous) / Number(x?.Nominal || 1);
+      return { code, name, rub, chg: prev > 0 ? Math.round(((rub / prev) - 1) * 10000) / 100 : null }; }).filter((r) => r.rub > 0);
+    if (fiat.length) { next.fiat = fiat; next.usd_rub = fiat.find((r) => r.code === "USD")?.rub ?? null; }
+  } catch { /* keep the last fiat rates */ }
+  if (next.rows || next.fiat) await kvSetJson(env, "crypto", next);
 }
 
 async function refreshCollections(env, now) {
