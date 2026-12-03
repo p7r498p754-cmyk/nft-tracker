@@ -4,6 +4,7 @@ import { catalogOf } from "./editor.js";
 import { shortName } from "./card.js";
 import { PERIODS, series, seriesFiltered } from "./history.js";
 import { PAGE } from "./miniapp_page.js";
+import { coinChart } from "./coinchart.js";
 
 const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -113,6 +114,13 @@ async function api(url, env, now) {
     const r = await kvJson(env, "rates", null);
     const k = c?.usd_rub > 0 ? c.usd_rub : null;
     return json({ at: c?.at ?? null, usd_rub: k, fiat: c?.fiat ?? [], rows: (c?.rows ?? []).map((r) => ({ ...r, rub: k ? r.usd * k : null })), gram_rub: r?.gram_rub ?? null, star_rub: r?.star_rub ?? null });
+  }
+  if (url.pathname === "/api/coinchart") {
+    const r = await coinChart(env, String(url.searchParams.get("s") ?? "").toUpperCase(), String(url.searchParams.get("p") ?? "1d"));
+    if (r.error) return json({ error: r.error }, r.status);
+    const c = await kvJson(env, "crypto", null);
+    const k = c?.usd_rub > 0 ? c.usd_rub : null;
+    return json({ cur: k ? "RUB" : "USD", pts: r.pts.map(([t, v]) => [t, k ? v * k : v]) });
   }
   if (url.pathname === "/api/attrs") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
