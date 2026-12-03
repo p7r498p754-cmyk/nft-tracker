@@ -129,14 +129,16 @@ export async function refreshCrypto(env, now) {
         img: /^[a-z0-9-]{1,60}$/.test(String(c.id ?? "")) ? `https://static.coinpaprika.com/coin/${c.id}/logo.png` : null }));
     },
   ];
+  let ok = false;
   for (const source of coins) {
     try {
       const rows = await source();
-      if (rows.length) { next.rows = rows; break; }
+      if (rows.length) { next.rows = rows; ok = true; break; }
       why.push("пустой ответ");
     } catch (e) { why.push(String(e?.message ?? e).slice(0, 80)); }
   }
-  next.err_coins = next.rows && why.length === 0 ? null : why.join("; ") || null;
+  next.err_coins = ok ? null : why.join("; ") || "нет данных";       // an error only when no source answered this round
+  next.coins_skipped = ok && why.length ? why.join("; ") : null;     // sources that refused before one answered (informational)
   try {
     const res = await fetch("https://www.cbr-xml-daily.ru/daily_json.js");
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -150,7 +152,7 @@ export async function refreshCrypto(env, now) {
 }
 
 async function refreshCollections(env, now) {
-  if (now - Number(await kvGet(env, "collections_at", "0")) < 6 * 3600e3) return;
+  if (now - Number(await kvGet(env, "collections_at", "0")) < 3600e3) return;          // hourly: GRAM and Stars rates in rubles stay fresh
   await kvSet(env, "collections_at", now);
   try {
     const res = await fetch("https://starprice.net/api/v1/gifts");
