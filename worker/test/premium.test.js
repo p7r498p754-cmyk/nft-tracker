@@ -300,11 +300,11 @@ test("after restoring a backup with payments and active subscriptions, renewal, 
 });
 
 test("refund accepts the beginning of the charge id or the user id", async () => {
-  const { env, net } = await ready(555);
-  await handleUpdate(env, payMsg(555, "chLongId_ab-12"), NOW);
+  const { env, net } = await ready(55501);
+  await handleUpdate(env, payMsg(55501, "chLongId_ab-12"), NOW);
   await handleUpdate(env, message("/admin refund chLongI", OWNER), NOW);
   assert.equal(net.tgCalls.filter((c) => c.method === "refundStarPayment").length, 1);
-  await handleUpdate(env, payMsg(555, "chSecond99"), NOW);
-  await handleUpdate(env, message("/admin refund 555", OWNER), NOW);
+  await handleUpdate(env, { ...payMsg(55501, "chSecond99"), update_id: 77 }, NOW);
+  await handleUpdate(env, message("/admin refund 55501", OWNER), NOW);
   assert.equal((await env.DB.prepare("SELECT status FROM payments WHERE charge_id='chSecond99'").first()).status, "refunded");
 });
