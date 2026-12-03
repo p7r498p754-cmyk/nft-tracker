@@ -51,11 +51,11 @@ const ic=r.emo?'<div class="ic" style="background:var(--card);font-size:24px">'+
 x.style.cursor="pointer";x.onclick=()=>{haptic();openCoin(r)};x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
 const h=t=>{const e=document.createElement("h4");e.className="sec";e.textContent=t;el.append(e)};
 if(d.fiat?.length){h("Доллар к рублю (ЦБ РФ)");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg,emo:FLAG[r.code]||"💱"},i))}
-const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (валюта маркетов)",rub:d.gram_rub,emo:"💎"});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,emo:"⭐"});
+const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (бывший TON)",rub:d.gram_rub,emo:"💎"});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,emo:"⭐"});
 if(own.length){h("Валюты Telegram");own.forEach(row)}
 if(d.rows?.length){h("Криптовалюты");d.rows.forEach(row)}
 if(!d.fiat?.length&&!d.rows?.length&&!own.length){el.innerHTML='<div class="empty"><big>💱</big>Курсы ещё не загружены. Загляните через пару минут.</div>';return}
-const n=document.createElement("div");n.className="note";n.textContent="Источники: CoinGecko (крипта), Банк России (доллар), StarPrice (GRAM и Stars)"+(d.at?". Обновлено "+new Date(d.at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"}):"")+".";el.append(n)}
+const n=document.createElement("div");n.className="note";n.textContent="Источники: биржи OKX, KuCoin, Gate.io, MEXC, Bybit (крипта), Банк России (доллар), StarPrice (GRAM и Stars)"+(d.at?". Обновлено "+new Date(d.at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"}):"")+".";el.append(n)}
 catch(e){el.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить курсы ('+e.message+')</div>'}}
 const L={all:"Всё время","24h":"24 ч","7d":"7 дн","14d":"14 дн","30d":"30 дн","90d":"90 дн","1y":"Год"};
 const SORTS={name:"А–Я",fl:"💰 Дороже",up:"🔥 Растут",down:"📉 Падают",lots:"📦 Больше лотов"};
