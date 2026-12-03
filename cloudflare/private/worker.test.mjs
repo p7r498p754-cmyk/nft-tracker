@@ -34,7 +34,15 @@ test("private controls preserve settings and failed catalog reads record partial
     assert.equal(failed.last_success_at,at);
     await assert.rejects(worker.scheduled({scheduledTime:1},env));
     assert.equal((await (await call("markets","fixture")).json()).code,401);
-    assert.deepEqual(JSON.parse(sql.prepare("SELECT value FROM state WHERE key='rc_route_health'").get().value),{at:1,status:200,prices:null,rows:0});
+    const health = JSON.parse(sql.prepare("SELECT value FROM state WHERE key='rc_route_health'").get().value);
+    assert.equal(health.status,200);
+    assert.equal(health.prices,null);
+    assert.ok(health.started > 0 && health.status_ms >= 0);
+    const sample = sql.prepare("SELECT value FROM state WHERE key='rc_sample_0'");
+    assert.deepEqual(JSON.parse(sample.get().value),health);
+    await assert.rejects(worker.scheduled({scheduledTime:86400001},env));
+    await assert.rejects(worker.scheduled({scheduledTime:1},env));
+    assert.equal(JSON.parse(sample.get().value).at,86400001);
 });
 
 test("only matching live listings survive verification", async () => {
