@@ -54,7 +54,7 @@ export async function preloadSent(env, sids) {
 }
 
 // Keys that belong to one user. Everything else (floors, rates, recent listings, cycle status, ...) is global.
-const USER_KEY = /^(plan_until|plan_note|watch_filters|watch_draft|await|muted|quiet|tz|digest|digest_day|price_alerts|night|pause_until|active|sent_log|fragment_init|cap_notice|link_template)$/;
+const USER_KEY = /^(plan_until|plan_note|day_cnt|last_card|limit_notice|watch_filters|watch_draft|await|muted|quiet|tz|digest|digest_day|price_alerts|night|pause_until|active|sent_log|fragment_init|cap_notice|link_template)$/;
 const SIDE_KEY = /^watch_list:/;
 export const isUserKey = (k) => USER_KEY.test(k);
 export const uidOf = (env) => Number(env.uid ?? env.OWNER_CHAT_ID);

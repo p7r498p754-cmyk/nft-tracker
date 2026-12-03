@@ -17,7 +17,7 @@ const call = async (method, payload) => {
 };
 
 await call("setWebhook", {
-  url, allowed_updates: ["message", "callback_query", "my_chat_member"], max_connections: 20,
+  url, allowed_updates: ["message", "callback_query", "my_chat_member", "pre_checkout_query"], max_connections: 20,
   secret_token: createHash("sha256").update("webhook:" + token).digest("hex").slice(0, 48),
 });
 await call("setMyCommands", { scope: { type: "all_private_chats" }, commands: COMMANDS });
