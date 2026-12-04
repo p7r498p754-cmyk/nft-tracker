@@ -17,7 +17,7 @@ if (key) {
   const base = "https://portal-market.com/partners";
   const tryGet = async (path, params) => {
     const u = new URL(base + path); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    const r = await fetch(u, { headers: { Authorization: key } }); const t = await r.text();
+    const r = await fetch(u, { headers: { accept: "application/json", authorization: "partners " + key } }); const t = await r.text();
     console.log("portals", path, JSON.stringify(params), "->", r.status, t.length); try { const j = JSON.parse(t); console.log("keys", Object.keys(j), JSON.stringify(j.results?.[0] ?? j).slice(0, 900)); } catch { show(t, 200); }
   };
   await tryGet("/nfts/search", { limit: 2, offset: 0 });
