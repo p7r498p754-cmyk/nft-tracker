@@ -34,7 +34,10 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .cv canvas{height:260px}.pers{display:flex;background:var(--card);border-radius:16px;padding:3px;margin:10px 0}.pers button{flex:1;border:0;background:none;color:var(--hint);padding:9px 0;border-radius:13px;font-size:14px;font-weight:600}.pers .on{background:#ffffff1f;color:var(--fg)}
 </style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><span id="badge" class="badge" hidden>💎 PREMIUM</span><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
-<div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
+<div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><details style="margin-bottom:18px"><summary>💎 Мои NFT</summary>
+<p>Добавьте ссылку Telegram или название и номер подарка. Список хранится на этом устройстве.</p>
+<form id="giftForm"><input id="giftInput" placeholder="Plush Pepe #1248" required maxlength="180"><div class="chips"><button>Добавить и посмотреть</button></div></form>
+<div class="chips" id="myGifts"></div><div id="giftReport" aria-live="polite" style="white-space:pre-line;line-height:1.65"></div></details><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
 <div id="crypto" hidden></div><div id="pview" class="pv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
@@ -100,6 +103,57 @@ const cnt=a=>a?a[0]+(a[1]?"+":""):"—";
 const lotsLine=c=>c.lots&&(c.lots.portals||c.lots.fragment)?"Portals "+cnt(c.lots.portals)+" · Fragment "+cnt(c.lots.fragment):"";
 async function api(p){const r=await fetch(p,{headers:{"x-init-data":tg?.initData||""}});let b=null;try{b=await r.json()}catch(e){}
 if(!r.ok)throw new Error(r.status+(b?.error?": "+b.error:""));return b}
+const giftStorage="gifts:"+tg?.initDataUnsafe?.user?.id;
+let gifts=[],giftRequest=0;
+try{gifts=JSON.parse(localStorage.getItem(giftStorage)||"[]").filter(x=>typeof x==="string")}catch{}
+function drawGifts(){
+  $("myGifts").replaceChildren();
+  for(const label of gifts){
+    const button=document.createElement("button");
+    button.textContent=label;
+    button.onclick=()=>openGift(label);
+    $("myGifts").append(button);
+  }
+}
+function saveGifts(){
+  drawGifts();
+  try{localStorage.setItem(giftStorage,JSON.stringify(gifts))}
+  catch{$("giftReport").append(" · Список доступен только до закрытия приложения")}
+}
+async function openGift(input){
+  const request=++giftRequest,report=$("giftReport");
+  const value=input.trim().replace(/^(https:\\/\\/)?t[.]me\\/nft\\//i,"").split("?")[0].replace(/\\/$/,"");
+  const match=value.match(/^([a-zA-Z0-9 ’'!-]+?)[ #-]+([1-9][0-9]{0,11})$/);
+  const collection=match&&cols.find(c=>c.k===match[1].toLowerCase().replace(/[^a-z0-9]/g,""));
+  if(!collection){report.textContent=cols.length?"Проверьте название и номер подарка.":"Дождитесь загрузки коллекций.";return}
+  const label=collection.name+" #"+match[2];
+  report.textContent="Загружаю продажи…";
+  try{
+    const {sales}=await api("/api/gift?k="+collection.k+"&n="+match[2]);
+    if(request!==giftRequest)return;
+    const lines=[label,"Portals · продажи за доступный период (до 30 дней)"];
+    if(sales.length){
+      const last=sales[0],prices=sales.map(s=>s.price).sort((a,b)=>a-b);
+      const mid=Math.floor(prices.length/2);
+      const median=(prices[mid]+prices[Math.floor((prices.length-1)/2)])/2;
+      lines.push([last.model,last.backdrop,last.symbol].filter(Boolean).join(" · "),
+        "Сделок: "+sales.length,"Последняя: "+last.price+" GRAM",
+        "Медиана: "+median+" GRAM","Диапазон: "+prices[0]+"–"+prices.at(-1)+" GRAM");
+      for(const sale of sales)lines.push(new Date(sale.at).toLocaleString("ru")+" · "+sale.price+" GRAM");
+    }else lines.push("Продаж с этим номером в архиве пока нет. Наличие подарка не подтверждено.");
+    lines.push("История может быть неполной. Старые сделки без номера исключены.");
+    report.textContent=lines.join("\\n");
+    const actions=document.createElement("div");actions.className="chips";
+    const chart=document.createElement("button");chart.textContent="График коллекции";chart.onclick=()=>pick(collection);
+    const remove=document.createElement("button");remove.textContent="Убрать из списка";
+    remove.onclick=()=>{gifts=gifts.filter(x=>x!==label);report.replaceChildren();saveGifts()};
+    actions.append(chart,remove);report.append(actions);
+    if(!gifts.includes(label))gifts.unshift(label);
+    saveGifts();
+  }catch{if(request===giftRequest)report.textContent="Не удалось загрузить историю. Попробуйте ещё раз."}
+}
+$("giftForm").onsubmit=e=>{e.preventDefault();openGift($("giftInput").value)};
+drawGifts();
 function sortChips(){$("sorts").innerHTML="";Object.keys(SORTS).forEach(k=>{const b=document.createElement("button");b.textContent=SORTS[k];b.className=k===sortBy?"on":"";b.onclick=()=>{haptic();sortBy=k;sortChips();list()};$("sorts").append(b)})}
 function list(){const s=$("q").value.trim().toLowerCase();let rows=cols.filter(c=>c.name.toLowerCase().includes(s));
 const lot=c=>(c.lots?.portals?.[0]||0)+(c.lots?.fragment?.[0]||0);
