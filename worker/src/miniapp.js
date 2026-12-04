@@ -9,6 +9,7 @@ import { forUser, getUser } from "./db.js";
 import { allowance, PLANS, planOf, canBuy, priceFor, limitsOn, fmtDate, PERIOD_DAYS } from "./plans.js";
 import { tg } from "./telegram.js";
 import { subscriptionLink } from "./pay.js";
+import { addGift, editGift, deleteGift, wipe, setAlerts, portfolioView, portfolioChart, giftDetail } from "./portfolio.js";
 
 const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -104,12 +105,38 @@ export async function miniApp(request, env, now = Date.now()) {
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
   await ensureSchema(env);            // the history table may not exist yet if no scan has run on this deployment
   let uid = 0; try { uid = Number(JSON.parse(new URLSearchParams(request.headers.get("x-init-data")).get("user") ?? "{}").id) || 0; } catch { /* no person */ }
-  try { return await api(url, env, now, uid); } catch (e) { return json({ error: String(e?.message ?? e).slice(0, 200) }, 500); }
+  try { return await api(url, env, now, uid, request); } catch (e) { return json({ error: String(e?.message ?? e).slice(0, 200) }, 500); }
 }
 
 async function personEnv(env, uid) { const u = uid ? await getUser(env, uid) : null; return u ? forUser(env, uid, u.data) : null; }
 
-async function api(url, env, now, uid = 0) {
+// "Мои NFT": every route checks PREMIUM on the server. Deleting one's own data stays possible after PREMIUM ends.
+async function nftApi(url, env, now, uid, request) {
+  if (!uid) return json({ error: "auth" }, 401);
+  const e = await personEnv(env, uid);
+  const premium = e ? (await planOf(e, now)).premium : false;
+  const path = url.pathname.slice(9);
+  const post = request?.method === "POST";
+  let body = {};
+  if (post) { try { body = JSON.parse((await request.text()).slice(0, 4000)) ?? {}; } catch { return json({ error: "bad request" }, 400); } }
+  if (path === "status") return json({ premium, count: (await env.DB.prepare("SELECT count(*) AS n FROM portfolio WHERE uid=?").bind(uid).first()).n });
+  if (path === "delete" && post) return json(await deleteGift(env, uid, body.gid));
+  if (path === "wipe" && post) return json(await wipe(env, uid));
+  if (!premium) return json({ error: "premium" }, 403);
+  const names = catalogOf(env).collections ?? [];
+  if (path === "list") return json(await portfolioView(env, uid, now));
+  if (path === "chart") return json(await portfolioChart(env, uid, String(url.searchParams.get("p") ?? "30d"), now));
+  if (path === "gift") { const r = await giftDetail(env, uid, String(url.searchParams.get("g") ?? ""), String(url.searchParams.get("p") ?? "7d"), now); return json(r, r.error ? 404 : 200); }
+  if (!post) return json({ error: "not found" }, 404);
+  const done = (r) => json(r, r.error ? 400 : 200);
+  if (path === "add") return done(await addGift(env, uid, body, names, now));
+  if (path === "edit") return done(await editGift(env, uid, body, now));
+  if (path === "alerts") return done(await setAlerts(env, uid, body));
+  return json({ error: "not found" }, 404);
+}
+
+async function api(url, env, now, uid = 0, request = null) {
+  if (url.pathname.startsWith("/api/nft/")) return nftApi(url, env, now, uid, request);
   if (url.pathname === "/api/me") {
     const e = await personEnv(env, uid);
     const p = e ? await planOf(e, now) : { premium: false, lifetime: false, until: 0 };

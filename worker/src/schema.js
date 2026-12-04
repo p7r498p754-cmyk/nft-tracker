@@ -36,4 +36,10 @@ export const SCHEMA = [
   // Telegram updates already handled (by update_id): a retried or duplicated delivery must not run a command twice.
   // done=0 with a recent `at` = being handled right now; done=0 with at=0 = failed transiently and waiting for Telegram's retry.
   "CREATE TABLE IF NOT EXISTS updates_seen (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0)",
+  // "Мои NFT" (PREMIUM): the person's own gifts and daily snapshots of the portfolio value. Ordinary tables so the backup can page by rowid.
+
+  `CREATE TABLE IF NOT EXISTS portfolio (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, gid TEXT NOT NULL, name TEXT NOT NULL, number INTEGER NOT NULL,
+    model TEXT, backdrop TEXT, symbol TEXT, r_model REAL, r_backdrop REAL, r_symbol REAL, issued TEXT, buy_price REAL, buy_cur TEXT, buy_at INTEGER,
+    added_at INTEGER NOT NULL, alerts TEXT NOT NULL DEFAULT '{}', UNIQUE (uid, gid))`,
+  "CREATE TABLE IF NOT EXISTS pf_hist (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, day INTEGER NOT NULL, value REAL NOT NULL, cost REAL NOT NULL, valued INTEGER NOT NULL, total INTEGER NOT NULL, UNIQUE (uid, day))",
 ];

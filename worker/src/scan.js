@@ -1,5 +1,6 @@
 // One monitoring cycle, run by the cron trigger every minute.
 import { addSales, expire } from "./salesparts.js";
+import { onMarket, hourly as pfHourly } from "./portfolio.js";
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, migrateLegacy, markSent, scanEnv, flushWrites, preloadSent } from "./db.js";
 import { drain } from "./outbox.js";
 import { shortName } from "./card.js";
@@ -254,6 +255,8 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     const newest = Math.max(0, ...listings.filter((e) => e.at <= now).map((e) => e.at));
     if (!portals.truncated && !failed && newest >= since) await kvSet(env, "last_listing_at", newest);
     await prune(env, now);
+    await onMarket(env, { sold, listings }, now).catch(() => {});       // personal NFT alerts (PREMIUM): matches in memory, one kv read
+    await pfHourly(env, now).catch(() => {});
   } catch (e) {
     rep.error = e?.message ?? String(e);
   } finally {
