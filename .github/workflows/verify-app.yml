@@ -1,0 +1,22 @@
+name: verify-app
+# Manual, read-only: checks that the deployed Mini App page contains the "Мои NFT" tab and that the private API refuses unsigned requests.
+# Prints yes/no only, no URLs or secrets.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check
+        env:
+          URL: ${{ secrets.WORKER_URL }}
+        run: |
+          [ -n "$URL" ] || { echo "WORKER_URL not set"; exit 1; }
+          page=$(curl -s -m 20 "${URL%/}/app")
+          echo "page has tab: $(echo "$page" | grep -c 'Мои NFT')"
+          echo "page has portfolio script: $(echo "$page" | grep -c 'nftTab')"
+          echo "page has lock label: $(echo "$page" | grep -c '🔒 Мои NFT')"
+          for p in list status chart; do echo "api $p unsigned -> $(curl -s -m 20 -o /dev/null -w '%{http_code}' "${URL%/}/api/nft/$p")"; done
