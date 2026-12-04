@@ -18,8 +18,8 @@ const frag = (model, backdrop, symbol) => `<div class="table-cell">Model</div></
  <div class="table-cell">Backdrop</div></td><td><div class="table-cell"><div class="table-cell-value tm-value"><a class="table-cell-value-link">${backdrop}</a> <span class="tm-rarity"> 2% </span></div></div></td>
  <div class="table-cell">Symbol</div></td><td><div class="table-cell"><div class="table-cell-value tm-value"><a class="table-cell-value-link">${symbol}</a> <span class="tm-rarity"> 0.3% </span></div></div></td>`;
 
-const initFor = (env, uid) => {
-  const p = new URLSearchParams({ auth_date: String(Math.floor(NOW / 1000)), query_id: "q", user: JSON.stringify({ id: uid }) });
+const initFor = (env, uid, at = NOW) => {
+  const p = new URLSearchParams({ auth_date: String(Math.floor(at / 1000)), query_id: "q", user: JSON.stringify({ id: uid }) });
   const text = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
   p.set("hash", createHmac("sha256", createHmac("sha256", "WebAppData").update(env.TELEGRAM_BOT_TOKEN).digest()).update(text).digest("hex"));
   return p.toString();
@@ -201,4 +201,17 @@ test("backup covers the portfolio tables; the scan stays cheap when nobody has a
   await hourly(env, NOW); await onMarket(env, { sold: [{ name: "Plush Pepe", model: "x", price: 1, id: "z" }] }, NOW);
   assert.ok(env.DB.log.length <= 1, "at most the one combined read: " + env.DB.log.length);
   await kvSet(env, "x", "1"); await rebuildWatch(env);
+});
+
+test("the Worker entry point routes Mini App POSTs (not only GETs) and still refuses unsigned ones", async () => {
+  const worker = (await import("../src/index.js")).default;
+  const { env } = await ready();
+  await makePremium(env, 556);
+  const body = JSON.stringify({ input: "Plush Pepe 727" });
+  const unsigned = await worker.fetch(new Request("https://w.example/api/nft/add", { method: "POST", body }), env);
+  assert.equal(unsigned.status, 401);
+  const r = await worker.fetch(new Request("https://w.example/api/nft/add", { method: "POST", headers: { "x-init-data": initFor(env, 556, Date.now()) }, body }), env);
+  assert.equal(r.status, 200, await r.clone().text());
+  const hook = await worker.fetch(new Request("https://w.example/", { method: "POST", body: "{}" }), env);
+  assert.equal(hook.status, 403, "the Telegram webhook still needs its secret");
 });
