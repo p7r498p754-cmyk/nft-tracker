@@ -80,7 +80,11 @@ const worker = {
         const probe = name => worker.fetch(new Request("https://internal/command?name="+name, {
             method:"POST", headers:{"X-NFT-Internal-Token":env.INTERNAL_TOKEN}
         }),env);
-        const result = {at:event.scheduledTime, started, status:null, prices:null, rows:0};
+        const result = {
+            at:event.scheduledTime, started, status:null, prices:null, rows:0,
+            portals_status:market.status, portals_code:market.code ?? null,
+            verified_count:market.status === "ok" ? market.listings.length : null
+        };
         try {
             const beforeStatus = Date.now();
             const status = await probe("status");
