@@ -11,6 +11,15 @@ console.log("--- media tags");
 for (const m of html.matchAll(/<(tgs-player|video|source|img|picture)[^>]*>/g)) show(m[0], 300);
 console.log("--- scripts with gift data");
 for (const m of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) if (/gift|nft/i.test(m[1])) show(m[1], 600);
+const { parseTelegramPage } = await import("../src/portfolio.js");
+const { parseAttributes } = await import("../src/fragment.js");
+console.log("PARSED t.me page:", JSON.stringify(parseTelegramPage(html)));
+const slug = arg.replace(/-(\d+)$/, (m) => m).toLowerCase().replace(/[^a-z0-9-]/g, "");
+for (const u of ["https://fragment.com/gift/" + slug, "https://nft.fragment.com/gift/" + slug + ".medium.jpg", "https://nft.fragment.com/gift/" + slug + ".lottie.json"]) {
+  const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; NFTTracker/1 read-only)" } });
+  const t = u.endsWith("/" + slug) ? await r.text() : "";
+  console.log("GET", u.replace(slug, "<slug>"), "->", r.status, u.endsWith("/" + slug) ? "parsed: " + JSON.stringify(parseAttributes(t)) : "");
+}
 const key = process.env.PORTALS_API_KEY;
 if (key) {
   const [name, number] = [arg.replace(/-\d+$/, ""), arg.match(/-(\d+)$/)?.[1]];
