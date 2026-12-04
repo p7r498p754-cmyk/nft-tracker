@@ -38,7 +38,7 @@ export function parseInput(text, names) {
 const gidOf = (name, number) => shortName(name) + "-" + number;
 
 // ---- the gift itself (public pages only) -------------------------------------------------------
-function parseTelegramPage(html) {
+export function parseTelegramPage(html) {
   const out = {};
   for (const [key, label] of [["model", "Model"], ["backdrop", "Backdrop"], ["symbol", "Symbol"]]) {
     const m = html.match(new RegExp("<th>" + label + "</th><td>\\s*([^<]+?)\\s*<mark>\\s*([\\d.]+)\\s*%", "i"));
