@@ -36,6 +36,8 @@ test("private controls preserve settings and failed catalog reads record partial
     assert.equal((await (await call("markets","fixture")).json()).code,401);
     const health = JSON.parse(sql.prepare("SELECT value FROM state WHERE key='rc_route_health'").get().value);
     assert.equal(health.status,200);
+    assert.equal(health.portals_status,"key_missing");
+    assert.equal(health.verified_count,null);
     assert.equal(health.prices,null);
     assert.ok(health.started > 0 && health.status_ms >= 0);
     const sample = sql.prepare("SELECT value FROM state WHERE key='rc_sample_0'");
