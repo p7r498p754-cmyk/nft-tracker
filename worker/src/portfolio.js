@@ -87,15 +87,28 @@ export function toGram(price, cur, rt) {
 // ---- appraisal (pure) ---------------------------------------------------------------------------
 // rows: recorded sales of the same collection+model {price, at, backdrop, symbol}. Types:
 //   exact – same backdrop and pattern, ≥3 sales in 30 days; model – same model, ≥5 sales in 14 days (backdrop and pattern NOT priced).
-export function appraise(gift, rows, now) {
+function pickBand(pool, now) {
+  const med = median(pool.map((r) => r.price));
+  const mad = median(pool.map((r) => Math.abs(r.price - med)));
+  const limit = mad > 0 ? 3 * 1.4826 * mad : med * 0.25;
+  const kept = pool.filter((r) => Math.abs(r.price - med) <= limit);
+  if (!kept.length) return null;
+  const prices = kept.map((r) => r.price).sort((a, b) => a - b);
+  const value = median(prices);
+  if (!(value > 0)) return null;
+  return { value, lo: Math.min(pct(prices, 0.25), value), hi: Math.max(pct(prices, 0.75), value), n: kept.length, excluded: pool.length - kept.length, newest: Math.max(...kept.map((r) => r.at)) };
+}
+export function appraise(gift, rows, now, coll = []) {
   const tiers = [
     ["exact", 3, 30, (r) => norm(r.backdrop) === norm(gift.backdrop) && norm(r.symbol) === norm(gift.symbol) && gift.backdrop && gift.symbol],
     ["model", 5, 14, () => true],
+    ["model_lite", 2, 14, () => true],                                  // few sales of this model: shown, but always "low" confidence
   ];
   const seen = [];
   for (const [tier, need, days, ok] of tiers) {
     const pool = rows.filter((r) => r.price > 0 && now - r.at <= days * DAY && now - r.at >= 0 && ok(r));
     seen.push(`${tier === "exact" ? "с тем же фоном и узором" : "той же модели"}: ${pool.length} за ${days} дн.`);
+    if (tier === "model_lite" && pool.length >= need && seen.length) { const r = pickBand(pool, now); if (r) return { ...r, tier, confidence: "low", trend: null }; }
     if (pool.length < need) continue;
     const med = median(pool.map((r) => r.price));
     const mad = median(pool.map((r) => Math.abs(r.price - med)));
@@ -116,7 +129,11 @@ export function appraise(gift, rows, now) {
     return { value, lo: Math.min(lo, value), hi: Math.max(hi, value), tier, n: kept.length, excluded: pool.length - kept.length, newest,
       confidence: score >= 4 ? "high" : score >= 2 ? "medium" : "low", trend: trend == null ? null : round(trend, 1) };
   }
-  return { value: null, reason: "Недостаточно продаж для оценки (" + seen.join("; ") + "). Нужно: ≥3 с тем же фоном и узором или ≥5 этой модели." };
+  // last resort: the collection as a whole (model, backdrop and pattern NOT priced) — a rough guide only
+  const cpool = coll.filter((r) => r.price > 0 && now - r.at <= 14 * DAY && now - r.at >= 0);
+  seen.push(`по коллекции: ${cpool.length} за 14 дн.`);
+  if (cpool.length >= 5) { const r = pickBand(cpool, now); if (r) return { ...r, tier: "collection", confidence: "low", trend: null }; }
+  return { value: null, reason: "Недостаточно продаж для оценки (" + seen.join("; ") + "). Нужно: ≥2 продажи этой модели или ≥5 продаж коллекции за 14 дней." };
 }
 
 // ---- reading market data (shared, cached per request) --------------------------------------------
@@ -126,6 +143,15 @@ export async function modelRows(env, name, model, now, cache = new Map()) {
     const from = await salesSince(env, now - 30 * DAY);
     cache.set(key, model ? (await env.DB.prepare(`SELECT price, at, backdrop, symbol FROM ${from} WHERE name=? AND model=? AND price>0 AND at>? ORDER BY at`)
       .bind(name, model, now - 30 * DAY).all()).results : []);
+  }
+  return cache.get(key);
+}
+
+export async function collRows(env, name, now, cache = new Map()) {
+  const key = "C|" + name;
+  if (!cache.has(key)) {
+    const from = await salesSince(env, now - 14 * DAY);
+    cache.set(key, (await env.DB.prepare(`SELECT price, at, model, backdrop, symbol FROM ${from} WHERE name=? AND price>0 AND at>? ORDER BY at DESC LIMIT 2000`).bind(name, now - 14 * DAY).all()).results);
   }
   return cache.get(key);
 }
@@ -144,7 +170,8 @@ const DATA_NOTE = "Цены из реальных продаж Portals, запи
 // Everything about one gift for its card.
 export async function giftCard(env, g, now, cache = new Map(), rt = null) {
   const rows = await modelRows(env, g.name, g.model, now, cache);
-  const ap = appraise(g, rows, now);
+  const coll = await collRows(env, g.name, now, cache);
+  const ap = appraise(g, rows, now, coll);
   const floors = (await kvJson(env, "floors", null))?.map ?? {};
   const k = shortName(g.name);
   const own = await giftSales(env, g.name, g.number, now);
@@ -309,7 +336,7 @@ export async function onMarket(env, { sold = [], listings = [] }, now) {
   for (const e of listings) for (const w of watch[e.name + "|" + e.model] ?? []) {
     if (!w.c || String(e.number) === String(w.n) || !(e.price > 0)) continue;
     const g = await getGift(env, w.u, w.g); if (!g) continue;
-    const ap = appraise(g, await modelRows(env, g.name, g.model, now), now);
+    const ap = appraise(g, await modelRows(env, g.name, g.model, now), now, await collRows(env, g.name, now));
     if (!ap.value || e.price >= ap.value * 0.95) continue;               // only listings below the appraisal of the person's own gift
     await fire(w, "cheap", `🔔 <b>Появился более дешёвый аналог</b>\n${esc(e.name)} · модель ${esc(e.model)}\nЦена: <b>${fmtP(e.price)} GRAM</b>, ваша оценка: ${fmtP(ap.value)} GRAM`);
   }
@@ -337,7 +364,7 @@ export async function hourly(env, now) {
       const buyGram = toGram(g.buy_price, g.buy_cur, rt);
       if (buyGram) cost += buyGram;
       if (!g.model) continue;
-      const ap = appraise(g, await modelRows(env, g.name, g.model, now, cache), now);
+      const ap = appraise(g, await modelRows(env, g.name, g.model, now, cache), now, await collRows(env, g.name, now, cache));
       if (!ap.value) continue;
       value += ap.value; valued++;
       const a = safeJson(g.alerts); let dirty = false;
@@ -396,14 +423,14 @@ const PERIOD_DAYS = { "24h": 1, "7d": 7, "30d": 30, "90d": 90, all: 3650 };
 export async function portfolioChart(env, uid, period, now) {
   const days = PERIOD_DAYS[period]; if (!days) return { error: "period" };
   const snaps = (await env.DB.prepare("SELECT day, value, cost, valued, total FROM pf_hist WHERE uid=? AND day>=? ORDER BY day").bind(uid, Math.floor((now - days * DAY) / DAY)).all()).results;
-  const gifts = (await listGifts(env, uid)).filter((g) => g.model);
+  const gifts = await listGifts(env, uid);
   const cache = new Map(), horizon = Math.min(days, 14), pts = new Map();
   let nowValued = 0;
-  for (const g of gifts) if (appraise(g, await modelRows(env, g.name, g.model, now, cache), now).value) nowValued++;
+  for (const g of gifts) if (appraise(g, await modelRows(env, g.name, g.model, now, cache), now, await collRows(env, g.name, now, cache)).value) nowValued++;
   for (const g of gifts) {
-    const rows = await modelRows(env, g.name, g.model, now, cache);
+    const rows = await modelRows(env, g.name, g.model, now, cache), crows = await collRows(env, g.name, now, cache);
     for (let d = 0; d <= horizon; d++) {
-      const t = now - d * DAY, ap = appraise(g, rows.filter((r) => r.at <= t), t);
+      const t = now - d * DAY, ap = appraise(g, rows.filter((r) => r.at <= t), t, crows.filter((r) => r.at <= t));
       if (!ap.value) continue;
       const day = Math.floor(t / DAY), cur = pts.get(day) ?? { value: 0, valued: 0 };
       cur.value += ap.value; cur.valued++; pts.set(day, cur);
@@ -432,11 +459,14 @@ export async function giftDetail(env, uid, gid, period, now) {
   const prices = inWin.map((r) => r.price).sort((a, b) => a - b);
   const exact = inWin.filter((r) => norm(r.backdrop) === norm(g.backdrop) && norm(r.symbol) === norm(g.symbol));
   const own = await giftSales(env, g.name, g.number, now);
+  const crows = (await collRows(env, g.name, now, cache)).filter((r) => now - r.at <= days * DAY);
+  const cprices = crows.map((r) => r.price).sort((a, b) => a - b);
+  const coll_stats = cprices.length ? { n: cprices.length, min: round(cprices[0]), max: round(cprices[cprices.length - 1]), median: round(median(cprices)), volume: round(cprices.reduce((x, v) => x + v, 0)), per_day: round(cprices.length / days, 2), models: new Set(crows.map((r) => r.model)).size } : null;
   const k = shortName(g.name);
   const daily = (await env.DB.prepare("SELECT day, med, floor_last FROM daily WHERE k=? ORDER BY day DESC LIMIT 365").bind(k).all()).results.reverse();
   const listed = await kvJson(env, "listed", {});
   return {
-    card, rates: rt, period, window_days: days,
+    card, rates: rt, period, window_days: days, coll_stats,
     model_stats: prices.length ? { n: prices.length, min: round(prices[0]), max: round(prices[prices.length - 1]), median: round(median(prices)),
       volume: round(prices.reduce((s, v) => s + v, 0)), per_day: round(prices.length / days, 2), exact_n: exact.length,
       liquidity: prices.length >= 10 ? (prices.length / days >= 3 ? "высокая" : "средняя") : prices.length >= 3 ? "низкая" : null } : null,

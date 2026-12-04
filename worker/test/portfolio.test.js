@@ -55,7 +55,7 @@ test("appraisal: median of recent real sales, outliers dropped, honest when data
   assert.ok(ap.lo <= ap.value && ap.hi >= ap.value);
   assert.notEqual(ap.confidence, undefined);
   // too few sales: no number is invented
-  const thin = appraise(g, [row(100, 2), row(110, 5)], NOW);
+  const thin = appraise(g, [row(100, 2)], NOW);
   assert.equal(thin.value, null); assert.match(thin.reason, /Недостаточно/);
   // model-level fallback needs 5 and ignores the backdrop
   const model = appraise(g, [1, 2, 3, 4, 5].map((i) => row(50 + i, i, "Other", "Star")), NOW);
@@ -214,4 +214,15 @@ test("the Worker entry point routes Mini App POSTs (not only GETs) and still ref
   assert.equal(r.status, 200, await r.clone().text());
   const hook = await worker.fetch(new Request("https://w.example/", { method: "POST", body: "{}" }), env);
   assert.equal(hook.status, 403, "the Telegram webhook still needs its secret");
+});
+
+test("fallbacks are labelled: 2 model sales -> low confidence, collection-only -> low confidence, nothing -> no estimate", () => {
+  const g = { name: "Witch Hat", model: "Baba Yaga", backdrop: "Light Olive", symbol: "Severed Hand" };
+  const row = (price, h, model = "Baba Yaga") => ({ price, at: NOW - h * 3600e3, model, backdrop: "x", symbol: "y" });
+  const lite = appraise(g, [row(10, 3), row(12, 30)], NOW);
+  assert.equal(lite.tier, "model_lite"); assert.equal(lite.confidence, "low");
+  const coll = [1, 2, 3, 4, 5, 6].map((i) => row(20 + i, i * 5, "Other"));
+  const c = appraise(g, [], NOW, coll);
+  assert.equal(c.tier, "collection"); assert.equal(c.confidence, "low"); assert.ok(c.value > 20 && c.value < 27);
+  assert.equal(appraise(g, [], NOW, [row(1, 1), row(2, 2)]).value, null);
 });
