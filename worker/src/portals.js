@@ -61,6 +61,7 @@ export function parseEvent(action) {
     market: "portals", id: nft.id, name: nft.name.trim().slice(0, 120),
     model: attr(nft, "model"), backdrop: attr(nft, "backdrop"), symbol: attr(nft, "symbol"),
     price, at, type: kind === "buy" ? "purchase" : kind,
+    serial: String(nft.external_collection_number ?? ""),
     number: String(nft.external_collection_number ?? nft.tg_id ?? "").slice(0, 20),
     photo: safeImage(nft.photo_url),
     rarity: { model: rarity(nft, "model"), backdrop: rarity(nft, "backdrop"), symbol: rarity(nft, "symbol") },
