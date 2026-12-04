@@ -13,7 +13,7 @@ const COLS = "sale_key,gift_id,name,model,backdrop,symbol,price,at";
 export const dayNo = (at) => Math.floor(Number(at) / DAY);
 const partName = (n) => `sd_${n}`;
 const DDL = (t) => `CREATE TABLE IF NOT EXISTS ${t} (sale_key TEXT NOT NULL, gift_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
-  backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (name, model, at, sale_key)) WITHOUT ROWID`;
+  backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL, serial TEXT, PRIMARY KEY (name, model, at, sale_key)) WITHOUT ROWID`;
 const select = (t) => `SELECT ${COLS} FROM ${t}`;
 
 async function tables(env) {
@@ -57,6 +57,7 @@ export async function layout(env, now = Date.now(), { drop = [], dropOld = false
   return { parts: [...want], old: keepOld, outboxSql: t.outboxSql };
 }
 
+const serialReady = new WeakMap();
 const known = new WeakMap();      // env.DB → Set of day-tables this Worker instance has seen
 
 // Inserts sold items (each {id, at, price, name, model, backdrop, symbol}) into the day-table of their own day. One write per new sale.
@@ -73,8 +74,18 @@ export async function addSales(env, sold, now = Date.now()) {
   if (fresh.length) { await layout(env, now, { add: fresh }); for (const p of fresh) seen.add(p); }
   for (const [d, items] of byDay) {
     const t = partName(d);
-    const stmts = items.map((s) => env.DB.prepare(`INSERT OR IGNORE INTO ${t}(${COLS}) VALUES (?,?,?,?,?,?,?,?)`)
-      .bind(`${s.id}|${s.at}|${s.price}`, s.id, s.name, s.model, s.backdrop, s.symbol, s.price, s.at));
+    if (!serialReady.has(env.DB)) serialReady.set(env.DB,new Set());
+    const ready = serialReady.get(env.DB);
+    if (!ready.has(t)) {
+      const hasColumn = async () => (await env.DB.prepare("PRAGMA table_info("+t+")").all()).results.some(c=>c.name==="serial");
+      if (!await hasColumn()) {
+        try { await env.DB.prepare("ALTER TABLE "+t+" ADD COLUMN serial TEXT").run(); }
+        catch (error) { if (!await hasColumn()) throw error; }
+      }
+      ready.add(t);
+    }
+    const stmts = items.map((s) => env.DB.prepare(`INSERT OR IGNORE INTO ${t}(${COLS},serial) VALUES (?,?,?,?,?,?,?,?,?)`)
+      .bind(`${s.id}|${s.at}|${s.price}`, s.id, s.name, s.model, s.backdrop, s.symbol, s.price, s.at, String(s.serial || "") || null));
     for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
   }
 }
