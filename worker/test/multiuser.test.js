@@ -500,3 +500,14 @@ test("backup: the first page reports the row count even when 'after' arrives as 
   const p = await dumpPage(env, "kv", "0");
   assert.equal(typeof p.total, "number");
 });
+
+test("My gifts isolates exact serial and collection across days", async () => {
+  const {addSales} = await import("../src/salesparts.js");
+  const env = makeEnv({CATALOG:CAT});
+  const sale = {name:"Toy Bear",serial:"42",model:"Gold",backdrop:"Amber",symbol:"Star",price:10,at:NOW,id:"a"};
+  await addSales(env,[sale,sale,{...sale,at:NOW-86400000,price:8},
+    {...sale,id:"b",serial:"43"},{...sale,id:"c",name:"Pet Snake"},{...sale,id:"42",serial:""}],NOW);
+  const request = new Request("https://w.example/api/gift?k=toybear&n=42",{headers:{"x-init-data":initData(env)}});
+  const data = await (await miniApp(request,env,NOW)).json();
+  assert.deepEqual(data.sales?.map(s=>s.price),[10,8],JSON.stringify(data));
+});
