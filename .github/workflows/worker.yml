@@ -101,3 +101,12 @@ jobs:
           WORKER_URL: ${{ steps.deploy.outputs.url }}
           PREMIUM_PUBLIC: ${{ vars.PREMIUM_PUBLIC }}
         run: node scripts/webhook.mjs
+      - name: Smoke test of the deployed Mini App (yes/no only)
+        if: always() && steps.deploy.outputs.url != ''
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          page=$(curl -s -m 20 "${URL%/}/app")
+          echo "page has tab Мои NFT: $(echo "$page" | grep -c 'Мои NFT')"
+          echo "page has portfolio script: $(echo "$page" | grep -c 'nftTab')"
+          for p in list status chart; do echo "api nft/$p unsigned -> $(curl -s -m 20 -o /dev/null -w '%{http_code}' "${URL%/}/api/nft/$p")"; done
