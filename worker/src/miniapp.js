@@ -170,6 +170,19 @@ async function api(url, env, now, uid = 0) {
     let combos = []; try { combos = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("combos:" + k).first())?.v ?? "[]"); } catch { /* none */ }
     return json({ name, combos, models: opt("model", cat.models?.[name] ?? []), backdrops: opt("backdrop", cat.backdropsBy?.[name] ?? cat.allBackdrops ?? []), symbols: opt("symbol", cat.symbols?.[name] ?? []) });
   }
+  if (url.pathname === "/api/gift") {
+    const key = url.searchParams.get("k");
+    const number = url.searchParams.get("n");
+    const names = (catalogOf(env).collections ?? []).filter(name => shortName(name) === key);
+    if (names.length !== 1 || !/^[1-9][0-9]{0,11}$/.test(number)) return json({error:"invalid gift"},400);
+    const parts = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'sd_[0-9]*' AND sql LIKE '%serial%'").all()).results;
+    const queries = parts.filter(p => /^sd_[0-9]+$/.test(p.name)).map(p =>
+      "SELECT sale_key,at,price,model,backdrop,symbol FROM "+p.name+" WHERE name=?1 AND serial=?2 AND at BETWEEN ?3 AND ?4 AND price>0");
+    if (!queries.length) return json({sales:[]});
+    const sql = queries.join(" UNION ")+" ORDER BY at DESC";
+    const rows = (await env.DB.prepare(sql).bind(names[0],number,now-30*86400000,now).all()).results;
+    return json({sales:rows.map(({sale_key,...sale})=>sale)});
+  }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
     let period = url.searchParams.get("p") ?? "7d";
