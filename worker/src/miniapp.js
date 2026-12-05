@@ -105,7 +105,7 @@ export async function miniApp(request, env, now = Date.now()) {
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
   await ensureSchema(env);            // the history table may not exist yet if no scan has run on this deployment
   let uid = 0; try { uid = Number(JSON.parse(new URLSearchParams(request.headers.get("x-init-data")).get("user") ?? "{}").id) || 0; } catch { /* no person */ }
-  try { return await api(url, env, now, uid, request); } catch (e) { return json({ error: String(e?.message ?? e).slice(0, 200) }, 500); }
+  try { return await api(url, env, now, uid, request); } catch { return json({ error: "Сервис временно недоступен. Попробуйте позже." }, 500); }
 }
 
 async function personEnv(env, uid) { const u = uid ? await getUser(env, uid) : null; return u ? forUser(env, uid, u.data) : null; }
