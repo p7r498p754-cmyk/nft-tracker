@@ -11,14 +11,14 @@ const rates = { gram_rub: 10, star_rub: 2 };
 test("confirmed gift and Stars get custom emoji; ids come from getStickerSet and are cached", async () => {
   const env = makeEnv(); const net = mockNetwork({ emoji: true });
   const m = await emojiMap(env);
-  assert.equal(m.gifts["Snoop Dogg"], "7001");
+  assert.equal(m.gifts["Snoop Dogg"], "5436006606078769970");
   assert.equal(m.star, "9001");
   assert.equal(m.gifts["Low Rider"], undefined);                          // not present in the set -> no id
   await emojiMap(env);
   resetEmojiCache(); await emojiMap(env);                                   // second isolate: read from kv
   assert.equal(net.tgCalls.filter((c) => c.method === "getStickerSet").length, 2);
   const t = cardText(ev, { rates, emoji: m });
-  assert.match(t, /<tg-emoji emoji-id="7001">🎁<\/tg-emoji> <b>Snoop Dogg<\/b> #5/);
+  assert.match(t, /<tg-emoji emoji-id="5436006606078769970">🎁<\/tg-emoji> <b>Snoop Dogg<\/b> #5/);
   assert.match(t, /<b>100 <tg-emoji emoji-id="9002">💎<\/tg-emoji> GRAM<\/b> \(≈500 <tg-emoji emoji-id="9001">⭐<\/tg-emoji>\)/);
 });
 
@@ -64,7 +64,7 @@ test("filter wizard: confirmed collections get icon_custom_emoji_id, others only
   assert.deepEqual(b.map((x) => x.text), ["Low Rider", "Mystery Box", "Snoop Dogg"]);
   assert.equal(b[0].icon_custom_emoji_id, undefined);                      // Low Rider: confirmed, but absent from this (mock) set
   assert.match(b[2].icon_custom_emoji_id, /^\d+$/);
-  assert.equal(b[2].icon_custom_emoji_id, "7001");
+  assert.equal(b[2].icon_custom_emoji_id, "5436006606078769970");
   assert.equal(b[1].icon_custom_emoji_id, undefined);
   assert.deepEqual(b.map((x) => x.callback_data), ["wf:pick:nft:0", "wf:pick:nft:1", "wf:pick:nft:2"]);
   assert.equal(kb[1].length, 2);                                            // still two per row
@@ -96,4 +96,13 @@ test("a cached answer made for an older confirmed list is not reused", async () 
   const m = await emojiMap(env);
   assert.equal(m.star, "9001");
   assert.equal(net.tgCalls.filter((c) => c.method === "getStickerSet").length, 2);
+});
+
+import GIFT_MAP from "../src/gift_emoji_map.json" with { type: "json" };
+test("gift_emoji_map.json: all ids are strings, one per collection; only ids present in the set are used", async () => {
+  assert.ok(Object.keys(GIFT_MAP).length >= 100);
+  assert.ok(Object.values(GIFT_MAP).every((v) => typeof v === "string" && /^\d{15,}$/.test(v)));
+  const env = makeEnv(); mockNetwork({ emoji: true });
+  const m = await emojiMap(env);
+  assert.deepEqual(Object.keys(m.gifts).sort(), ["Snoop Cigar", "Snoop Dogg"]);   // the mock set holds just these two
 });
