@@ -62,7 +62,7 @@ export function action({ id = "g1", name = "Plush Pepe", model = "Pepe with Hear
 
 // Routes fetch() by URL. Records Telegram calls in `tgCalls`.
 export function mockNetwork({ listings = [], purchases = [], listed = null, tgFail = {}, portalsStatus = 200,
-  fragmentList = "", fragmentPages = {}, fragmentStatus = 200, extraSearch = null, tgs = {}, floors = null } = {}) {
+  fragmentList = "", fragmentPages = {}, fragmentStatus = 200, emoji = false, extraSearch = null, tgs = {}, floors = null } = {}) {
   const net = { tgCalls: [], portalsCalls: [], fragmentCalls: [], tgsCalls: [] };
   globalThis.fetch = async (url, init = {}) => {
     url = String(url);
@@ -75,9 +75,10 @@ export function mockNetwork({ listings = [], purchases = [], listed = null, tgFa
       net.tgCalls.push({ method, payload });
       if (tgFail[method]) return json({ ok: false, description: tgFail[method].description }, tgFail[method].code);
       if (method === "getStickerSet") {
+        if (!emoji) return json({ ok: false, description: "Bad Request: STICKERSET_INVALID" }, 400);
         const st = (u, i) => ({ custom_emoji_id: String(i), file_unique_id: u });
         return json({ ok: true, result: { sticker_type: "custom_emoji", stickers: payload.name.startsWith("gifts_")
-          ? [st("zzz", 1), st("AgADMnsAAjWTcEs", 7001), st("AgAD32wAAifweUs", 7002)] : [st("AgADayEAAkkpiVM", 9001)] } });
+          ? [st("zzz", 1), st("AgADMnsAAjWTcEs", 7001), st("AgAD32wAAifweUs", 7002)] : [st("AgADayEAAkkpiVM", 9001), st("AgADpiEAAiAgiFM", 9002)] } });
       }
       if (method === "sendSticker") return json({ ok: true, result: { message_id: 9, sticker: { file_id: "FILE_" + (net.tgCalls.length) } } });
       return json({ ok: true, result: true });
