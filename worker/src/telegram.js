@@ -33,17 +33,28 @@ export async function tg(env, method, payload = {}) {
 const withKeyboard = (payload, keyboard) =>
   keyboard && keyboard.length ? { ...payload, reply_markup: { inline_keyboard: keyboard } } : payload;
 
-export const send = (env, chat, text, keyboard) =>
+// Custom emoji are optional: if Telegram refuses a message that has them (400), the same text goes out with ordinary emoji.
+const plain = (text) => String(text).replace(/<tg-emoji emoji-id="\d+">([^<]*)<\/tg-emoji>/g, "$1");
+async function noCustom(text, run) {
+  try {
+    return await run(text);
+  } catch (e) {
+    if (e instanceof TgError && e.code === 400 && plain(text) !== text) return run(plain(text));
+    throw e;
+  }
+}
+
+export const send = (env, chat, text, keyboard) => noCustom(text, (t) =>
   tg(env, "sendMessage", withKeyboard({
-    chat_id: chat, text, parse_mode: "HTML", link_preview_options: { is_disabled: true },
-  }, keyboard));
+    chat_id: chat, text: t, parse_mode: "HTML", link_preview_options: { is_disabled: true },
+  }, keyboard)));
 
 // Text message with a link preview shown ABOVE the text (Telegram renders t.me/nft/... as the gift card).
-export const sendPreview = (env, chat, text, keyboard, url) =>
+export const sendPreview = (env, chat, text, keyboard, url) => noCustom(text, (t) =>
   tg(env, "sendMessage", withKeyboard({
-    chat_id: chat, text, parse_mode: "HTML",
+    chat_id: chat, text: t, parse_mode: "HTML",
     link_preview_options: { url, show_above_text: true, prefer_large_media: true },
-  }, keyboard));
+  }, keyboard)));
 
 export const edit = (env, chat, messageId, text, keyboard) =>
   tg(env, "editMessageText", withKeyboard({
