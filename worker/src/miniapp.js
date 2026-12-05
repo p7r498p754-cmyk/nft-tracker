@@ -195,7 +195,9 @@ async function api(url, env, now, uid = 0, request = null) {
     let sm = {}; try { sm = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("samples:" + k).first())?.v ?? "{}"); } catch { /* no pictures yet */ }
     const opt = (kind, list) => list.map((n) => ({ n, num: sm[kind]?.[n] ?? null }));
     let combos = []; try { combos = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("combos:" + k).first())?.v ?? "[]"); } catch { /* none */ }
-    return json({ name, combos, models: opt("model", cat.models?.[name] ?? []), backdrops: opt("backdrop", cat.backdropsBy?.[name] ?? cat.allBackdrops ?? []), symbols: opt("symbol", cat.symbols?.[name] ?? []) });
+    const colors = await backdropColors(env);
+    const bds = opt("backdrop", cat.backdropsBy?.[name] ?? cat.allBackdrops ?? []).map((o) => (colors[o.n] ? { ...o, c: colors[o.n] } : o));
+    return json({ name, combos, models: opt("model", cat.models?.[name] ?? []), backdrops: bds, symbols: opt("symbol", cat.symbols?.[name] ?? []) });
   }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
@@ -217,4 +219,25 @@ async function api(url, env, now, uid = 0, request = null) {
     return json({ ...out, limited, since_day: first?.d ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
   return json({ error: "not found" }, 404);
+}
+
+// Backdrop colours (centre, edge) from the public changes.tg list; cached for a day in kv and in memory.
+let bdMem = null;
+export async function backdropColors(env, now = Date.now()) {
+  if (bdMem && now - bdMem.at < 86400e3) return bdMem.map;
+  const saved = await kvJson(env, "bd_colors", null);
+  if (saved && now - saved.at < 86400e3) return (bdMem = saved).map;
+  const hex = (c) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
+  try {
+    const r = await fetch("https://cdn.changes.tg/gifts/backdrops.json");
+    if (!r.ok) throw new Error(String(r.status));
+    const map = {};
+    for (const b of await r.json()) { const c = hex(b?.hex?.centerColor), e = hex(b?.hex?.edgeColor); if (b?.name && c && e) map[String(b.name).slice(0, 80)] = [c, e]; }
+    bdMem = { at: now, map };
+    await kvSetJson(env, "bd_colors", bdMem).catch(() => {});
+    return map;
+  } catch {
+    bdMem = { at: now - 86400e3 + 3600e3, map: saved?.map ?? {} };     // retry in an hour
+    return bdMem.map;
+  }
 }

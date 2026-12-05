@@ -134,12 +134,13 @@ try{anim_=lottie.loadAnimation({container:el,renderer:"svg",loop:true,autoplay:t
 const FL={m:["🎭 Модель","models"],b:["🎨 Фон","backdrops"],s:["✨ Узор","symbols"]};
 function filters(){const f=$("filt");f.innerHTML="";Object.keys(FL).forEach(k=>{const b=document.createElement("button");b.className=flt[k]?"set":"";b.textContent=flt[k]||FL[k][0];b.onclick=()=>{haptic();openSheet(k)};f.append(b)});
 if(flt.m||flt.b||flt.s){const x=document.createElement("button");x.className="x";x.textContent="✕ Сбросить";x.onclick=()=>{flt={m:"",b:"",s:""};filters();load();preview()};f.append(x)}}
-function openSheet(k){const list=(attrs&&attrs[FL[k][1]])||[];const imgOf=n=>n&&n.num?"https://nft.fragment.com/gift/"+cur.k+"-"+n.num+".medium.jpg":"";const sh=$("sheet");
+function openSheet(k){const list=(attrs&&attrs[FL[k][1]])||[];const imgOf=n=>n&&n.num?"https://nft.fragment.com/gift/"+cur.k+"-"+n.num+".medium.jpg":"";const CDN="https://cdn.changes.tg/gifts/";const cdnOf=v=>!v||k==="b"?"":CDN+(k==="m"?"models/":"patterns/")+encodeURIComponent(cur.name)+"/png/"+encodeURIComponent(v)+".png";const sh=$("sheet");
 sh.innerHTML='<div class="sheet"><div><h3>'+FL[k][0]+' · '+cur.name+'</h3><input id="sq" placeholder="Поиск"><div class="opts" id="opts"></div></div></div>';
 const close=()=>{sh.innerHTML=""};sh.firstChild.onclick=e=>{if(e.target===sh.firstChild)close()};
 const render=()=>{const t=$("sq").value.trim().toLowerCase();const o=$("opts");o.innerHTML="";
-const add=(label,val,n)=>{const d=document.createElement("div");d.className="opt"+(flt[k]===val?" on":"");const im=imgOf(n);
-d.innerHTML='<div class="l"><div class="th">'+(im?'<img loading="lazy" src="'+im+'" alt="" onerror="this.remove()">':(val?label[0]:"∗"))+"</div><b>"+label+"</b></div>"+(flt[k]===val?"<span>✓</span>":"");
+const add=(label,val,n)=>{const d=document.createElement("div");d.className="opt"+(flt[k]===val?" on":"");const im=imgOf(n),cdn=cdnOf(val),bg=k==="b"&&n&&n.c?' style="background:radial-gradient(circle,'+n.c[0]+','+n.c[1]+')"':"";
+const fb=im?' data-fb="'+im+'"':"";const src=cdn||im;
+d.innerHTML='<div class="l"><div class="th"'+bg+'>'+(src?'<img loading="lazy" src="'+src+'"'+fb+' alt="" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}else{this.remove()}">':(bg?"":(val?label[0]:"∗")))+"</div><b>"+label+"</b></div>"+(flt[k]===val?"<span>✓</span>":"");
 d.onclick=()=>{haptic();flt[k]=val;close();filters();load();preview()};o.append(d)};
 if(!t)add("Все","",null);list.filter(x=>x.n.toLowerCase().includes(t)).forEach(x=>add(x.n,x.n,x));
 if(!list.length)o.innerHTML='<div class="empty">Список появится после обновления каталога</div>'};
