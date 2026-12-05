@@ -8,7 +8,21 @@ export class TgError extends Error {
   }
 }
 
+// Button icons are optional too: a 400 on a keyboard with icon_custom_emoji_id is retried without them.
+const hasIcons = (p) => JSON.stringify(p?.reply_markup ?? "").includes("icon_custom_emoji_id");
+const noIcons = (p) => ({ ...p, reply_markup: { inline_keyboard: p.reply_markup.inline_keyboard.map((r) =>
+  r.map(({ icon_custom_emoji_id, ...b }) => b)) } });
+
 export async function tg(env, method, payload = {}) {
+  try {
+    return await tgRaw(env, method, payload);
+  } catch (e) {
+    if (e instanceof TgError && e.code === 400 && hasIcons(payload)) return tgRaw(env, method, noIcons(payload));
+    throw e;
+  }
+}
+
+async function tgRaw(env, method, payload) {
   let res;
   try {
     res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {

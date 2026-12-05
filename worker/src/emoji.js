@@ -7,15 +7,76 @@ import { tg } from "./telegram.js";
 export const GIFT_SET = "gifts_emoji_by_gifts_changes_bot";
 export const CURRENCY_SET = "st_icons_v2c_by_salesbot";
 
-// Confirmed by sight: the sticker image is exactly this gift (or, for Stars, the only star in the currency set).
+// Confirmed by sight (contact sheets of the set, scripts/emojisheet.py; only unmistakable pictures are listed): the sticker image is exactly this gift (or, for Stars, the only star in the currency set).
 // GRAM: the set has two 💎; the blue round coin (the one used for the currency) is taken as the GRAM icon on the owner's request.
 export const CONFIRMED = {
   gram: { set: CURRENCY_SET, unique: "AgADpiEAAiAgiFM" },
   star: { set: CURRENCY_SET, unique: "AgADayEAAkkpiVM" },
   gifts: {
-    "Snoop Dogg": { set: GIFT_SET, unique: "AgADMnsAAjWTcEs" },
-    "Snoop Cigar": { set: GIFT_SET, unique: "AgAD32wAAifweUs" },
     "Low Rider": { set: GIFT_SET, unique: "AgADHnoAAkSpeUs" },
+    "Snoop Cigar": { set: GIFT_SET, unique: "AgAD32wAAifweUs" },
+    "Snoop Dogg": { set: GIFT_SET, unique: "AgADMnsAAjWTcEs" },
+    "Jack-in-the-Box": { set: GIFT_SET, unique: "AgADnmMAApi0YUs" },
+    "Instant Ramen": { set: GIFT_SET, unique: "AgADIngAAjFfWEs" },
+    "Moon Pendant": { set: GIFT_SET, unique: "AgADYXcAAqRVQUs" },
+    "Neko Helmet": { set: GIFT_SET, unique: "AgADfGwAAqvHcUo" },
+    "Ionic Dryer": { set: GIFT_SET, unique: "AgAD9GQAAl-5cEo" },
+    "Mighty Arm": { set: GIFT_SET, unique: "AgADS3kAAsKXcUo" },
+    "Heroic Helmet": { set: GIFT_SET, unique: "AgADeWEAAmVeeEo" },
+    "Bow Tie": { set: GIFT_SET, unique: "AgADsnMAAhqOcUo" },
+    "Light Sword": { set: GIFT_SET, unique: "AgADf2YAApb7cEo" },
+    "Fresh Socks": { set: GIFT_SET, unique: "AgADNG8AAkiAcUo" },
+    "Nail Bracelet": { set: GIFT_SET, unique: "AgAD5GkAAj-lcUo" },
+    "Love Potion": { set: GIFT_SET, unique: "AgADdGgAAvIDWUo" },
+    "Heart Locket": { set: GIFT_SET, unique: "AgAD-GAAAvXIcEo" },
+    "Joyful Bundle": { set: GIFT_SET, unique: "AgAD_2UAArsWmUs" },
+    "Tama Gadget": { set: GIFT_SET, unique: "AgADPlkAAlvcmEs" },
+    "Candy Cane": { set: GIFT_SET, unique: "AgADhmEAAkRUUUs" },
+    "Xmas Stocking": { set: GIFT_SET, unique: "AgADpWcAAurjUUs" },
+    "Cookie Heart": { set: GIFT_SET, unique: "AgADZ2QAAksMUUs" },
+    "Party Sparkler": { set: GIFT_SET, unique: "AgADR1kAAiWAUEs" },
+    "Holiday Drink": { set: GIFT_SET, unique: "AgADxmYAAovDUUs" },
+    "Ginger Cookie": { set: GIFT_SET, unique: "AgADZV0AAt2PCUs" },
+    "Winter Wreath": { set: GIFT_SET, unique: "AgAD9FYAAj0TCEs" },
+    "Santa Hat": { set: GIFT_SET, unique: "AgADI2wAAtxnAUs" },
+    "Snow Globe": { set: GIFT_SET, unique: "AgADdV4AAkT-CUs" },
+    "Snow Mittens": { set: GIFT_SET, unique: "AgADHnMAAsP3AAFL" },
+    "Jingle Bells": { set: GIFT_SET, unique: "AgAD3V4AAujkCEs" },
+    "Jester Hat": { set: GIFT_SET, unique: "AgADf24AAj8SYEo" },
+    "Star Notepad": { set: GIFT_SET, unique: "AgAD4m0AArsTWEo" },
+    "Bunny Muffin": { set: GIFT_SET, unique: "AgAD9GQAAg0fYEo" },
+    "Swiss Watch": { set: GIFT_SET, unique: "AgADRGUAAqfVWEo" },
+    "Signet Ring": { set: GIFT_SET, unique: "AgAD8loAAiLHYEo" },
+    "Genie Lamp": { set: GIFT_SET, unique: "AgADx2cAApvfWUo" },
+    "Astral Shard": { set: GIFT_SET, unique: "AgADrF0AAr57WUo" },
+    "Precious Peach": { set: GIFT_SET, unique: "AgADNGAAAnlKWUo" },
+    "Plush Pepe": { set: GIFT_SET, unique: "AgADpWAAAh80YUo" },
+    "Spiced Wine": { set: GIFT_SET, unique: "AgADZmEAAn3pEUo" },
+    "Perfume Bottle": { set: GIFT_SET, unique: "AgADLlAAAnqOGEo" },
+    "Mini Oscar": { set: GIFT_SET, unique: "AgADXloAAm7QoUk" },
+    "Eternal Rose": { set: GIFT_SET, unique: "AgADJVYAApgBoUk" },
+    "Berry Box": { set: GIFT_SET, unique: "AgADyFAAAtTcoUk" },
+    "Vintage Cigar": { set: GIFT_SET, unique: "AgADYVMAAodTUEk" },
+    "Record Player": { set: GIFT_SET, unique: "AgADg2gAAhUCUEk" },
+    "Electric Skull": { set: GIFT_SET, unique: "AgADzGIAAtx_SUk" },
+    "Kissed Frog": { set: GIFT_SET, unique: "AgADvmUAAo_WSUk" },
+    "Hypno Lollipop": { set: GIFT_SET, unique: "AgADBVMAAnqAUUk" },
+    "Hex Pot": { set: GIFT_SET, unique: "AgADal0AAqprSEk" },
+    "Evil Eye": { set: GIFT_SET, unique: "AgADCnAAAnh7SEk" },
+    "Ion Gem": { set: GIFT_SET, unique: "AgADvmMAAgJhSUk" },
+    "Sharp Tongue": { set: GIFT_SET, unique: "AgAD7GYAAjclSEk" },
+    "Mad Pumpkin": { set: GIFT_SET, unique: "AgADi1IAAttPUEk" },
+    "Trapped Heart": { set: GIFT_SET, unique: "AgADH14AArrfUEk" },
+    "Skull Flower": { set: GIFT_SET, unique: "AgAD_FIAAraCUUk" },
+    "Crystal Ball": { set: GIFT_SET, unique: "AgADT18AAp0XSEk" },
+    "Flying Broom": { set: GIFT_SET, unique: "AgADJWUAArt4SEk" },
+    "Voodoo Doll": { set: GIFT_SET, unique: "AgADz1QAAj8hUEk" },
+    "Scared Cat": { set: GIFT_SET, unique: "AgADOlkAAlW0UUk" },
+    "Witch Hat": { set: GIFT_SET, unique: "AgADOGYAApclSUk" },
+    "Spy Agaric": { set: GIFT_SET, unique: "AgADaU0AAl9nUUk" },
+    "Toy Bear": { set: GIFT_SET, unique: "AgADomAAAvRzSEk" },
+    "Sakura Flower": { set: GIFT_SET, unique: "AgADm2AAAjoLSUk" },
+    "Desk Calendar": { set: GIFT_SET, unique: "AgADYlQAAr3kUUk" },
   },
 };
 
@@ -53,3 +114,11 @@ export const starIcon = (map) => tag(map?.star, "⭐");
 // Ordinary-emoji version of a message (used when Telegram refuses custom emoji).
 export const stripEmoji = (text) => String(text).replace(/<tg-emoji emoji-id="\d+">([^<]*)<\/tg-emoji>/g, "$1");
 export const hasEmoji = (text) => String(text).includes("<tg-emoji");
+
+// Id for a collection button (InlineKeyboardButton.icon_custom_emoji_id); null when the icon is not confirmed.
+const key = (n) => String(n ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+export function giftIconId(map, name) {
+  const k = key(name);
+  for (const [n, id] of Object.entries(map?.gifts ?? {})) if (key(n) === k && /^\d+$/.test(id)) return id;
+  return null;
+}

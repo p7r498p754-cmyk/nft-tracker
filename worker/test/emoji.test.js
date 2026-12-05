@@ -48,3 +48,43 @@ test("if Telegram rejects custom emoji the card is resent with ordinary emoji", 
   assert.doesNotMatch(sent, /tg-emoji/);
   assert.match(sent, /🎁 <b>Snoop Dogg<\/b>/);
 });
+
+import { buildCatalog } from "../scripts/build-catalog.mjs";
+import * as watch from "../src/watch.js";
+import { tg } from "../src/telegram.js";
+
+const cat = () => buildCatalog({ collections: [{ name: "Snoop Dogg", short_name: "snoopdogg" }, { name: "Mystery Box", short_name: "mysterybox" },
+  { name: "Low Rider", short_name: "lowrider" }] }, { models: [] }, { floorPrices: {} });
+const flat = (kb) => kb.slice(1, -2).flat();
+
+test("filter wizard: confirmed collections get icon_custom_emoji_id, others only the name; layout and callbacks unchanged", async () => {
+  const env = makeEnv({ CATALOG: cat() }); mockNetwork({ emoji: true });
+  const [, kb] = await watch.onCallback(env, "wf:list:nft:0");
+  const b = flat(kb);
+  assert.deepEqual(b.map((x) => x.text), ["Low Rider", "Mystery Box", "Snoop Dogg"]);
+  assert.equal(b[0].icon_custom_emoji_id, undefined);                      // Low Rider: confirmed, but absent from this (mock) set
+  assert.match(b[2].icon_custom_emoji_id, /^\d+$/);
+  assert.equal(b[2].icon_custom_emoji_id, "7001");
+  assert.equal(b[1].icon_custom_emoji_id, undefined);
+  assert.deepEqual(b.map((x) => x.callback_data), ["wf:pick:nft:0", "wf:pick:nft:1", "wf:pick:nft:2"]);
+  assert.equal(kb[1].length, 2);                                            // still two per row
+  const [t2] = await watch.onCallback(env, "wf:pick:nft:2");                // choosing still works
+  assert.match(t2, /Snoop Dogg/);
+});
+
+test("filter wizard without custom emoji available: names only", async () => {
+  const env = makeEnv({ CATALOG: cat() }); mockNetwork({});
+  const [, kb] = await watch.onCallback(env, "wf:list:nft:0");
+  assert.ok(flat(kb).every((x) => x.icon_custom_emoji_id === undefined));
+});
+
+test("a keyboard with button icons rejected by Telegram is resent without icons", async () => {
+  const env = makeEnv(); const net = mockNetwork();
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (u, i) => String(u).endsWith("/sendMessage") && String(i.body).includes("icon_custom_emoji_id")
+    ? new Response(JSON.stringify({ ok: false, description: "Bad Request: BUTTON_ICON_INVALID" }), { status: 400 }) : orig(u, i);
+  await tg(env, "sendMessage", { chat_id: 1, text: "x", reply_markup: { inline_keyboard: [[{ text: "A", callback_data: "a", icon_custom_emoji_id: "5" }]] } });
+  globalThis.fetch = orig;
+  const last = net.tgCalls.at(-1).payload.reply_markup.inline_keyboard[0][0];
+  assert.deepEqual(last, { text: "A", callback_data: "a" });
+});
