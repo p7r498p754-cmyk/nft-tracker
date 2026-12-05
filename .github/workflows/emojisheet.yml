@@ -1,0 +1,24 @@
+name: emojisheet
+# Manual, read-only: draws numbered contact sheets of the two public emoji sets and pushes them to the branch emoji-sheets (not main).
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sheet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pillow >/dev/null
+      - run: python worker/scripts/emojisheet.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      - name: Publish sheets to a side branch
+        run: |
+          git config user.name "emojisheet"; git config user.email "emojisheet@users.noreply.github.com"
+          git checkout --orphan emoji-sheets
+          git rm -rf . >/dev/null 2>&1 || true
+          mkdir -p out && cp sheets/*.png out/ && git add -f out
+          git commit -qm "emoji contact sheets"
+          git push -f origin emoji-sheets
