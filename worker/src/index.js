@@ -30,8 +30,8 @@ async function explainOutage(env, update, error) {
 export default {
   // Telegram webhook: instant replies to commands and buttons.
   async fetch(request, env) {
-    if (request.method === "GET" && new URL(request.url).pathname === "/api/audit") return auditEndpoint(request, env).catch((e) => new Response(String(e?.message ?? e), { status: 500 }));
-    if (request.method === "GET" && new URL(request.url).pathname === "/api/backup") return backupEndpoint(request, env).catch((e) => new Response(String(e?.message ?? e), { status: 500 }));
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/audit") return auditEndpoint(request, env).catch((e) => new Response("Service unavailable", { status: 500 }));
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/backup") return backupEndpoint(request, env).catch((e) => new Response("Service unavailable", { status: 500 }));
     if (request.method === "GET") {
       const page = await miniApp(request, env).catch(() => new Response("error", { status: 500 }));
       if (page) return page;
