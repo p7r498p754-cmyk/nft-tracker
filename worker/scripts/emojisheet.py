@@ -1,17 +1,24 @@
 # Read-only helper: downloads the thumbnails of the two emoji sets and draws numbered contact sheets (to look at the pictures).
-import os, json, io, urllib.request
+import os, json, io, time, urllib.request
 from PIL import Image, ImageDraw
 tok = os.environ["TELEGRAM_BOT_TOKEN"]
+def retry(fn):
+    for i in range(6):
+        try: return fn()
+        except Exception:
+            if i == 5: raise
+            time.sleep(3 * (i + 1))
 def call(m, **kw):
     q = "&".join(f"{k}={v}" for k, v in kw.items())
-    return json.load(urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/{m}?{q}"))["result"]
+    return retry(lambda: json.load(urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/{m}?{q}")))["result"]
 os.makedirs("sheets", exist_ok=True)
 for name in ["gifts_emoji_by_gifts_changes_bot", "st_icons_v2c_by_salesbot"]:
     st = call("getStickerSet", name=name)["stickers"]
     thumbs = []
     for s in st:
         t = s.get("thumbnail") or s.get("thumb")
-        data = urllib.request.urlopen(f"https://api.telegram.org/file/bot{tok}/" + call("getFile", file_id=t["file_id"])["file_path"]).read()
+        path = call("getFile", file_id=t["file_id"])["file_path"]
+        data = retry(lambda: urllib.request.urlopen(f"https://api.telegram.org/file/bot{tok}/" + path).read())
         thumbs.append(Image.open(io.BytesIO(data)).convert("RGBA"))
     per, cols, cell = 40, 8, 130
     for part in range(0, len(thumbs), per):
