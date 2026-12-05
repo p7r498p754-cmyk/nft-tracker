@@ -1,0 +1,26 @@
+name: emojimap
+# Manual: builds gift_emoji_map.json from @GiftChanges' data, verifies every id against the sticker set, pushes it to the side branch emoji-map.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node worker/scripts/emojimap.mjs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      - name: Publish to a side branch
+        run: |
+          git config user.name "emojimap"; git config user.email "emojimap@users.noreply.github.com"
+          git checkout --orphan emoji-map
+          git rm -rf . >/dev/null 2>&1 || true
+          git add -f out
+          git commit -qm "gift emoji map"
+          git push -f origin emoji-map
