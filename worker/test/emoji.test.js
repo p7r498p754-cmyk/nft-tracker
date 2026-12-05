@@ -88,3 +88,12 @@ test("a keyboard with button icons rejected by Telegram is resent without icons"
   const last = net.tgCalls.at(-1).payload.reply_markup.inline_keyboard[0][0];
   assert.deepEqual(last, { text: "A", callback_data: "a" });
 });
+
+test("a cached answer made for an older confirmed list is not reused", async () => {
+  const { kvSetJson } = await import("../src/db.js");
+  const env = makeEnv(); const net = mockNetwork({ emoji: true });
+  await kvSetJson(env, "emoji_map", { at: Date.now(), ok: true, star: "1", gifts: {} });   // old format, no signature
+  const m = await emojiMap(env);
+  assert.equal(m.star, "9001");
+  assert.equal(net.tgCalls.filter((c) => c.method === "getStickerSet").length, 2);
+});

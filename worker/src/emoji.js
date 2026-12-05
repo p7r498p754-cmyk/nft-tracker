@@ -80,15 +80,18 @@ export const CONFIRMED = {
   },
 };
 
+// Cache signature: changes whenever the confirmed list changes, so an older cached answer is never reused for a new list.
+const SIG = JSON.stringify(CONFIRMED);
+const fresh = (m, now) => m && m.sig === SIG && now - m.at < (m.ok ? TTL : RETRY);
 const TTL = 7 * 86400e3, RETRY = 3600e3;
 let mem = null;
 
 // -> { star?: id, gifts: { name: id } }, resolved from Telegram and cached (memory + kv); a failed lookup is remembered for an hour.
 export async function emojiMap(env, now = Date.now()) {
-  if (mem && now - mem.at < (mem.ok ? TTL : RETRY)) return mem;
+  if (fresh(mem, now)) return mem;
   const saved = await kvJson(env, "emoji_map", null);
-  if (saved && now - saved.at < (saved.ok ? TTL : RETRY)) return (mem = saved);
-  const out = { at: now, ok: false, star: null, gram: null, gifts: {} };
+  if (fresh(saved, now)) return (mem = saved);
+  const out = { at: now, sig: SIG, ok: false, star: null, gram: null, gifts: {} };
   try {
     const sets = {};
     for (const name of [GIFT_SET, CURRENCY_SET]) {
