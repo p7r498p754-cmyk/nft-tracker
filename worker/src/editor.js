@@ -3,6 +3,7 @@ import { allowance, usableFilters } from "./plans.js";
 import { kvSet, kvJson, kvSetJson } from "./db.js";
 import { esc } from "./telegram.js";
 import { MARKETS } from "./card.js";
+import { emojiMap, giftIconId } from "./emoji.js";
 import bundled from "./catalog.json" with { type: "json" };
 
 export const MAX_FILTERS = 20;
@@ -298,9 +299,13 @@ async function picker(env, kind, page, values = null, query = "") {
   const current = norm(d[field]);
   const kb = [[{ text: mark(!d[field], kind === "nft" || kind === "mdl" ? "Любая" : "Любой"), callback_data: `wf:pick:${kind}:-1` },
                { text: "🔎 Поиск", callback_data: `wf:find:${kind}` }]];
+  const icons = kind === "nft" ? await emojiMap(env).catch(() => null) : null;     // custom emoji left of the name (confirmed ones only)
   for (let i = 0; i < chunk.length; i += 2) {
-    kb.push(chunk.slice(i, i + 2).map((v, j) => ({
-      text: mark(norm(v) === current, v.slice(0, 28)), callback_data: `wf:pick:${kind}:${page * PAGE + i + j}` })));
+    kb.push(chunk.slice(i, i + 2).map((v, j) => {
+      const icon = giftIconId(icons, v);
+      return { text: mark(norm(v) === current, v.slice(0, 28)), callback_data: `wf:pick:${kind}:${page * PAGE + i + j}`,
+        ...(icon ? { icon_custom_emoji_id: icon } : {}) };
+    }));
   }
   const nav = [];
   if (page > 0) nav.push({ text: "◀️", callback_data: `wf:list:${kind}:${page - 1}` });
