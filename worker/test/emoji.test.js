@@ -9,7 +9,7 @@ const ev = { name: "Snoop Dogg", number: 5, price: 100, market: "portals", id: "
 const rates = { gram_rub: 10, star_rub: 2 };
 
 test("confirmed gift and Stars get custom emoji; ids come from getStickerSet and are cached", async () => {
-  const env = makeEnv(); const net = mockNetwork();
+  const env = makeEnv(); const net = mockNetwork({ emoji: true });
   const m = await emojiMap(env);
   assert.equal(m.gifts["Snoop Dogg"], "7001");
   assert.equal(m.star, "9001");
@@ -19,7 +19,7 @@ test("confirmed gift and Stars get custom emoji; ids come from getStickerSet and
   assert.equal(net.tgCalls.filter((c) => c.method === "getStickerSet").length, 2);
   const t = cardText(ev, { rates, emoji: m });
   assert.match(t, /<tg-emoji emoji-id="7001">🎁<\/tg-emoji> <b>Snoop Dogg<\/b> #5/);
-  assert.match(t, /<b>100 GRAM<\/b> \(≈500 <tg-emoji emoji-id="9001">⭐<\/tg-emoji>\)/);
+  assert.match(t, /<b>100 <tg-emoji emoji-id="9002">💎<\/tg-emoji> GRAM<\/b> \(≈500 <tg-emoji emoji-id="9001">⭐<\/tg-emoji>\)/);
 });
 
 test("unconfirmed gift or unavailable sets give ordinary emoji", async () => {
@@ -32,7 +32,7 @@ test("unconfirmed gift or unavailable sets give ordinary emoji", async () => {
 });
 
 test("if Telegram rejects custom emoji the card is resent with ordinary emoji", async () => {
-  const env = makeEnv(); const net = mockNetwork();
+  const env = makeEnv(); const net = mockNetwork({ emoji: true });
   const text = cardText(ev, { rates, emoji: await emojiMap(env) });
   let n = 0;
   const orig = globalThis.fetch;

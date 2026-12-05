@@ -8,8 +8,9 @@ export const GIFT_SET = "gifts_emoji_by_gifts_changes_bot";
 export const CURRENCY_SET = "st_icons_v2c_by_salesbot";
 
 // Confirmed by sight: the sticker image is exactly this gift (or, for Stars, the only star in the currency set).
-// GRAM is NOT listed: the currency set has two different 💎 and neither is confirmed as the GRAM icon.
+// GRAM: the set has two 💎; the blue round coin (the one used for the currency) is taken as the GRAM icon on the owner's request.
 export const CONFIRMED = {
+  gram: { set: CURRENCY_SET, unique: "AgADpiEAAiAgiFM" },
   star: { set: CURRENCY_SET, unique: "AgADayEAAkkpiVM" },
   gifts: {
     "Snoop Dogg": { set: GIFT_SET, unique: "AgADMnsAAjWTcEs" },
@@ -26,7 +27,7 @@ export async function emojiMap(env, now = Date.now()) {
   if (mem && now - mem.at < (mem.ok ? TTL : RETRY)) return mem;
   const saved = await kvJson(env, "emoji_map", null);
   if (saved && now - saved.at < (saved.ok ? TTL : RETRY)) return (mem = saved);
-  const out = { at: now, ok: false, star: null, gifts: {} };
+  const out = { at: now, ok: false, star: null, gram: null, gifts: {} };
   try {
     const sets = {};
     for (const name of [GIFT_SET, CURRENCY_SET]) {
@@ -35,6 +36,7 @@ export async function emojiMap(env, now = Date.now()) {
       sets[name] = new Map((s.stickers ?? []).filter((x) => x.custom_emoji_id).map((x) => [x.file_unique_id, String(x.custom_emoji_id)]));
     }
     out.star = sets[CURRENCY_SET].get(CONFIRMED.star.unique) ?? null;
+    out.gram = sets[CURRENCY_SET].get(CONFIRMED.gram.unique) ?? null;
     for (const [n, c] of Object.entries(CONFIRMED.gifts)) { const id = sets[c.set].get(c.unique); if (id) out.gifts[n] = id; }
     out.ok = true;
   } catch { /* ordinary emoji will be used */ }
@@ -46,6 +48,7 @@ export const resetEmojiCache = () => { mem = null; };
 
 const tag = (id, fallback) => (id && /^\d+$/.test(id) ? `<tg-emoji emoji-id="${id}">${fallback}</tg-emoji>` : fallback);
 export const giftIcon = (map, name) => tag(map?.gifts?.[name], "🎁");
+export const gramIcon = (map) => tag(map?.gram, "💎");
 export const starIcon = (map) => tag(map?.star, "⭐");
 // Ordinary-emoji version of a message (used when Telegram refuses custom emoji).
 export const stripEmoji = (text) => String(text).replace(/<tg-emoji emoji-id="\d+">([^<]*)<\/tg-emoji>/g, "$1");

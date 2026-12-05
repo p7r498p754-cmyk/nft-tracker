@@ -2,7 +2,7 @@
 import { kvGet, kvJson } from "./db.js";
 import { estimate } from "./valuation.js";
 import { esc, send, sendPreview } from "./telegram.js";
-import { emojiMap, giftIcon, starIcon } from "./emoji.js";
+import { emojiMap, giftIcon, gramIcon, starIcon } from "./emoji.js";
 
 export const MARKETS = { portals: "Portals", fragment: "Fragment", any: "Все маркеты", telegram: "Telegram Маркет" };
 export const UNITS = { portals: "GRAM", fragment: "TON" };
@@ -40,7 +40,8 @@ const diff = (value, base) => {
 
 // ctx: { rates, floor, estimate, now }
 export function cardText(ev, ctx = {}) {
-  const unit = UNITS[ev.market] ?? "GRAM";
+  const base = UNITS[ev.market] ?? "GRAM";
+  const unit = base === "GRAM" && ctx.emoji?.gram ? `${gramIcon(ctx.emoji)} GRAM` : base;
   const st = stars(ev.price, ctx.rates);
   const r = ev.rarity ?? {};
   const attr = (icon, label, value, rar) => `${icon} ${label}: <b>${esc(value || "—")}</b>${rar ? ` · ${rar}%` : ""}`;

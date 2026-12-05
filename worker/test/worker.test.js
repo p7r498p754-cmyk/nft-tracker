@@ -35,7 +35,7 @@ test("card shows the approximate price in Stars when rates are known", async () 
   await kvSetJson(env, "rates", { gram_rub: 80, star_rub: 1.6 });          // 50 stars per GRAM
   await watch.add(env, "Plush Pepe");
   await runScan(env);
-  assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /<b>125 GRAM<\/b> \(≈6 250 (?:<tg-emoji emoji-id="9001">)?⭐(?:<\/tg-emoji>)?\)/);
+  assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /<b>125 (?:<tg-emoji emoji-id="9002">💎<\/tg-emoji> )?GRAM<\/b> \(≈6 250 (?:<tg-emoji emoji-id="9001">)?⭐(?:<\/tg-emoji>)?\)/);
 });
 
 test("StarPrice rates are stored by the scan", async () => {
