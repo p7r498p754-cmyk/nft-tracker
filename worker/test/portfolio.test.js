@@ -226,3 +226,12 @@ test("fallbacks are labelled: 2 model sales -> low confidence, collection-only -
   assert.equal(c.tier, "collection"); assert.equal(c.confidence, "low"); assert.ok(c.value > 20 && c.value < 27);
   assert.equal(appraise(g, [], NOW, [row(1, 1), row(2, 2)]).value, null);
 });
+
+test("private database errors stay out of Mini App responses", async () => {
+  const env = makeEnv();
+  assert.equal((await get(env, OWNER, "/api/nft/status"))[0], 200);
+  env.DB.prepare = () => { throw new Error("private database details"); };
+  const [status, body] = await get(env, OWNER, "/api/nft/status");
+  assert.equal(status, 500);
+  assert.doesNotMatch(body.error, /private database details/);
+});
