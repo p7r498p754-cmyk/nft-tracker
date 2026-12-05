@@ -13,6 +13,12 @@ export const CONFIRMED = {
   gram: { set: CURRENCY_SET, unique: "AgADpiEAAiAgiFM" },
   star: { set: CURRENCY_SET, unique: "AgADayEAAkkpiVM" },
   gifts: {
+    "Ice Cream": { set: GIFT_SET, unique: "AgADz3sAAhTm4Ek" },
+    "Electric Skull": { set: GIFT_SET, unique: "AgADzGIAAtx_SUk" },
+    "Chill Flame": { set: GIFT_SET, unique: "AgADdX4AAsrVQEs" },
+    "Algorithm Cup": { set: GIFT_SET, unique: "AgADx5wAAjoL-Us" },
+    "Crystal Ball": { set: GIFT_SET, unique: "AgADT18AAp0XSEk" },
+    "Intelligence Cup": { set: GIFT_SET, unique: "AgADrMUAAj466Us" },
     "Snake Box": { set: GIFT_SET, unique: "AgAD_2UAArsWmUs" },
     "Rare Bird": { set: GIFT_SET, unique: "AgADVH0AAkSzQUs" },
     "Magic Potion": { set: GIFT_SET, unique: "AgADG1UAAqk7UUk" },
