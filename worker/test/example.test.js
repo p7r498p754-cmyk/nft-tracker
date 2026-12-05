@@ -60,7 +60,7 @@ test("example shows Stars when rates are known", async () => {
   await kvSetJson(env, "rates", { gram_rub: 80, star_rub: 1.6 });
   const net = mockNetwork({ listings: [snake({ price: "10" })] });
   await handleUpdate(env, message("/example Pet Snake"), NOW);
-  assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /<b>10 GRAM<\/b> \(≈500 ⭐\)/);
+  assert.match(net.tgCalls.find((c) => c.method === "sendMessage" && c.payload.link_preview_options).payload.text, /<b>10 GRAM<\/b> \(≈500 (?:<tg-emoji emoji-id="9001">)?⭐(?:<\/tg-emoji>)?\)/);
 });
 
 const urlOf = (net) => net.tgCalls.filter((c) => c.method === "sendMessage" && c.payload.reply_markup).at(-1).payload.reply_markup.inline_keyboard[0][0].url;

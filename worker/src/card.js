@@ -2,6 +2,7 @@
 import { kvGet, kvJson } from "./db.js";
 import { estimate } from "./valuation.js";
 import { esc, send, sendPreview } from "./telegram.js";
+import { emojiMap, giftIcon, starIcon } from "./emoji.js";
 
 export const MARKETS = { portals: "Portals", fragment: "Fragment", any: "Все маркеты", telegram: "Telegram Маркет" };
 export const UNITS = { portals: "GRAM", fragment: "TON" };
@@ -45,8 +46,8 @@ export function cardText(ev, ctx = {}) {
   const attr = (icon, label, value, rar) => `${icon} ${label}: <b>${esc(value || "—")}</b>${rar ? ` · ${rar}%` : ""}`;
   const lines = [
     "🎯 <b>Подарок найден</b>",
-    `<b>${esc(ev.name)}</b>${ev.number ? ` #${esc(ev.number)}` : ""}`,
-    `💰 <b>${price(ev.price)} ${unit}</b>${st ? ` (≈${grouped(st)} ⭐)` : ""}`,
+    `${giftIcon(ctx.emoji, ev.name)} <b>${esc(ev.name)}</b>${ev.number ? ` #${esc(ev.number)}` : ""}`,
+    `💰 <b>${price(ev.price)} ${unit}</b>${st ? ` (≈${grouped(st)} ${starIcon(ctx.emoji)})` : ""}`,
     "",
     attr("🎨", "Фон", ev.backdrop, r.backdrop),
     attr("🧩", "Модель", ev.model, r.model),
@@ -105,7 +106,7 @@ export const cardKeyboard = (ev, template = DEFAULT_LINK) => [
 // Context shown on the card: exchange rates, collection floor and an estimate from recorded sales.
 export async function context(env, ev, now, salesRows = null) {
   const [rates, floors] = await Promise.all([kvJson(env, "rates", null), kvJson(env, "floors", null)]);
-  const ctx = { rates, now, floor: floors?.map?.[shortName(ev.name)] ?? null, estimate: null };
+  const ctx = { rates, now, floor: floors?.map?.[shortName(ev.name)] ?? null, estimate: null, emoji: await emojiMap(env, now).catch(() => null) };
   try {
     // The estimate needs sales of the same collection AND model (both tiers); callers that already loaded them pass them in.
     const rows = salesRows ?? (ev.model ? (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE name=? AND model=? AND at>? LIMIT 600")

@@ -1,3 +1,4 @@
+import { resetEmojiCache } from "../src/emoji.js";
 import { resetCooldowns } from "../src/marketdata.js";
 import { DatabaseSync } from "node:sqlite";
 import { SCHEMA } from "../src/schema.js";
@@ -31,6 +32,7 @@ export function makeDB({ empty = false } = {}) {
 export const OWNER = 777;
 export const NOW = Date.parse("2026-11-30T12:00:00Z");
 export const makeEnv = (extra = {}) => {
+  resetEmojiCache();
   resetCooldowns();                       // an exchange paused by an earlier test must not hide this test's mock
   const env = {
     DB: makeDB({ empty: extra.emptyDB }), CATALOG: { collections: [], allBackdrops: [], backdropsBy: {}, symbols: {}, models: {} },
@@ -72,6 +74,11 @@ export function mockNetwork({ listings = [], purchases = [], listed = null, tgFa
         : JSON.parse(init.body ?? "{}");
       net.tgCalls.push({ method, payload });
       if (tgFail[method]) return json({ ok: false, description: tgFail[method].description }, tgFail[method].code);
+      if (method === "getStickerSet") {
+        const st = (u, i) => ({ custom_emoji_id: String(i), file_unique_id: u });
+        return json({ ok: true, result: { sticker_type: "custom_emoji", stickers: payload.name.startsWith("gifts_")
+          ? [st("zzz", 1), st("AgADMnsAAjWTcEs", 7001), st("AgAD32wAAifweUs", 7002)] : [st("AgADayEAAkkpiVM", 9001)] } });
+      }
       if (method === "sendSticker") return json({ ok: true, result: { message_id: 9, sticker: { file_id: "FILE_" + (net.tgCalls.length) } } });
       return json({ ok: true, result: true });
     }

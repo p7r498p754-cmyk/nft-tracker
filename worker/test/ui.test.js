@@ -9,7 +9,7 @@ import { cardText, nftUrl } from "../src/card.js";
 
 const runScan = async (env, now = NOW) => scan(env, now, await fastPortals(env));
 const FRAG_PHOTO = "https://nft.fragment.com/gift/plushpepe-42.medium.jpg";
-const methods = (net) => net.tgCalls.map((c) => c.method).filter((m) => m !== "answerCallbackQuery");
+const methods = (net) => net.tgCalls.map((c) => c.method).filter((m) => m !== "answerCallbackQuery" && m !== "getStickerSet");
 const lastText = (net) => net.tgCalls.filter((c) => ["sendMessage", "editMessageText"].includes(c.method)).at(-1).payload.text;
 
 // ---- Telegram gift card (preview) ------------------------------------------------------------
@@ -19,7 +19,7 @@ test("an alert is ONE message with Telegram's gift card attached above the text"
   await watch.add(env, "Pet Snake");
   assert.equal((await runScan(env)).sent, 1);
   assert.deepEqual(methods(net), ["sendMessage"]);                       // no separate sticker or photo
-  const p = net.tgCalls[0].payload;
+  const p = net.tgCalls.find((c) => c.method === "sendMessage").payload;
   assert.deepEqual(p.link_preview_options, { url: "https://t.me/nft/PetSnake-157702", show_above_text: true, prefer_large_media: true });
   assert.match(p.text, /Подарок найден/);
   assert.equal(p.reply_markup.inline_keyboard[0][0].text, "Открыть на Portals ↗");
@@ -31,7 +31,7 @@ test("without a gift number, or if Telegram refuses the link, the card still arr
   let net = mockNetwork({ listings: [action({ number: "" })] });
   await watch.add(env, "Plush Pepe");
   assert.equal((await runScan(env)).sent, 1);
-  assert.equal(net.tgCalls[0].payload.link_preview_options.is_disabled, true);        // plain text, previews off
+  assert.equal(net.tgCalls.find((c) => c.method === "sendMessage").payload.link_preview_options.is_disabled, true);        // plain text, previews off
 
   env = makeEnv();
   net = mockNetwork({ listings: [action({ number: 7 })], tgFail: { sendMessage: { code: 400, description: "bad link" } } });
