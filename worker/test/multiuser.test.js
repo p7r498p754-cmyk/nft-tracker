@@ -343,7 +343,7 @@ test("coin chart: Binance candles in rubles, cached, falls back to the next exch
   let r = await get("s=BTC&p=1d");
   const d = await r.json();
   assert.equal(d.cur, "RUB");
-  assert.deepEqual(d.pts, [[1000, 800], [2000, 1000]]);          // closing price × the dollar rate
+  assert.deepEqual(d.pts, [[1000, 800, 80, 160, 40], [2000, 1000, 80, 160, 40]]);          // close, open, high, low × the dollar rate
   assert.ok(urls[0].includes("symbol=BTCUSDT") && urls[0].includes("interval=15m"));
   await get("s=BTC&p=1d", NOW + 30e3);
   assert.equal(calls, 1);                                         // second view comes from the cache

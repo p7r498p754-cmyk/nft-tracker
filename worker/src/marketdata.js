@@ -52,44 +52,51 @@ export const exchangeCoins = [
   },
 ];
 
-// ---- candles for the chart: [[ms, close], ...] oldest first ----
+// ---- candles for the chart: [[ms, close, open, high, low], ...] oldest first (older code reads only the first two) ----
 export const COIN_PERIODS = {             // candle size and count per period; ttl in seconds
   "1d": { ms: 900e3, count: 96, ttl: 120, bn: "15m", okx: "15m", kc: "15min" , gt: "15m", mx: "15m", by: "15" },
   "7d": { ms: 3600e3, count: 168, ttl: 600, bn: "1h", okx: "1H", kc: "1hour" , gt: "1h", mx: "60m", by: "60" },
   "1m": { ms: 4 * 3600e3, count: 180, ttl: 1800, bn: "4h", okx: "4H", kc: "4hour" , gt: "4h", mx: "4h", by: "240" },
   "1y": { ms: 86400e3, count: 300, ttl: 3600, bn: "1d", okx: "1D", kc: "1day" , gt: "1d", mx: "1d", by: "D" },
   all: { ms: 7 * 86400e3, count: 300, ttl: 6 * 3600, bn: "1w", okx: "1W", kc: "1week" , gt: "7d", mx: "1W", by: "W" },
+  // candle sizes of the chart's timeframe row (like a trading app): 1 min … 1 day
+  t1: { ms: 60e3, count: 90, ttl: 30, bn: "1m", okx: "1m", kc: "1min", gt: "1m", mx: "1m", by: "1" },
+  t5: { ms: 300e3, count: 90, ttl: 60, bn: "5m", okx: "5m", kc: "5min", gt: "5m", mx: "5m", by: "5" },
+  t15: { ms: 900e3, count: 90, ttl: 120, bn: "15m", okx: "15m", kc: "15min", gt: "15m", mx: "15m", by: "15" },
+  t60: { ms: 3600e3, count: 90, ttl: 300, bn: "1h", okx: "1H", kc: "1hour", gt: "1h", mx: "60m", by: "60" },
+  t240: { ms: 4 * 3600e3, count: 90, ttl: 900, bn: "4h", okx: "4H", kc: "4hour", gt: "4h", mx: "4h", by: "240" },
+  t1440: { ms: 86400e3, count: 90, ttl: 1800, bn: "1d", okx: "1D", kc: "1day", gt: "1d", mx: "1d", by: "D" },
 };
 const ascending = (pts) => pts.filter((p) => p[0] > 0 && p[1] > 0).sort((a, b) => a[0] - b[0]);
 export const candleSources = [
   async (sym, c) => {
     const d = await get(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}USDT&interval=${c.bn}&limit=${c.count}`, "Binance");
     if (!Array.isArray(d)) throw new Error("Binance: ответ не список");
-    return ascending(d.map((k) => [Number(k[0]), Number(k[4])]));
+    return ascending(d.map((k) => [Number(k[0]), Number(k[4]), Number(k[1]), Number(k[2]), Number(k[3])]));
   },
   async (sym, c) => {
     const d = await get(`https://www.okx.com/api/v5/market/candles?instId=${sym}-USDT&bar=${c.okx}&limit=${c.count}`, "OKX");
     if (!Array.isArray(d?.data)) throw new Error("OKX: " + String(d?.msg ?? "нет данных").slice(0, 60));
-    return ascending(d.data.map((k) => [Number(k[0]), Number(k[4])]));
+    return ascending(d.data.map((k) => [Number(k[0]), Number(k[4]), Number(k[1]), Number(k[2]), Number(k[3])]));
   },
   async (sym, c, now) => {
     const d = await get(`https://api.kucoin.com/api/v1/market/candles?type=${c.kc}&symbol=${sym}-USDT&startAt=${Math.floor((now - c.ms * c.count) / 1000)}&endAt=${Math.floor(now / 1000)}`, "KuCoin");
     if (!Array.isArray(d?.data)) throw new Error("KuCoin: " + String(d?.msg ?? "нет данных").slice(0, 60));
-    return ascending(d.data.map((k) => [Number(k[0]) * 1000, Number(k[2])]));
+    return ascending(d.data.map((k) => [Number(k[0]) * 1000, Number(k[2]), Number(k[1]), Number(k[3]), Number(k[4])]));
   },
   async (sym, c) => {
     const d = await get(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${sym}_USDT&interval=${c.gt}&limit=${c.count}`, "Gate.io");
     if (!Array.isArray(d)) throw new Error("Gate.io: нет данных");
-    return ascending(d.map((k) => [Number(k[0]) * 1000, Number(k[2])]));
+    return ascending(d.map((k) => [Number(k[0]) * 1000, Number(k[2]), Number(k[5]), Number(k[3]), Number(k[4])]));
   },
   async (sym, c) => {
     const d = await get(`https://api.mexc.com/api/v3/klines?symbol=${sym}USDT&interval=${c.mx}&limit=${c.count}`, "MEXC");
     if (!Array.isArray(d)) throw new Error("MEXC: нет данных");
-    return ascending(d.map((k) => [Number(k[0]), Number(k[4])]));
+    return ascending(d.map((k) => [Number(k[0]), Number(k[4]), Number(k[1]), Number(k[2]), Number(k[3])]));
   },
   async (sym, c) => {
     const d = await get(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${sym}USDT&interval=${c.by}&limit=${c.count}`, "Bybit");
     if (!Array.isArray(d?.result?.list)) throw new Error("Bybit: нет данных");
-    return ascending(d.result.list.map((k) => [Number(k[0]), Number(k[4])]));
+    return ascending(d.result.list.map((k) => [Number(k[0]), Number(k[4]), Number(k[1]), Number(k[2]), Number(k[3])]));
   },
 ];

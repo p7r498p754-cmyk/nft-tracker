@@ -185,7 +185,7 @@ async function api(url, env, now, uid = 0, request = null) {
       if (!(rt?.gram_rub > 0 && rt?.star_rub > 0) || !k) return json({ error: "курс Stars недоступен" }, 404);
       f = k * rt.star_rub / rt.gram_rub;
     }
-    return json({ cur: k ? "RUB" : "USD", pts: r.pts.map(([t, v]) => [t, v * f]), est: sym === "STARS" });
+    return json({ cur: k ? "RUB" : "USD", pts: r.pts.map(([t, ...v]) => [t, ...v.map((x) => x * f)]), est: sym === "STARS" });
   }
   if (url.pathname === "/api/attrs") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
