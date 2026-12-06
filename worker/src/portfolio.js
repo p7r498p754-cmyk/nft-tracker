@@ -3,7 +3,7 @@
 import { kvJson, kvGet, kvSet, kvSetJson, getUser, forUser } from "./db.js";
 import { shortName } from "./card.js";
 import { parseAttributes } from "./fragment.js";
-import { since as salesSince } from "./salesparts.js";
+import { since as salesSince, unionAll } from "./salesparts.js";
 import { planOf } from "./plans.js";
 import { enqueue } from "./outbox.js";
 
@@ -161,7 +161,7 @@ export async function giftSales(env, name, number, now) {
   const parts = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'sd\\_%' ESCAPE '\\' AND sql LIKE '%serial%'").all()).results
     .map((r) => r.name).filter((n) => /^sd_([0-9]+|base)$/.test(n));
   if (!parts.length) return [];
-  const sql = parts.map((p) => `SELECT at, price FROM ${p} WHERE name=?1 AND serial=?2 AND price>0`).join(" UNION ALL ") + " ORDER BY at DESC LIMIT 50";
+  const sql = unionAll(parts.map((p) => `SELECT at, price FROM ${p} WHERE name=?1 AND serial=?2 AND price>0`), "at, price") + " ORDER BY at DESC LIMIT 50";
   return (await env.DB.prepare(sql).bind(name, String(number)).all()).results;
 }
 
