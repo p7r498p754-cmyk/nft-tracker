@@ -86,3 +86,12 @@ test("the layout is rebuilt only when the set of tables changes", async () => {
   await layout(env, NOW);
   assert.equal(env.DB.meter.calls - before - first, 1);                                    // unchanged layout: one read, no writes
 });
+
+test("a `sales` view D1 refuses (too many terms) is dropped and rebuilt on the next start", async () => {
+  const env = makeEnv({});
+  const real = env.DB.batch.bind(env.DB); let failed = false;
+  env.DB.batch = async (s) => { if (!failed) { failed = true; throw new Error("D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR"); } return real(s); };
+  await ensureSchema(env);
+  assert.ok(failed);
+  assert.equal(await count(env), 0);                              // the view exists again and is readable
+});
