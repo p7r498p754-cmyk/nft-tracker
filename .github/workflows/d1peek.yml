@@ -1,0 +1,26 @@
+name: d1peek
+# Manual, read-only: counts of day-tables and the largest UNION that D1 accepts (numbers only).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  peek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          q() { npx --yes wrangler@4.20.0 d1 execute DB --remote --json --command "$1" 2>&1 | sed 's/[A-Za-z0-9_-]\{40,\}/***/g' | head -c 1500; echo; }
+          echo "== day tables"; q "SELECT count(*) AS n, min(name) AS lo, max(name) AS hi FROM sqlite_master WHERE type='table' AND name LIKE 'sd\\_%' ESCAPE '\\'"
+          echo "== view terms"; q "SELECT length(sql)-length(replace(sql,'UNION ALL',''))>0 AS has, (length(sql)-length(replace(sql,'UNION ALL','')))/9 AS terms FROM sqlite_master WHERE name='sales'"
+          for n in 5 10 20 30 50; do s="SELECT 1"; for i in $(seq 2 $n); do s="$s UNION ALL SELECT 1"; done; echo "union $n:"; q "$s" | grep -o 'too many terms\|"success": *true' | head -1; done
