@@ -23,14 +23,16 @@ async function tables(env) {
 }
 const numeric = (name) => { const n = Number(name.slice(3)); return Number.isInteger(n) ? n : null; };
 
-function viewStatements(env, parts, old) {
+// D1 refuses a compound SELECT with too many terms (a view over ~20 tables failed on the day it got one more), so the view never lists more than
+// KEEP_DAYS day-tables: older days are folded into sd_base (rows kept) and their tables dropped.
+export const KEEP_DAYS = 15;
+const viewCreate = (env, parts, old) => {
   const all = [...(old ? ["sales_old"] : []), ...parts.sort()];
   return [
-    env.DB.prepare("DROP VIEW IF EXISTS sales"),
     env.DB.prepare(`CREATE VIEW sales AS ${all.map(select).join(" UNION ALL ")}`),
     env.DB.prepare(`CREATE TRIGGER sales_ins INSTEAD OF INSERT ON sales BEGIN INSERT OR IGNORE INTO sd_base(${COLS}) VALUES (NEW.sale_key,NEW.gift_id,NEW.name,NEW.model,NEW.backdrop,NEW.symbol,NEW.price,NEW.at); END`),
   ];
-}
+};
 
 // Makes sure the layout exists and the view lists exactly the existing day-tables. Cheap when nothing changed (one read).
 // `drop`: day-tables to remove; `dropOld`: also remove sales_old.
@@ -43,16 +45,20 @@ export async function layout(env, now = Date.now(), { drop = [], dropOld = false
   const want = new Set(t.parts.filter((p) => !drop.includes(p)));
   want.add("sd_base"); want.add(partName(dayNo(now)));
   for (const a of add) want.add(a);
+  const floor = dayNo(now) - (KEEP_DAYS - 1);
+  const stale = [...want].filter((p) => { const n = numeric(p); return n !== null && n < floor && t.parts.includes(p); });
+  for (const p of stale) want.delete(p);
   const keepOld = t.old && !dropOld;
   const creates = [], drops = [];
   for (const p of want) if (!t.parts.includes(p)) creates.push(env.DB.prepare(DDL(p)));
   const inView = new Set([...t.viewSql.matchAll(/FROM (\w+)/g)].map((m) => m[1]));
   const same = t.salesType === "view" && inView.size === want.size + (keepOld ? 1 : 0) && [...want].every((p) => inView.has(p)) && inView.has("sales_old") === keepOld;
-  const view = same ? [] : viewStatements(env, [...want], keepOld);
-  for (const p of drop) if (t.parts.includes(p) && p !== "sd_base") drops.push(env.DB.prepare(`DROP TABLE IF EXISTS ${p}`));
+  const merges = stale.map((p) => env.DB.prepare(`INSERT OR IGNORE INTO sd_base(${COLS}) SELECT ${COLS} FROM ${p}`));
+  for (const p of [...drop, ...stale]) if (t.parts.includes(p) && p !== "sd_base") drops.push(env.DB.prepare(`DROP TABLE IF EXISTS ${p}`));
   if (dropOld && t.old) drops.push(env.DB.prepare("DROP TABLE IF EXISTS sales_old"));
-  // new tables first, then the view that lists them, and only then the drops (a view must not point at a missing table).
-  const stmts = [...creates, ...view, ...drops];
+  // new tables first; the old view goes before anything it lists is folded or dropped; the new view (listing only what exists) comes last.
+  const rebuild = !same || stale.length > 0 || drops.length > 0;
+  const stmts = [...creates, ...(rebuild ? [env.DB.prepare("DROP VIEW IF EXISTS sales")] : []), ...merges, ...drops, ...(rebuild ? viewCreate(env, [...want], keepOld) : [])];
   if (stmts.length) await env.DB.batch(stmts);
   return { parts: [...want], old: keepOld, outboxSql: t.outboxSql };
 }
@@ -66,7 +72,8 @@ export async function addSales(env, sold, now = Date.now()) {
   const seen = known.get(env.DB) ?? new Set(); known.set(env.DB, seen);
   const byDay = new Map();
   for (const s of sold) {
-    const d = Math.min(Math.max(dayNo(s.at), dayNo(now) - 20), dayNo(now) + 1);
+    if (dayNo(s.at) < dayNo(now) - (KEEP_DAYS - 1)) continue;          // older than the window every query reads: not stored
+    const d = Math.min(dayNo(s.at), dayNo(now) + 1);
     if (!byDay.has(d)) byDay.set(d, []);
     byDay.get(d).push(s);
   }
