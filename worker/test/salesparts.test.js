@@ -40,10 +40,22 @@ test("expiry drops whole old day-tables; recent ones stay", async () => {
   const env = makeEnv({});
   await ensureSchema(env);
   await addSales(env, [sale("a", NOW - 1000), sale("old", NOW - 16 * DAY, 99), sale("mid", NOW - 10 * DAY, 50)], NOW);
+  assert.ok(!tableNames(env).includes(`sd_${dayNo(NOW - 16 * DAY)}`));      // older than the window: never stored
   const r = await expire(env, NOW, NOW - 15 * DAY);
-  assert.equal(r.dropped, 1);
+  assert.equal(r.dropped, 0);
   assert.equal(await count(env), 2);
-  assert.ok(!tableNames(env).includes(`sd_${dayNo(NOW - 16 * DAY)}`));
+});
+
+test("the view never lists more than KEEP_DAYS day-tables: older ones are folded into sd_base with their rows", async () => {
+  const env = makeEnv({});
+  await ensureSchema(env);
+  for (let d = 24; d >= 0; d--) env.DB.raw.exec(`CREATE TABLE IF NOT EXISTS sd_${dayNo(NOW - d * DAY)} (sale_key TEXT NOT NULL, gift_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL, backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL, serial TEXT, PRIMARY KEY (name, model, at, sale_key)) WITHOUT ROWID`);
+  env.DB.raw.prepare(`INSERT INTO sd_${dayNo(NOW - 20 * DAY)} VALUES ('k','g','Toy Bear','M','B','S',5,?,NULL)`).run(NOW - 20 * DAY);
+  await layout(env, NOW);
+  const view = env.DB.raw.prepare("SELECT sql FROM sqlite_master WHERE name='sales'").get().sql;
+  assert.ok((view.match(/UNION ALL/g) ?? []).length + 1 <= 17);
+  assert.equal(await count(env), 1);                                        // the old row survived the fold
+  assert.ok(!tableNames(env).includes(`sd_${dayNo(NOW - 20 * DAY)}`));
 });
 
 test("upgrade of a live database: the old `sales` table keeps its rows, new sales use day-tables, the old table is dropped when it expires", async () => {
