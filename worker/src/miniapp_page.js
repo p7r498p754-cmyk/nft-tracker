@@ -60,7 +60,7 @@ const n=document.createElement("div");n.className="note";n.textContent="Исто
 catch(e){el.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить курсы ('+e.message+')</div>'}}
 const L={all:"Всё время","24h":"24 ч","7d":"7 дн","14d":"14 дн","30d":"30 дн","90d":"90 дн","1y":"Год"};
 const SORTS={name:"А–Я",fl:"💰 Дороже",up:"🔥 Растут",down:"📉 Падают",lots:"📦 Больше лотов"};
-let cp="t15",cm=(function(){try{return localStorage.getItem("cm")||"candle"}catch(e){return"candle"}})(),cd=null,cpts=[],cch=-1;
+let cp="t15",cm=(function(){try{return localStorage.getItem("cm")||"candle"}catch(e){return"candle"}})(),cd=null,cpts=[],craw=[],cch=-1;
 const rnum=(v,d)=>v.toLocaleString("ru",{minimumFractionDigits:d,maximumFractionDigits:d});
 const dec=v=>Math.abs(v)>=100?2:Math.abs(v)>=1?2:Math.abs(v)>=0.01?4:6;
 const rub=v=>rnum(v,dec(v))+" ₽";
@@ -77,9 +77,9 @@ c.addEventListener("touchstart",mv,{passive:true});c.addEventListener("touchmove
 loadCoin()}
 function coinBack(){try{tg.BackButton.offClick(coinBack);tg.BackButton.hide()}catch(e){}$("cview").hidden=true;$("cview").innerHTML="";cd=null;$("mode").style.display="";$("crypto").hidden=false}
 async function loadCoin(){const my=cd;const want=cp;$("cnote").textContent="";
-try{const d=await api("/api/coinchart?s="+encodeURIComponent(my.sym)+"&p="+want);if(cd!==my||cp!==want)return;cpts=d.pts;cch=-1;drawCoin();$("cnote").textContent=d.est?"Для Stars нет биржи: форма графика повторяет цену TON, масштаб по текущему курсу Stars.":my.sym==="USD"?"ЦБ РФ публикует курс один раз в рабочий день.":""}
+try{const d=await api("/api/coinchart?s="+encodeURIComponent(my.sym)+"&p="+want);if(cd!==my||cp!==want)return;craw=d.pts;cpts=craw;cch=-1;drawCoin();$("cnote").textContent=d.est?"Для Stars нет биржи: форма графика повторяет цену TON, масштаб по текущему курсу Stars.":my.sym==="USD"?"ЦБ РФ публикует курс один раз в рабочий день.":""}
 catch(e){if(cd!==my||cp!==want)return;cpts=[];drawCoin();$("cnote").textContent="График недоступен: "+e.message.replace(/^[0-9]+: /,"")}}
-function drawCoin(){const c=$("cc");if(!c)return;const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;const x=c.getContext("2d");x.scale(dpr,dpr);
+function drawCoin(){const c=$("cc");if(!c)return;if(craw.length){const full=craw.every(p=>p.length>=5);if(cm==="candle"&&full&&craw.length>28){const g=Math.ceil(craw.length/28),o=[];for(let i=0;i<craw.length;i+=g){const q=craw.slice(i,i+g);o.push([q[0][0],q[q.length-1][1],q[0][2],Math.max(...q.map(p=>p[3])),Math.min(...q.map(p=>p[4]))])}cpts=o}else cpts=craw;if(cch>=cpts.length)cch=-1}const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;const x=c.getContext("2d");x.scale(dpr,dpr);
 const hd=$("cpx"),ch=$("cchg");if(!cpts.length){ch.innerHTML="";x.fillStyle="#8a8f98";x.font="14px sans-serif";x.fillText("Нет данных",W/2-36,H/2);return}
 const first=cpts[0][1],i=cch>=0?cch:cpts.length-1,now=cpts[i][1];const diff=now-first,pc=first?diff/first*100:0,up=diff>=0;
 hd.textContent=rub(now);ch.innerHTML='<span class="pill '+(up?"up":"down")+'">'+(up?"↑ ":"↓ ")+rnum(Math.abs(pc),2)+'%</span><span class="'+(up?"up":"down")+'">'+(up?"+":"−")+rub(Math.abs(diff))+'</span><span style="color:var(--hint);font-weight:600">'+(cch>=0?dstr(cpts[i][0]):PL[cp])+"</span>";
@@ -89,7 +89,7 @@ const col=up?"#2fbf71":"#e5484d";x.font="12px sans-serif";x.textBaseline="middle
 for(let g=0;g<4;g++){const v=lo+(hi-lo)*(g+.5)/4,y=sy(v);x.strokeStyle="#ffffff14";x.lineWidth=1;x.beginPath();x.moveTo(L,y);x.lineTo(R,y);x.stroke();x.fillStyle="#8a8f98";x.textAlign="left";x.fillText(axis(v),R+8,y)}
 const grad=x.createLinearGradient(0,T,0,B);grad.addColorStop(0,col+"44");grad.addColorStop(1,col+"00");
 const ohlc=cm==="candle"&&cpts.every(p=>p.length>=5&&p[2]>0&&p[3]>0&&p[4]>0);
-if(ohlc){const w=Math.max(1.5,Math.min(14,(R-L)/cpts.length*.7));cpts.forEach((p,k)=>{const o=p[2],c2=p[1],h=p[3],l2=p[4],u=c2>=o,cc2=u?"#2fbf71":"#e5484d",X=sx(k);x.strokeStyle=cc2;x.fillStyle=cc2;x.lineWidth=1;x.beginPath();x.moveTo(X,sy(h));x.lineTo(X,sy(l2));x.stroke();const y1=sy(Math.max(o,c2)),y2=sy(Math.min(o,c2));x.fillRect(X-w/2,y1,w,Math.max(1.5,y2-y1))});
+if(ohlc){const w=Math.max(3,Math.min(22,(R-L)/cpts.length*.72));cpts.forEach((p,k)=>{const o=p[2],c2=p[1],h=p[3],l2=p[4],u=c2>=o,cc2=u?"#2fbf71":"#e5484d",X=sx(k);x.strokeStyle=cc2;x.fillStyle=cc2;x.lineWidth=1;x.beginPath();x.moveTo(X,sy(h));x.lineTo(X,sy(l2));x.stroke();const y1=sy(Math.max(o,c2)),y2=sy(Math.min(o,c2));x.fillRect(X-w/2,y1,w,Math.max(1.5,y2-y1))});
 const ly=sy(cpts[cpts.length-1][1]);x.strokeStyle=(cpts[cpts.length-1][1]>=cpts[cpts.length-1][2]?"#2fbf71":"#e5484d")+"aa";x.setLineDash([4,4]);x.beginPath();x.moveTo(L,ly);x.lineTo(R,ly);x.stroke();x.setLineDash([])}
 else{x.beginPath();cpts.forEach((p,k)=>k?x.lineTo(sx(k),sy(p[1])):x.moveTo(sx(k),sy(p[1])));x.strokeStyle=col;x.lineWidth=2;x.lineJoin="round";x.stroke();
 x.lineTo(sx(cpts.length-1),B);x.lineTo(sx(0),B);x.closePath();x.fillStyle=grad;x.fill()}
