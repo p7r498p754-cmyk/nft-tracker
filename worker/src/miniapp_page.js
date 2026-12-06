@@ -37,7 +37,7 @@ ${NFT_CSS}</style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><span id="badge" class="badge" hidden>💎 PREMIUM</span><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
 <div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
 <div id="crypto" hidden></div><div id="pview" class="pv" hidden></div><div id="nview" class="nv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
-<div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
+<div class="pers" id="gmode"></div><div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
 const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("secondary_bg_color")}catch(e){}
@@ -69,8 +69,8 @@ const dstr=t=>new Date(t).toLocaleString("ru",{day:"numeric",month:"short",hour:
 const PL={t1:"1 мин",t5:"5 мин",t15:"15 мин",t60:"1 час",t240:"4 часа",t1440:"1 день","1d":"Сегодня","7d":"За 7 дней","1m":"За месяц","1y":"За год",all:"Всё время"};
 function openCoin(r){cd=r;cp="t15";cpts=[];cch=-1;$("mode").style.display="none";$("crypto").hidden=true;const v=$("cview");v.hidden=false;
 const ic=r.emo?r.emo:r.img?'<img src="'+r.img+'" alt="" onerror="this.remove()">':r.sym.slice(0,4);
-v.innerHTML='<div class="top"><div class="big" style="background:hsl('+hue(r.sym)+',65%,50%)">'+ic+'</div></div><h2>'+r.name+' <small style="color:var(--hint);font-weight:500">'+r.sym+'</small></h2><div class="px" id="cpx">'+(r.rub?rub(r.rub):"—")+'</div><div class="chg" id="cchg"></div><div class="chart"><canvas id="cc"></canvas></div><div class="pers" id="cper"></div><div class="note" id="cnote"></div>';
-const per=$("cper");const tg2=document.createElement("button");tg2.textContent=cm==="candle"?"📈":"🕯";tg2.onclick=()=>{haptic();cm=cm==="candle"?"line":"candle";try{localStorage.setItem("cm",cm)}catch(e){}tg2.textContent=cm==="candle"?"📈":"🕯";drawCoin()};[["t1","1м"],["t5","5м"],["t15","15м"],["t60","1ч"],["t240","4ч"],["t1440","1д"],["7d","7Д"],["1m","1М"],["1y","1Г"],["all","Все"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===cp?"on":"";b.onclick=()=>{haptic();cp=k;[...per.children].forEach(x=>x.className=x===b?"on":"");loadCoin()};per.append(b)});per.append(tg2);
+v.innerHTML='<div class="top"><div class="big" style="background:hsl('+hue(r.sym)+',65%,50%)">'+ic+'</div></div><h2>'+r.name+' <small style="color:var(--hint);font-weight:500">'+r.sym+'</small></h2><div class="px" id="cpx">'+(r.rub?rub(r.rub):"—")+'</div><div class="chg" id="cchg"></div><div class="pers" id="cmode"></div><div class="chart"><canvas id="cc"></canvas></div><div class="pers" id="cper"></div><div class="note" id="cnote"></div>';
+const per=$("cper");[["t1","1м"],["t5","5м"],["t15","15м"],["t60","1ч"],["t240","4ч"],["t1440","1д"],["7d","7Д"],["1m","1М"],["1y","1Г"],["all","Все"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===cp?"on":"";b.onclick=()=>{haptic();cp=k;[...per.children].forEach(x=>x.className=x===b?"on":"");loadCoin()};per.append(b)});const cmode=$("cmode");[["line","📈 Линия"],["candle","🕯 Свечи"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===cm?"on":"";b.onclick=()=>{haptic();cm=k;try{localStorage.setItem("cm",k)}catch(e){}[...cmode.children].forEach(x=>x.className=x===b?"on":"");drawCoin()};cmode.append(b)});
 try{tg.BackButton.show();tg.BackButton.onClick(coinBack)}catch(e){}
 const c=$("cc");const mv=e=>{if(!cpts.length)return;const t=e.touches?e.touches[0]:e;const bx=c.getBoundingClientRect();const f=Math.min(1,Math.max(0,(t.clientX-bx.left-6)/(bx.width-62)));cch=Math.round(f*(cpts.length-1));drawCoin()};
 c.addEventListener("touchstart",mv,{passive:true});c.addEventListener("touchmove",mv,{passive:true});c.addEventListener("mousemove",mv);c.addEventListener("mouseleave",()=>{cch=-1;drawCoin()});c.addEventListener("touchend",()=>{cch=-1;drawCoin()});
@@ -97,6 +97,8 @@ x.fillStyle="#8a8f98";x.textBaseline="alphabetic";x.textAlign="left";x.fillText(
 if(cch>=0){x.strokeStyle="#ffffff55";x.beginPath();x.moveTo(sx(i),T);x.lineTo(sx(i),B);x.stroke();x.fillStyle=col;x.beginPath();x.arc(sx(i),sy(now),5,0,7);x.fill()}}
 const hue=s=>{let h=0;for(const ch of s)h=(h*31+ch.charCodeAt(0))%360;return h};
 const haptic=()=>{try{tg?.HapticFeedback?.selectionChanged()}catch(e){}};
+let gm=(function(){try{return localStorage.getItem("gm")||"line"}catch(e){return"line"}})();
+function gmBuild(){const el=$("gmode");if(!el)return;el.innerHTML="";[["line","📈 Линия"],["candle","🕯 Свечи"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===gm?"on":"";b.onclick=()=>{haptic();gm=k;try{localStorage.setItem("gm",k)}catch(e){}gmBuild();draw()};el.append(b)})}gmBuild();
 const av=(c,big)=>'<div class="av'+(big?" big":"")+'" style="background:linear-gradient(135deg,hsl('+hue(c.name)+',75%,58%),hsl('+(hue(c.name)+40)+',75%,45%))">'+c.name[0]+(c.img?'<img src="'+c.img+'" alt="" onerror="this.remove()">':"")+'</div>';
 const fmt=n=>n==null?"—":(Math.abs(n)>=100?Math.round(n).toLocaleString("ru"):String(Math.round(n*100)/100));
 const val=v=>cur_==="STARS"&&rate?v*rate:v;const money=v=>v==null?"—":cur_==="STARS"&&rate?fmt(v*rate)+" ⭐":fmt(v)+" GRAM";
@@ -167,7 +169,7 @@ $("stats").innerHTML="<div><small>Минимум за период</small><b>"+m
 $("note").textContent=(d.filtered?"С выбранными параметрами показаны продажи за последние "+d.days+" дн. (подробная история хранится 14 дней). ":"")+(lotsAt?"Число лотов обновлено "+new Date(lotsAt).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"})+"; «+» — лотов больше, чем удалось сосчитать. ":"")+(d.since_day?"История собирается с "+d.since_day+", поэтому длинные периоды пока короче.":"")}
 function draw(){const c=$("c"),r=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*r;c.height=H*r;const g=c.getContext("2d");g.scale(r,r);g.clearRect(0,0,W,H);
 const cs=getComputedStyle(document.body),acc=cs.getPropertyValue("--accent").trim()||"#5b8cff",fg=cs.color;g.font="11px system-ui";g.fillStyle=fg;
-const all=[...pts.map(x=>({t:x.t,v:val(x.med??x.lo)})),...fls.map(x=>({t:x.t,v:val(x.v)}))];
+const cd2=gm==="candle"&&pts.length>1&&pts.every(x=>x.o!=null&&x.c!=null&&x.h!=null&&x.l!=null);const all=[...pts.flatMap(x=>cd2?[{t:x.t,v:val(x.h)},{t:x.t,v:val(x.l)}]:[{t:x.t,v:val(x.med??x.lo)}]),...fls.map(x=>({t:x.t,v:val(x.v)}))];
 if(all.length<2){g.globalAlpha=.6;g.textAlign="center";g.fillText(all.length?"Пока одна точка: "+money((all[0].v)/(cur_==="STARS"&&rate?rate:1)):"Нет данных",W/2,H/2);return}
 const mn=Math.min(...all.map(x=>x.v)),mx=Math.max(...all.map(x=>x.v)),t0=Math.min(...all.map(x=>x.t)),t1=Math.max(...all.map(x=>x.t)),pl=8,pr=8,pt=22,pb=22;
 const X=t=>pl+(t-t0)/(t1-t0||1)*(W-pl-pr),Y=v=>H-pb-(v-mn)/(mx-mn||1)*(H-pt-pb);
@@ -176,12 +178,15 @@ const line=(arr,color,dash,fill)=>{if(arr.length<1)return;const n=Math.max(1,Mat
 const path=()=>{g.beginPath();sh.forEach((x,i)=>{i?g.lineTo(X(x.t),Y(x.v)):g.moveTo(X(x.t),Y(x.v))})};
 if(fill&&sh.length>1){const gr=g.createLinearGradient(0,pt,0,H-pb);gr.addColorStop(0,color+"66");gr.addColorStop(1,color+"00");path();g.lineTo(X(sh[sh.length-1].t),H-pb);g.lineTo(X(sh[0].t),H-pb);g.closePath();g.fillStyle=gr;g.fill()}
 path();g.setLineDash(dash);g.strokeStyle=color;g.lineWidth=2.5;g.lineJoin="round";g.stroke();g.setLineDash([]);if(sh.length===1){g.fillStyle=color;g.beginPath();g.arc(X(sh[0].t),Y(sh[0].v),4,0,7);g.fill()}};
-line(fls.map(x=>({t:x.t,v:val(x.v)})),"#ffb020",[6,4],false);line(pts.map(x=>({t:x.t,v:val(x.med??x.lo)})),acc,[],true);
+line(fls.map(x=>({t:x.t,v:val(x.v)})),"#ffb020",[6,4],false);
+if(cd2){let gap=1e18;for(let i=1;i<pts.length;i++)gap=Math.min(gap,X(pts[i].t)-X(pts[i-1].t));const bw=Math.max(3,Math.min(18,gap*.7)),n=Math.max(1,Math.ceil(pts.length*prog));
+pts.slice(0,n).forEach(p=>{const u=p.c>=p.o,col2=u?"#2fbf71":"#e5484d",x0=X(p.t);g.strokeStyle=col2;g.fillStyle=col2;g.lineWidth=1.5;g.beginPath();g.moveTo(x0,Y(val(p.h)));g.lineTo(x0,Y(val(p.l)));g.stroke();const y1=Y(val(Math.max(p.o,p.c))),y2=Y(val(Math.min(p.o,p.c)));g.fillRect(x0-bw/2,y1,bw,Math.max(2,y2-y1))})}
+else line(pts.map(x=>({t:x.t,v:val(x.med??x.lo)})),acc,[],true);
 g.fillStyle=fg;g.globalAlpha=.55;g.textAlign="left";g.fillText(fmt(mx),pl,12);g.fillText(fmt(mn),pl,H-pb-5);
 const f=t=>new Date(t).toLocaleDateString("ru",{day:"numeric",month:"short"});g.textAlign="right";g.fillText(f(t1),W-pr,H-8);g.textAlign="center";g.fillText(f(t0),pl+22,H-8);
 if(hover>=0&&hover<pts.length){const p=pts[hover],px=X(p.t),py=Y(val(p.med??p.lo));g.globalAlpha=.3;g.strokeStyle=fg;g.beginPath();g.moveTo(px,pt);g.lineTo(px,H-pb);g.stroke();g.globalAlpha=1;g.fillStyle=acc;g.beginPath();g.arc(px,py,5,0,7);g.fill();
 const fl=fls.find(x=>Math.abs(x.t-p.t)<43200000);
-$("tip").textContent=new Date(p.t).toLocaleString("ru",{day:"numeric",month:"short",hour:per==="24h"?"2-digit":undefined,minute:per==="24h"?"2-digit":undefined})+" · медиана "+money(p.med??p.lo)+(fl?" · мин. "+money(fl.v):"")+(p.n?" · "+p.n+" прод.":"")}else $("tip").textContent=""}
+$("tip").textContent=new Date(p.t).toLocaleString("ru",{day:"numeric",month:"short",hour:per==="24h"?"2-digit":undefined,minute:per==="24h"?"2-digit":undefined})+(cd2?" · откр. "+money(p.o)+" · макс. "+money(p.h)+" · мин. "+money(p.l)+" · закр. "+money(p.c):" · медиана "+money(p.med??p.lo))+(fl?" · мин. "+money(fl.v):"")+(p.n?" · "+p.n+" прод.":"")}else $("tip").textContent=""}
 const touch=e=>{const c=$("c"),b=c.getBoundingClientRect(),x=(e.touches?e.touches[0].clientX:e.clientX)-b.left;if(pts.length<2)return;
 const t=pts[0].t+(x-8)/(b.width-16)*(pts[pts.length-1].t-pts[0].t);let bi=0;pts.forEach((p,i)=>{if(Math.abs(p.t-t)<Math.abs(pts[bi].t-t))bi=i});if(bi!==hover){hover=bi;draw()}};
 ["touchstart","touchmove","mousemove"].forEach(ev=>$("c").addEventListener(ev,touch,{passive:true}));
