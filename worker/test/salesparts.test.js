@@ -95,3 +95,16 @@ test("a `sales` view D1 refuses (too many terms) is dropped and rebuilt on the n
   assert.ok(failed);
   assert.equal(await count(env), 0);                              // the view exists again and is readable
 });
+
+test("no compound SELECT in the sales view has more than 5 terms (D1 refuses longer chains)", async () => {
+  const { unionAll } = await import("../src/salesparts.js");
+  const widest = (sql) => { let best = 0; const stack = [0]; for (let i = 0; i < sql.length; i++) { if (sql[i] === "(") stack.push(0); else if (sql[i] === ")") { best = Math.max(best, stack.pop() + 1); } else if (sql.startsWith("UNION ALL", i)) stack[stack.length - 1]++; } return Math.max(best, stack[0] + 1); };
+  for (const n of [1, 4, 5, 6, 17, 40]) assert.ok(widest(unionAll(Array.from({ length: n }, (_, i) => `SELECT a FROM t${i}`), "a")) <= 5, `n=${n}`);
+  const env = makeEnv({});
+  await ensureSchema(env);
+  for (let d = 0; d < 9; d++) env.DB.raw.exec(`CREATE TABLE IF NOT EXISTS sd_${dayNo(NOW - d * DAY)} (sale_key TEXT NOT NULL, gift_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL, backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL, serial TEXT, PRIMARY KEY (name, model, at, sale_key)) WITHOUT ROWID`);
+  await layout(env, NOW);
+  const view = env.DB.raw.prepare("SELECT sql FROM sqlite_master WHERE name='sales'").get().sql;
+  assert.ok(widest(view) <= 5);
+  assert.equal(await count(env), 0);
+});

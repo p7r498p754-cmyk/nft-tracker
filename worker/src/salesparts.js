@@ -14,6 +14,19 @@ export const dayNo = (at) => Math.floor(Number(at) / DAY);
 const partName = (n) => `sd_${n}`;
 const DDL = (t) => `CREATE TABLE IF NOT EXISTS ${t} (sale_key TEXT NOT NULL, gift_id TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL,
   backdrop TEXT NOT NULL, symbol TEXT NOT NULL, price REAL NOT NULL, at INTEGER NOT NULL, serial TEXT, PRIMARY KEY (name, model, at, sale_key)) WITHOUT ROWID`;
+// D1 accepts only a handful of terms in one compound SELECT (a 6-way UNION ALL fails), so long lists are nested in groups of MAX_TERMS.
+const MAX_TERMS = 4;
+export function unionAll(items, cols) {
+  while (items.length > MAX_TERMS) {
+    const next = [];
+    for (let i = 0; i < items.length; i += MAX_TERMS) {
+      const group = items.slice(i, i + MAX_TERMS);
+      next.push(group.length === 1 ? group[0] : `SELECT ${cols} FROM (${group.join(" UNION ALL ")})`);
+    }
+    items = next;
+  }
+  return items.join(" UNION ALL ");
+}
 const select = (t) => `SELECT ${COLS} FROM ${t}`;
 
 async function tables(env) {
@@ -29,7 +42,7 @@ export const KEEP_DAYS = 15;
 const viewCreate = (env, parts, old) => {
   const all = [...(old ? ["sales_old"] : []), ...parts.sort()];
   return [
-    env.DB.prepare(`CREATE VIEW sales AS ${all.map(select).join(" UNION ALL ")}`),
+    env.DB.prepare(`CREATE VIEW sales AS ${unionAll(all.map(select), COLS)}`),
     env.DB.prepare(`CREATE TRIGGER sales_ins INSTEAD OF INSERT ON sales BEGIN INSERT OR IGNORE INTO sd_base(${COLS}) VALUES (NEW.sale_key,NEW.gift_id,NEW.name,NEW.model,NEW.backdrop,NEW.symbol,NEW.price,NEW.at); END`),
   ];
 };
@@ -51,7 +64,7 @@ export async function layout(env, now = Date.now(), { drop = [], dropOld = false
   const keepOld = t.old && !dropOld;
   const creates = [], drops = [];
   for (const p of want) if (!t.parts.includes(p)) creates.push(env.DB.prepare(DDL(p)));
-  const inView = new Set([...t.viewSql.matchAll(/FROM (\w+)/g)].map((m) => m[1]));
+  const inView = new Set([...t.viewSql.matchAll(/FROM (sales_old|sd_\w+)/g)].map((m) => m[1]));
   const same = t.salesType === "view" && inView.size === want.size + (keepOld ? 1 : 0) && [...want].every((p) => inView.has(p)) && inView.has("sales_old") === keepOld;
   const merges = stale.map((p) => env.DB.prepare(`INSERT OR IGNORE INTO sd_base(${COLS}) SELECT ${COLS} FROM ${p}`));
   for (const p of [...drop, ...stale]) if (t.parts.includes(p) && p !== "sd_base") drops.push(env.DB.prepare(`DROP TABLE IF EXISTS ${p}`));
@@ -119,7 +132,7 @@ export async function since(env, ts) {
   const first = dayNo(ts);
   const use = t.parts.filter((p) => { const n = numeric(p); return n === null || n >= first; });
   const all = [...(t.old ? ["sales_old"] : []), ...use];
-  return `(${all.map(select).join(" UNION ALL ")})`;
+  return `(${unionAll(all.map(select), COLS)})`;
 }
 
 // Plain SQL of the minimal layout (base table + view + insert trigger): for tools and tests that build a database without the Worker.
