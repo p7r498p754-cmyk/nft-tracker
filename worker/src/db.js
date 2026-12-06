@@ -7,8 +7,12 @@ const ready = new WeakMap();
 // Idempotent; runs once per Worker instance.
 export function ensureSchema(env) {
   if (!ready.has(env.DB)) {
-    const p = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)))
-      .then(() => layout(env))
+    const run = () => env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).then(() => layout(env));
+    // A `sales` view with more terms than D1 allows makes statements fail ("too many terms in compound SELECT"): drop it (the day-tables
+    // hold the data) and let layout() build a compliant one.
+    const heal = async () => { for (const q of ["DROP TRIGGER IF EXISTS sales_ins", "DROP VIEW IF EXISTS sales"]) await env.DB.prepare(q).run().catch(() => {}); };
+    const p = run()
+      .catch(async (e) => { if (!/compound SELECT/i.test(String(e?.message))) throw e; await heal(); return run(); })
       .then((l) => (/\bprio\b/.test(l.outboxSql) ? null : env.DB.prepare("ALTER TABLE outbox ADD COLUMN prio INTEGER NOT NULL DEFAULT 0").run().catch(() => {})))   // tables made before PREMIUM lack it; checked with the layout read, no extra call
       .catch((e) => { ready.delete(env.DB); throw e; });
     ready.set(env.DB, p);
