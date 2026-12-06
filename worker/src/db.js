@@ -7,7 +7,8 @@ const ready = new WeakMap();
 // Idempotent; runs once per Worker instance.
 export function ensureSchema(env) {
   if (!ready.has(env.DB)) {
-    const run = () => env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).then(() => layout(env));
+    const stage = (name, f) => f().catch((e) => { try { e.message += ` [${name}]`; } catch { /* read-only */ } throw e; });
+    const run = () => stage("schema", () => env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)))).then(() => stage("layout", () => layout(env)));
     // A `sales` view with more terms than D1 allows makes statements fail ("too many terms in compound SELECT"): drop it (the day-tables
     // hold the data) and let layout() build a compliant one.
     const heal = async () => { for (const q of ["DROP TRIGGER IF EXISTS sales_ins", "DROP VIEW IF EXISTS sales"]) await env.DB.prepare(q).run().catch(() => {}); };

@@ -59,7 +59,10 @@ export async function layout(env, now = Date.now(), { drop = [], dropOld = false
   // new tables first; the old view goes before anything it lists is folded or dropped; the new view (listing only what exists) comes last.
   const rebuild = !same || stale.length > 0 || drops.length > 0;
   const stmts = [...creates, ...(rebuild ? [env.DB.prepare("DROP VIEW IF EXISTS sales")] : []), ...merges, ...drops, ...(rebuild ? viewCreate(env, [...want], keepOld) : [])];
-  if (stmts.length) await env.DB.batch(stmts);
+  if (stmts.length) {
+    try { await env.DB.batch(stmts); }
+    catch (e) { e.message += ` [batch ${stmts.length}: create ${creates.length} merge ${merges.length} drop ${drops.length} view ${rebuild ? viewCreate(env, [...want], keepOld).length : 0} parts ${want.size} stale ${stale.length}]`; throw e; }
+  }
   return { parts: [...want], old: keepOld, outboxSql: t.outboxSql };
 }
 
