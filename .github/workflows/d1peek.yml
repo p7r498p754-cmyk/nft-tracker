@@ -19,6 +19,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Prepare database id
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+        run: |
+          ID="$D1_DATABASE_ID"
+          [ -z "$ID" ] && ID=$(npx --yes wrangler@4.20.0 d1 list --json 2>/dev/null | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));const d=l.find(x=>x.name==="nft-tracker");if(d)console.log(d.uuid)')
+          sed -i "s/REPLACED_BY_DEPLOY/$ID/" wrangler.toml
       - run: |
           q() { npx --yes wrangler@4.20.0 d1 execute DB --remote --json --command "$1" 2>&1 | sed 's/[A-Za-z0-9_-]\{40,\}/***/g' | head -c 1500; echo; }
           echo "== day tables"; q "SELECT count(*) AS n, min(name) AS lo, max(name) AS hi FROM sqlite_master WHERE type='table' AND name LIKE 'sd\\_%' ESCAPE '\\'"
