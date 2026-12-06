@@ -47,6 +47,9 @@ export async function recordSales(env, now) {
 export const PERIODS = { "24h": 1, "7d": 7, "14d": 14, "30d": 30, "90d": 90, "1y": 365, all: 36500 };
 
 // Points {t, med, lo, n}: hourly buckets for 24h, daily otherwise. Short periods come from the raw sales, long ones from `daily`.
+// Open, high, low, close of a bucket of sales listed oldest first.
+const candle = (p) => ({ o: p[0], c: p[p.length - 1], h: Math.max(...p), l: Math.min(...p) });
+
 export async function series(env, key, period, now) {
   const days = PERIODS[period];
   if (!days) return { points: [], note: "period" };
@@ -58,13 +61,17 @@ export async function series(env, key, period, now) {
     const step = days === 1 ? 3600e3 : DAY;
     const by = new Map();
     for (const r of rows) { const b = Math.floor(r.at / step) * step; if (!by.has(b)) by.set(b, []); by.get(b).push(r.price); }
-    const points = [...by].map(([t, p]) => ({ t, med: median(p), lo: Math.min(...p), n: p.length }));
+    const points = [...by].map(([t, p]) => ({ t, med: median(p), lo: Math.min(...p), n: p.length, ...candle(p) }));
     const fl = (await env.DB.prepare("SELECT day, floor_lo FROM daily WHERE k=? AND day>=? AND floor_lo>0 ORDER BY day").bind(key, dayOf(since)).all()).results;
     return { name, points, floors: days === 1 ? [] : fl.map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), v: r.floor_lo })), since };
   }
-  const rows = (await env.DB.prepare("SELECT day, med, floor_lo, sales_lo, sales_n FROM daily WHERE k=? AND day>=? ORDER BY day")
+  const rows = (await env.DB.prepare("SELECT day, med, floor_lo, sales_lo, sales_hi, sales_n FROM daily WHERE k=? AND day>=? ORDER BY day")
     .bind(key, dayOf(since)).all()).results;
-  const points = rows.map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), med: r.med, lo: r.sales_lo, n: r.sales_n })).filter((p) => p.med != null);
+  // Only daily summaries are kept for long ranges: the candle body runs from the previous day's median to this day's median,
+  // the wicks are the day's lowest and highest sale.
+  let prev = null;
+  const points = rows.map((r) => { const o = prev ?? r.med; if (r.med != null) prev = r.med;
+    return { t: Date.parse(r.day + "T12:00:00Z"), med: r.med, lo: r.sales_lo, n: r.sales_n, o, c: r.med, h: Math.max(r.sales_hi ?? r.med, o ?? 0, r.med ?? 0), l: Math.min(r.sales_lo ?? r.med, o ?? Infinity, r.med ?? Infinity) }; }).filter((p) => p.med != null);
   const floors = rows.filter((r) => r.floor_lo > 0).map((r) => ({ t: Date.parse(r.day + "T12:00:00Z"), v: r.floor_lo }));
   return { name, points, floors, since };
 }
@@ -79,7 +86,7 @@ export async function seriesFiltered(env, name, period, now, f = {}) {
   const step = days === 1 ? 3600e3 : DAY;
   const by = new Map();
   for (const r of rows) { const b = Math.floor(r.at / step) * step; if (!by.has(b)) by.set(b, []); by.get(b).push(r.price); }
-  const points = [...by].map(([t, p]) => ({ t, med: median(p), lo: Math.min(...p), n: p.length }));
+  const points = [...by].map(([t, p]) => ({ t, med: median(p), lo: Math.min(...p), n: p.length, ...candle(p) }));
   const recent = rows.slice(-10).reverse().map((r) => ({ price: r.price, at: r.at, model: r.model, backdrop: r.backdrop, symbol: r.symbol }));
   return { name, points, floors: [], recent, filtered: true, days, total: rows.length, since };
 }

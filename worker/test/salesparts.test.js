@@ -108,3 +108,15 @@ test("no compound SELECT in the sales view has more than 5 terms (D1 refuses lon
   assert.ok(widest(view) <= 5);
   assert.equal(await count(env), 0);
 });
+
+test("price series carries candles: open/high/low/close of each bucket from recorded sales", async () => {
+  const { series } = await import("../src/history.js");
+  const env = makeEnv({});
+  await ensureSchema(env);
+  const t = Math.floor(NOW / DAY) * DAY + 3600e3;
+  env.DB.raw.prepare("INSERT INTO daily(day,k,name,sales_n,med) VALUES (?,?,?,?,?)").run(new Date(NOW).toISOString().slice(0, 10), "toybear", "Toy Bear", 3, 6);
+  await addSales(env, [sale("a", t, 5), sale("b", t + 1000, 9), sale("c", t + 2000, 6)].map((s) => ({ ...s, name: "Toy Bear" })), NOW);
+  const r = await series(env, "toybear", "7d", NOW);
+  const p = r.points.at(-1);
+  assert.deepEqual([p.o, p.h, p.l, p.c], [5, 9, 5, 6]);
+});
