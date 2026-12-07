@@ -90,7 +90,7 @@ export async function onPreCheckout(env, q) {
 // (changes() is 0 for an ignored duplicate), in ONE transaction, so a crash cannot leave a payment without activation or the other way round.
 export async function onSuccessfulPayment(env, uid, sp, now = Date.now()) {
   const charge = String(sp?.telegram_payment_charge_id ?? "");
-  const amounts = (await payMode(env)) === "test" ? PAID_AMOUNTS : [PRICE_STARS];   // 1 Star is accepted only during the closed test
+  const amounts = (await payMode(env)) === "test" && await canBuy(env, uid) ? PAID_AMOUNTS : [PRICE_STARS];   // 1 Star is accepted only during the closed test
   if (!charge || sp?.currency !== "XTR" || !amounts.includes(Number(sp.total_amount)) || sp.invoice_payload !== payloadFor(uid)) {
     console.log("payment rejected:", JSON.stringify({ uid, charge, amount: sp?.total_amount, payload: sp?.invoice_payload }));
     if (charge) await send(env, env.OWNER_CHAT_ID, `⚠️ Платёж не распознан (не активирован): пользователь ${uid}, ${sp?.total_amount} ${sp?.currency}, ID <code>${esc(charge)}</code>. Вернуть: <code>/admin refund ${esc(charge)}</code>`).catch(() => {});
@@ -115,6 +115,28 @@ export async function historyScreen(env, uid) {
   return [lines.join("\n"), [[{ text: "⬅️ Назад", callback_data: "p:menu" }]]];
 }
 
+// Keep a receipt even if Telegram delivers the refund before the payment.
+export async function recordRefund(env, uid, charge, stars, now) {
+  await env.DB.batch([
+    env.DB.prepare("UPDATE payments SET status='refunded', refunded_at=? WHERE charge_id=? AND uid=? AND stars=? AND status='paid'")
+      .bind(now, charge, uid, stars),
+    env.DB.prepare(`UPDATE users SET data=json_set(data, '$."plan_until"',
+      max(?, COALESCE(CAST(json_extract(data, '$."plan_until"') AS INTEGER),0) -
+      (SELECT days FROM payments WHERE charge_id=?) * ?))
+      WHERE uid=? AND changes()>0`).bind(now, charge, DAY, uid),
+    env.DB.prepare("INSERT OR IGNORE INTO payments(charge_id,uid,stars,days,at,status,refunded_at) VALUES(?,?,?,?,?,'refunded',?)")
+      .bind(charge, uid, stars, PERIOD_DAYS, now, now),
+  ]);
+}
+
+export async function onRefundedPayment(env, uid, receipt, now) {
+  const charge = receipt.telegram_payment_charge_id;
+  if (!Number.isSafeInteger(uid) || uid <= 0 || typeof charge !== "string" || !charge ||
+      receipt.currency !== "XTR" || !PAID_AMOUNTS.includes(receipt.total_amount) ||
+      receipt.invoice_payload !== payloadFor(uid)) return;
+  await recordRefund(env, uid, charge, receipt.total_amount, now);
+}
+
 // Owner tools. `refund` returns the Stars through Telegram and takes the bought days back (never below "now").
 export async function refund(env, charge, now = Date.now()) {
   // exact id, or the beginning of it (case-sensitive), or a user id (then that user's latest paid payment)
@@ -129,10 +151,7 @@ export async function refund(env, charge, now = Date.now()) {
   await tg(env, "editUserStarSubscription", { user_id: p.uid, telegram_payment_charge_id: charge, is_canceled: true }).catch(() => {});   // stop future renewals
   try { await tg(env, "refundStarPayment", { user_id: p.uid, telegram_payment_charge_id: charge }); }
   catch (e) { return "Telegram не вернул Stars: " + String(e?.message ?? e).slice(0, 150); }
-  await env.DB.batch([
-    env.DB.prepare("UPDATE payments SET status='refunded', refunded_at=? WHERE charge_id=?").bind(now, charge),
-    env.DB.prepare(`UPDATE users SET data = json_set(data, '$."plan_until"', max(?, COALESCE(json_extract(data, '$."plan_until"'), 0) - ?)) WHERE uid=?`).bind(now, p.days * DAY, p.uid),
-  ]);
+  await recordRefund(env, p.uid, charge, p.stars, now);
   return `Возвращено: ${p.stars} ⭐ пользователю ${p.uid}, PREMIUM сокращён на ${p.days} дн.`;
 }
 
