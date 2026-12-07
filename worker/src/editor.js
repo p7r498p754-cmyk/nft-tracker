@@ -3,7 +3,7 @@ import { allowance, usableFilters } from "./plans.js";
 import { kvSet, kvJson, kvSetJson } from "./db.js";
 import { esc } from "./telegram.js";
 import { MARKETS } from "./card.js";
-import { emojiMap, giftIconId } from "./emoji.js";
+import { emojiMap, gramIcon, giftIconId } from "./emoji.js";
 import bundled from "./catalog.json" with { type: "json" };
 
 export const MAX_FILTERS = 20;
@@ -71,13 +71,22 @@ export async function remove(env, id) {
   await saveFilters(env, (await filters(env)).filter((f) => f.id !== id));
 }
 
+const unitOf = d => d.market === "fragment" ? "TON" : d.market === "any" ? "GRAM/TON" : "GRAM";
+async function currency(env, d) {
+  const unit = unitOf(d);
+  if (unit === "TON") return { unit, label: unit, icon: {} };
+  const map = await emojiMap(env).catch(() => null);
+  return { unit, label: gramIcon(map) + " " + unit,
+    icon: map?.gram ? { icon_custom_emoji_id: map.gram } : {} };
+}
+
 export function describe(item) {
   const bits = [`<b>${esc(item.name || "любая коллекция")}</b>`];
   for (const [f, label] of [["model", "модель"], ["backdrop", "фон"], ["symbol", "узор"]]) {
     if (item[f]) bits.push(`${label} ${esc(item[f])}`);
   }
-  if (item.exact) bits.push(`ровно ${esc(item.exact)} ${item.market === "fragment" ? "TON" : item.market === "any" ? "GRAM/TON" : "GRAM"}`);
-  if (item.max) bits.push(`до ${esc(item.max)}`);
+  if (item.exact) bits.push(`ровно ${esc(item.exact)} ${unitOf(item)}`);
+  if (item.max) bits.push(`до ${esc(item.max)} ${unitOf(item)}`);
   if (item.discount) bits.push(`скидка от ${Number(item.discount)}%`);
   if (item.market && item.market !== "portals") bits.push(esc(MARKETS[item.market] ?? item.market));
   return bits.join(" · ");
@@ -256,6 +265,7 @@ const mark = (on, text) => (on ? "✅ " : "") + text;
 
 export async function editor(env, notice = "") {
   const d = await draftOf(env);
+  const money = await currency(env, d);
   const v = (x, empty) => (x ? `<b>${esc(x)}</b>` : `<i>${empty}</i>`);
   const lines = [
     notice ? notice + "\n" : "",
@@ -264,7 +274,7 @@ export async function editor(env, notice = "") {
     `🧩 Модель: ${v(d.model, "любая")}`,
     `🎨 Фон: ${v(d.backdrop, "любой")}`,
     `🔹 Узор: ${v(d.symbol, "любой")}`,
-    `💰 Цена: ${d.exact ? `ровно <b>${esc(d.exact)}</b>` : d.max ? `до <b>${esc(d.max)}</b>` : "<i>любая</i>"}`,
+    `Цена (${money.label}): ${d.exact ? `ровно <b>${esc(d.exact)}</b>` : d.max ? `до <b>${esc(d.max)}</b>` : "<i>любая</i>"}`,
     `📉 Скидка: ${d.discount ? `от <b>${d.discount}%</b>` : "<i>не важна</i>"}`,
     `🏪 Маркет: <b>${esc(MARKETS[d.market] ?? "Portals")}</b>`,
     "",
@@ -273,7 +283,7 @@ export async function editor(env, notice = "") {
   const kb = [
     [{ text: mark(d.name, "🎁 НФТ"), callback_data: "wf:list:nft:0" }, { text: mark(d.model, "🧩 Модель"), callback_data: "wf:list:mdl:0" }],
     [{ text: mark(d.backdrop, "🎨 Фон"), callback_data: "wf:list:bd:0" }, { text: mark(d.symbol, "🔹 Узор"), callback_data: "wf:list:sym:0" }],
-    [{ text: mark(d.max || d.exact, "💰 Цена"), callback_data: "wf:price" }, { text: mark(d.discount, "📉 Скидка"), callback_data: "wf:disc" }],
+    [{ ...money.icon, text: mark(d.max || d.exact, "Цена · " + money.unit), callback_data: "wf:price" }, { text: mark(d.discount, "📉 Скидка"), callback_data: "wf:disc" }],
     [{ text: "🏪 Маркет", callback_data: "wf:mkt" }],
     [{ text: d.editId ? "✅ Сохранить изменения" : "✅ Сохранить фильтр", callback_data: "wf:save" }, { text: "♻️ Сбросить", callback_data: "wf:reset" }],
     [{ text: "📋 Мои фильтры", callback_data: "m:filters" }, { text: "🏠 Меню", callback_data: "m:home" }],
@@ -320,13 +330,14 @@ async function picker(env, kind, page, values = null, query = "") {
   return [text, kb];
 }
 
-const priceScreen = (d) => {
-  const kb = [[{ text: mark(d.exact, "🎯 Точная цена"), callback_data: "wf:exact" }]];
+const priceScreen = async (env, d) => {
+  const money = await currency(env, d);
+  const kb = [[{ ...money.icon, text: mark(d.exact, "Точная цена · " + money.unit), callback_data: "wf:exact" }]];
   for (let i = 0; i < PRICES.length; i += 3) {
     kb.push(PRICES.slice(i, i + 3).map((p) => ({ text: mark(Number(d.max) === p, `до ${p}`), callback_data: `wf:p:${p}` })));
   }
   kb.push([{ text: mark(!d.max && !d.exact, "Любая"), callback_data: "wf:p:0" }, { text: "✍️ Своя цена", callback_data: "wf:pcustom" }], BACK);
-  return ["💰 Точная цена или верхний предел (Portals — GRAM, Fragment — TON):", kb];
+  return [`Цена в ${money.label}. Выберите точную сумму или верхний предел.`, kb];
 };
 
 // Returns [text, keyboard] for wf:* buttons, or null.
@@ -351,7 +362,7 @@ export async function onCallback(env, data) {
     await saveDraft(env, d);
     return editor(env);
   }
-  if (data === "wf:price") return priceScreen(await draftOf(env));
+  if (data === "wf:price") return priceScreen(env, await draftOf(env));
   if (p.length === 3 && p[1] === "p" && /^\d+$/.test(p[2])) {
     const d = await draftOf(env);
     delete d.exact;
@@ -361,11 +372,11 @@ export async function onCallback(env, data) {
   }
   if (data === "wf:exact") {
     await kvSetJson(env, "await", { type: "exact", at: Date.now() });
-    return ["Введите точную цену числом, например 12,5 (Portals — GRAM, Fragment — TON). Оставьте любую коллекцию или выберите подарок через «🎁 НФТ». Затем сохраните фильтр.", [BACK]];
+    return [`Введите точную цену в ${(await currency(env, await draftOf(env))).label}, например <code>12,5</code>. Оставьте любую коллекцию или выберите подарок через «🎁 НФТ». Затем сохраните фильтр.`, [BACK]];
   }
   if (data === "wf:pcustom") {
     await kvSetJson(env, "await", { type: "price", at: Date.now() });
-    return ["✍️ Напишите максимальную цену числом, например <code>12.5</code>.", [BACK]];
+    return [`✍️ Напишите максимальную цену в ${(await currency(env, await draftOf(env))).label}, например <code>12.5</code>.`, [BACK]];
   }
   if (data === "wf:disc") {
     const d = await draftOf(env);
