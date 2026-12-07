@@ -163,7 +163,7 @@ export async function giftSales(env, name, number, now) {
   const parts = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'sd\\_%' ESCAPE '\\' AND sql LIKE '%serial%'").all()).results
     .map((r) => r.name).filter((n) => /^sd_([0-9]+|base)$/.test(n));
   if (!parts.length) return [];
-  const sql = unionAll(parts.map((p) => `SELECT at, price FROM ${p} WHERE name=?1 AND serial=?2 AND price>0`), "at, price") + " ORDER BY at DESC LIMIT 50";
+  const sql = unionAll(parts.map((p) => `SELECT at, price FROM ${p} WHERE name=?1 AND serial=?2 AND price>0`), "at, price") + " ORDER BY at DESC";
   return (await env.DB.prepare(sql).bind(name, String(number)).all()).results;
 }
 
