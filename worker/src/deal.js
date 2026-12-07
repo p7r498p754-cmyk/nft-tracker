@@ -23,6 +23,7 @@ async function examples(env, name, rows, model) {
 }
 
 export async function assess(env, names, params, now) {
+  if (params.get("mode") === "item") return estimateGift(env, names, params, now, "a");
   if (params.get("mode") === "trade") {
     const [give, receive] = await Promise.all(["a", "b"].map(side => estimateGift(env, names, params, now, side)));
     if (give.error || receive.error) return { error: give.error ? "Отдаёте · " + give.error : "Получаете · " + receive.error };
@@ -191,9 +192,9 @@ function traitPicture(parent,name,key,value,sample){
   }
   img.onerror=next;next();
 }
-function side(prefix){
+function side(prefix,parent){
   const block=document.querySelector('#gift').content.firstElementChild.cloneNode(true);
-  document.querySelector('#sides').append(block);
+  parent.append(block);block.dataset.prefix=prefix;
   function hidden(key,value){
     const input=add('input','',block);
     input.type='hidden';input.name=prefix+key;input.value=value;
@@ -282,12 +283,35 @@ function side(prefix){
   });
   return block;
 }
-const first=side('a'), second=side('b');
+const groups=['a','b'].map((key,index)=>{
+  const group=add('div','',document.querySelector('#sides'));
+  const list=add('div','',group);
+  const title=index?'Получаете':'Отдаёте';
+  const first=side(key,list);
+  const more=add('button','＋ Добавить NFT',group);more.type='button';
+  group.style.marginBottom='16px';
+  let serial=0;
+  function refresh(){
+    Array.from(list.children).forEach((item,i)=>item.querySelector('legend').textContent=title+' · NFT '+(i+1));
+    out.replaceChildren();
+  }
+  more.onclick=()=>{
+    const item=side(key+(++serial)+'_',list);
+    const remove=add('button','Удалить этот NFT',item);remove.type='button';
+    remove.onclick=()=>{item.remove();refresh()};
+    refresh();
+  };
+  return {group,list,first,more,refresh};
+});
 function mode(){
   const trade=form.elements.mode.value==='trade';
-  first.querySelector('legend').textContent=trade?'Отдаёте':'Подарок';
-  second.querySelector('legend').textContent='Получаете';
-  second.disabled=second.hidden=!trade;
+  for(const [index,g] of groups.entries()){
+    g.refresh();g.more.hidden=!trade;g.group.hidden=!trade&&index===1;
+    for(const item of g.list.children){
+      item.disabled=item.hidden=!trade&&(index===1||item!==g.first);
+    }
+  }
+  if(!trade)groups[0].first.querySelector('legend').textContent='Подарок';
   document.querySelector('#price').hidden=trade;
   form.elements.price.disabled=trade;
   out.replaceChildren();
@@ -483,6 +507,40 @@ form.onsubmit=async event=>{
   if(!tg?.initData){out.textContent='Откройте оценку из меню Telegram-бота.';return}
   btn.disabled=true;btn.textContent='Сравниваем продажи…';out.replaceChildren();
   try{
+    if(form.elements.mode.value==='trade'&&groups.some(g=>g.list.children.length>1)){
+      const snapshot=new URLSearchParams(query);
+      const results=[];
+      const seen=new Set();
+      for(const group of groups){
+        const gifts=[];
+        for(const item of Array.from(group.list.children)){
+          const params=new URLSearchParams({mode:'item'});
+          for(const key of ['source','gift','name','model','backdrop','symbol']){
+            params.set('a'+key,snapshot.get(item.dataset.prefix+key)||'');
+          }
+          const response=await fetch('/api/deal?'+params,{headers,cache:'no-store'});
+          const gift=await response.json();
+          if(query!==new URLSearchParams(new FormData(form)).toString())return;
+          if(!response.ok){out.textContent=item.querySelector('legend').textContent+' · '+(gift.error||'Ошибка оценки');return}
+          if(gift.gift.number){
+            const id=gift.slug+'-'+gift.gift.number;
+            if(seen.has(id)){out.textContent='Один и тот же NFT указан дважды: '+id;return}
+            seen.add(id);
+          }
+          gifts.push(gift);
+        }
+        results.push(gifts);
+      }
+      const totals=results.map(gifts=>gifts.every(g=>g.estimate.value!=null)?gifts.reduce((sum,g)=>sum+g.estimate.value,0):null);
+      for(const [i,gifts] of results.entries()){
+        add('h3',i?'Вы получаете':'Вы отдаёте');
+        for(const g of gifts)row(g.gift.name+(g.gift.number?' #'+g.gift.number:' · '+g.attrs.model),g.estimate.value==null?'Нет оценки':gram(g.estimate.value));
+        row('Всего',totals[i]==null?'Недостаточно данных':gram(totals[i]));
+      }
+      const delta=totals.includes(null)?null:totals[1]-totals[0];
+      add('strong',delta==null?'Для сравнения нужна оценка каждого NFT':'Разница (получаете минус отдаёте) · '+(delta>0?'+':'')+gram(delta));
+      out.scrollIntoView({block:'nearest'});return;
+    }
     const r=await fetch('/api/deal?'+query,{headers:{'x-init-data':tg.initData},cache:'no-store'});
     const d=await r.json();
     if(query!==new URLSearchParams(new FormData(form)).toString())return;
