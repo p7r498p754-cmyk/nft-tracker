@@ -1,7 +1,7 @@
 import { DEAL_PAGE, assess } from "./deal.js";
 // Telegram Mini App: price analytics per collection. Page at /app, data at /api/* (only for people opened from Telegram).
 import { kvJson, kvSetJson, ensureSchema } from "./db.js";
-import { catalogOf } from "./editor.js";
+import { catalogOf, options } from "./editor.js";
 import { shortName } from "./card.js";
 import { PERIODS, series, seriesFiltered } from "./history.js";
 import { PAGE } from "./miniapp_page.js";
@@ -139,9 +139,17 @@ async function nftApi(url, env, now, uid, request) {
 }
 
 async function api(url, env, now, uid = 0, request = null) {
-  if (url.pathname === "/api/deal") {
+  if (url.pathname === "/api/deal" || url.pathname === "/api/deal/options") {
     const user = await personEnv(env, uid);
     if (!user || !(await planOf(user, now)).premium) return json({ error: "Оценка доступна с PREMIUM. Подключить подписку можно в меню бота." }, 403);
+    if (url.pathname.endsWith("/options")) {
+      const collections = catalogOf(env).collections;
+      const name = url.searchParams.get("name");
+      if (!name) return json({ collections });
+      if (!collections.includes(name)) return json({ error: "Коллекция не найдена." }, 400);
+      const [model, backdrop, symbol] = await Promise.all(["mdl", "bd", "sym"].map(kind => options(env, kind, name)));
+      return json({ model, backdrop, symbol });
+    }
     const result = await assess(env, catalogOf(env).collections, url.searchParams, now);
     return json(result, result.error ? 400 : 200);
   }
