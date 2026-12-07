@@ -92,6 +92,16 @@ h3{margin:24px 0 6px}article{overflow-wrap:anywhere}
 select{display:block;width:100%;margin:7px 0 17px;padding:12px;border-radius:13px;font:inherit;color:inherit;background:var(--tg-theme-bg-color,#192435)}
 fieldset{min-width:0;border:1px solid #8593a755;border-radius:14px;margin:0 0 16px;padding:12px}
 legend{font-weight:700}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pair>div{min-width:0;background:#829bc415;border-radius:14px;padding:10px;text-align:center}
+.pair .photo{width:min(100%,135px);height:auto;aspect-ratio:1;margin:8px auto}
+.pair b{display:block;text-align:center}
+.delta{text-align:center}.comparison{margin-top:16px}
+.comparison h4{margin:12px 0 6px}
+.collection-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:300px;overflow:auto;margin:8px 0}
+.collection-list button{font-size:13px;padding:7px;overflow-wrap:anywhere}
+.collection-list img{display:block;width:48px;height:48px;margin:0 auto 4px;object-fit:contain}
+.collection-preview{text-align:center}.collection-preview .photo{margin:auto}
 </style></head><body><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
 <form><label>Что оцениваем<select name="mode"><option value="buy">Покупку за GRAM</option><option value="trade">Обмен NFT ↔ NFT</option></select></label>
@@ -102,6 +112,8 @@ legend{font-weight:700}
 <div data-link><label>Ссылка или название и номер<input data-key="gift" maxlength="200" placeholder="t.me/nft/PlushPepe-727"></label></div>
 <div data-manual hidden>
 <label>Коллекция<select data-key="name"><option value="">Выберите коллекцию</option></select></label>
+<div class="collection-preview" hidden></div>
+<details><summary>Коллекции с картинками</summary><div class="collection-list"></div></details>
 <label>Модель<input data-key="model" maxlength="64"></label>
 <label>Фон<input data-key="backdrop" maxlength="64"></label>
 <label>Узор<input data-key="symbol" maxlength="64"></label>
@@ -115,7 +127,14 @@ function row(k,v){const line=add('section','');add('span',k,line);add('b',v,line
 function photo(parent,slug,num,large){
   const box=add(num?'a':'div','',parent);box.className='photo';
   add('span','🎁',box);
-  if(!num)return;
+  if(!num){
+    if(slug){
+      const img=add('img','',box);img.alt='';img.loading='lazy';
+      img.onerror=()=>img.remove();
+      img.src='https://fragment.com/file/gifts/'+slug+'/thumb.webp';
+    }
+    return box;
+  }
   box.href='https://t.me/nft/'+slug+'-'+num;
   box.setAttribute('aria-label','Открыть подарок №'+num);
   box.onclick=event=>{if(tg?.openTelegramLink){event.preventDefault();tg.openTelegramLink(box.href)}};
@@ -123,6 +142,7 @@ function photo(parent,slug,num,large){
   const base='https://nft.fragment.com/gift/'+slug+'-'+num;
   img.onerror=()=>{if(img.src.endsWith('.large.jpg'))img.src=base+'.medium.jpg';else img.remove()};
   img.src=base+(large?'.large.jpg':'.medium.jpg');
+  return box;
 }
 const headers={'x-init-data':tg?.initData||''};
 const catalog= tg?.initData ? fetch('/api/deal/options',{headers}).then(r=>r.ok?r.json():null).catch(()=>null) : Promise.resolve(null);
@@ -139,9 +159,29 @@ function side(prefix){
     list.id=prefix+key+'-options';
     fields[key].setAttribute('list',list.id);
   }
-  catalog.then(data=>{for(const name of data?.collections||[])fields.name.add(new Option(name,name));});
+  const collectionList=block.querySelector('.collection-list');
+  const preview=block.querySelector('.collection-preview');
+  catalog.then(data=>{
+    for(const name of data?.collections||[]){
+      fields.name.add(new Option(name,name));
+      const button=add('button','',collectionList);button.type='button';
+      const img=add('img','',button);img.loading='lazy';img.alt='';
+      img.onerror=()=>img.remove();
+      img.src='https://fragment.com/file/gifts/'+collectionSlug(name)+'/thumb.webp';
+      add('span',name,button);
+      button.onclick=()=>{
+        fields.name.value=name;
+        fields.name.dispatchEvent(new Event('input',{bubbles:true}));
+        fields.name.onchange();
+        collectionList.parentNode.open=false;
+      };
+    }
+  });
   fields.name.onchange=async()=>{
     const name=fields.name.value;
+    preview.hidden=!name;
+    preview.replaceChildren();
+    if(name)photo(preview,collectionSlug(name),null,false);
     for(const key of ['model','backdrop','symbol']){
       fields[key].value='';
       document.getElementById(prefix+key+'-options').replaceChildren();
@@ -185,6 +225,63 @@ function mode(){
 }
 form.elements.mode.onchange=mode;
 mode();
+function collectionSlug(name){return name.toLowerCase().replace(/[^a-z0-9]/g,'')}
+const gram=value=>fmt(value)+' 💎 GRAM';
+async function attributes(d){
+  try{
+    const response=await fetch('/api/attrs?k='+encodeURIComponent(d.slug),{headers});
+    return response.ok?await response.json():{};
+  }catch{return {}}
+}
+function compare(give,receive,delta,media){
+  const pair=add('div','');pair.className='pair';
+  for(const [label,d] of [['Вы отдаёте',give],['Вы получаете',receive]]){
+    const card=add('div','',pair);
+    add('b',label,card);
+    if(d){
+      photo(card,d.slug,d.gift.number,true);
+      add('b',d.gift.name+(d.gift.number?' #'+d.gift.number:''),card);
+      add('small',d.estimate.value==null?'Мало данных':gram(d.estimate.value),card);
+    }else{
+      const coin=add('div','💎',card);coin.className='photo';
+      add('b',gram(receive.price),card);
+    }
+  }
+  const difference=add('strong',delta==null?'Разница неизвестна':'Разница · '+(delta>0?'+':delta<0?'−':'')+gram(Math.abs(delta)));
+  difference.className='delta';
+  const specs=add('div','');specs.className='comparison';
+  for(const [label,key,list] of [['Коллекция',null,null],['Модель','model','models'],['Фон','backdrop','backdrops'],['Узор','symbol','symbols']]){
+    add('h4',label,specs);
+    const line=add('div','',specs);line.className='pair';
+    for(const [i,d] of [give,receive].entries()){
+      const cell=add('div','',line);
+      if(!d){add('span',key?'—':'💎 GRAM',cell);continue}
+      const value=key?d.attrs[key]:d.gift.name;
+      const sample=media[i]?.[list]?.find(item=>item.n===value);
+      if(!key||sample?.num||d.gift.number){
+        photo(cell,d.slug,sample?.num||d.gift.number,false);
+        if(sample?.num && sample.num!==d.gift.number)add('small','Пример подарка',cell);
+      }else if(sample?.c?.every(color=>/^#[0-9a-f]{6}$/i.test(color))){
+        const swatch=add('div','',cell);swatch.className='photo';
+        swatch.style.background='radial-gradient(circle,'+sample.c.join(',')+')';
+      }else add('small','Нет фото',cell);
+      add('b',value||'—',cell);
+    }
+  }
+}
+function verdict(give,receive,delta){
+  add('h3','Вердикт');
+  if(delta==null){add('p','Продаж недостаточно, чтобы определить разницу.');return}
+  const a=give?.estimate,b=receive.estimate;
+  if(a?.tier==='collection'||b.tier==='collection'){
+    add('p','Оценка одной из сторон основана на продажах всей коллекции. По этим данным нельзя уверенно определить выгоду.');return;
+  }
+  if(a ? a.lo<=b.hi && b.lo<=a.hi : receive.price>=b.lo && receive.price<=b.hi){
+    add('p',a?'Диапазоны цен пересекаются. Явной выгоды по продажам не видно.':'Цена продавца в пределах диапазона сопоставимых продаж.');return;
+  }
+  const weak=a?.confidence==='low'||b.confidence==='low';
+  add('p',(delta>0?'По истории продаж сделка выглядит выгодной для вас.':delta<0?'По истории продаж вы отдаёте больше, чем получаете.':'Оценки обеих сторон равны.')+(weak?' Надёжность оценки низкая.':''));
+}
 function show(d){
   const cover=add('div','');cover.className='cover';photo(cover,d.slug,d.gift.number,true);
   const e=d.estimate;
@@ -194,11 +291,11 @@ function show(d){
   if(e.tier==='collection')add('p','Есть только общий ориентир по коллекции. Характеристики этого подарка в цене не учтены.');
   if(d.price!=null){
   add('strong',d.gap===0?'Цена равна медиане':(d.gap>0?'Ниже':'Выше')+' медианы на '+Math.abs(d.percent).toLocaleString('ru-RU',{maximumFractionDigits:2})+'%');
-  row('Цена продавца',fmt(d.price)+' GRAM');
-  row('Разница',fmt(Math.abs(d.gap))+' GRAM');
+  row('Цена продавца',fmt(d.price)+' 💎 GRAM');
+  row('Разница',fmt(Math.abs(d.gap))+' 💎 GRAM');
   }
-  row('Медиана продаж',fmt(e.value)+' GRAM');
-  row('Средние 50% цен',fmt(e.lo)+' – '+fmt(e.hi)+' GRAM');
+  row('Медиана продаж',fmt(e.value)+' 💎 GRAM');
+  row('Средние 50% цен',fmt(e.lo)+' – '+fmt(e.hi)+' 💎 GRAM');
   row('Сравнение',e.tier==='exact'?'Модель, фон и узор':e.tier==='collection'?'Вся коллекция':'Та же модель');
   row('Учтено продаж за '+(e.tier==='exact'?30:14)+' дн.',e.n);
   row('Последняя продажа',new Date(e.newest).toLocaleDateString('ru-RU'));
@@ -209,7 +306,7 @@ function show(d){
     const line=add('section','');line.className='sale';
     photo(line,d.slug,r.serial,false);
     const info=add('div','',line);
-    add('b',fmt(r.price)+' GRAM',info);
+    add('b',fmt(r.price)+' 💎 GRAM',info);
     add('small',d.gift.name+(r.serial?' #'+r.serial:' · номер неизвестен'),info);
     const traits=add('div','',info);
     traits.className='traits';
@@ -235,11 +332,16 @@ form.onsubmit=async event=>{
     const d=await r.json();
     if(query!==new URLSearchParams(new FormData(form)).toString())return;
     if(!r.ok)out.textContent=r.status===401?'Откройте приложение заново из меню бота.':r.status>=500?'Сервис временно недоступен.':d.error;
-    else if(d.give){
-      add('strong',d.delta==null?'Недостаточно данных для сравнения':'Получаете минус отдаёте · '+(d.delta>0?'+':'')+fmt(d.delta)+' GRAM');
-      add('h3','Отдаёте');show(d.give);
-      add('h3','Получаете');show(d.receive);
-    }else show(d);
+    else{
+      const give=d.give||null,receive=d.receive||d;
+      const media=await Promise.all([give?attributes(give):null,attributes(receive)]);
+      if(query!==new URLSearchParams(new FormData(form)).toString())return;
+      const delta=give?d.delta:d.gap;
+      compare(give,receive,delta,media);
+      if(give){add('h3','Продажи подарка, который вы отдаёте');show(give);}
+      add('h3','Продажи подарка, который вы получаете');show(receive);
+      verdict(give,receive,delta);
+    }
     out.scrollIntoView({block:'nearest'});
   }catch{out.textContent='Не удалось получить оценку. Повторите попытку.'}
   finally{btn.disabled=false;btn.textContent='Оценить'}
