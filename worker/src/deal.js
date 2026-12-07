@@ -347,6 +347,12 @@ function historyChart(give,receive){
   if(!points.length){add('p','Истории цен пока нет.');return}
   const grid=add('div','');grid.className='pair';
   const max=Math.max(...points.map(p=>p[1]))*1.05;
+  const day=86400e3;
+  const end=Math.floor(Date.now()/day)*day;
+  const start=end-30*day;
+  const updates=[];
+  const dateLabel=new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',timeZone:'UTC'});
+  const dates=[...new Set(points.map(([time])=>time))].sort((a,b)=>a-b);
   for(const set of sets){
     const panel=add('div','',grid);
     add('b',set.d.gift.name,panel);
@@ -355,7 +361,6 @@ function historyChart(give,receive){
     chart.width=360;chart.height=240;chart.style.width='100%';
     chart.setAttribute('aria-label',set.d.gift.name+' · минимальная цена в GRAM');
     const g=chart.getContext('2d'), left=86,right=345,top=20,bottom=195;
-    const end=Date.now(),start=end-31*86400e3;
     const x=t=>left+(right-left)*(t-start)/(end-start);
     const y=v=>bottom-(bottom-top)*v/max;
     const tick=new Intl.NumberFormat('ru',{notation:'compact',maximumFractionDigits:2});
@@ -371,9 +376,44 @@ function historyChart(give,receive){
     for(const [i,[t,v]] of set.points.entries())i?g.lineTo(x(t),y(v)):g.moveTo(x(t),y(v));
     g.stroke();
     if(set.points.length===1){const [[t,v]]=set.points;g.beginPath();g.arc(x(t),y(v),4,0,Math.PI*2);g.fill()}
+    const snapshot=g.getImageData(0,0,chart.width,chart.height);
+    const readout=add('b','',panel);
+    const values=new Map(set.points);
+    updates.push(time=>{
+      const value=values.get(time);
+      readout.textContent=value==null?'Нет цены за день':gram(value);
+      g.putImageData(snapshot,0,0);
+      g.strokeStyle='#8493a8';g.lineWidth=1.5;
+      g.beginPath();g.moveTo(x(time),top);g.lineTo(x(time),bottom);g.stroke();
+      if(value!=null){
+        g.fillStyle=set.color;g.beginPath();g.arc(x(time),y(value),6,0,Math.PI*2);g.fill();
+      }
+    });
+    chart.onclick=event=>{
+      const rect=chart.getBoundingClientRect();
+      if(!rect.width)return;
+      const position=(event.clientX-rect.left)*chart.width/rect.width;
+      const target=start+(position-left)/(right-left)*(end-start);
+      selectDate(dates.reduce((best,time,i)=>Math.abs(time-target)<Math.abs(dates[best]-target)?i:best,0));
+    };
     add('small',set.d.history.reduce((n,r)=>n+r.sales_n,0)+' продаж',panel);
   }
-  add('small','Цены Portals в GRAM · общая шкала');
+  const label=add('label','');
+  const date=add('b','',label);
+  const slider=add('input','',label);
+  slider.type='range';slider.min='0';slider.max=String(dates.length-1);
+  slider.disabled=dates.length<2;
+  slider.setAttribute('aria-label','Дата для сравнения цен');
+  function selectDate(index){
+    const time=dates[index];
+    slider.value=String(index);
+    date.textContent='Цены за '+dateLabel.format(time);
+    slider.setAttribute('aria-valuetext',dateLabel.format(time));
+    for(const update of updates)update(time);
+  }
+  slider.oninput=()=>selectDate(Number(slider.value));
+  selectDate(dates.length-1);
+  add('small','Нажмите на график или передвиньте ползунок. Цены Portals в GRAM.');
 
 }
 function verdict(give,receive,delta){
