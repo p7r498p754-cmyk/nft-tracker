@@ -199,7 +199,14 @@ function side(prefix){
     input.type='hidden';input.name=prefix+key;input.value=value;
     return input;
   }
-  hidden('source','manual');
+  const source=hidden('source','manual');
+  const direct=add('input','',block);
+  direct.name=prefix+'gift';direct.placeholder='Ссылка на NFT или название и номер';
+  direct.setAttribute('aria-label','Ссылка на NFT или название и номер');
+  direct.oninput=()=>{
+    source.value=direct.value.trim()?'link':'manual';
+    for(const menu of Object.values(menus))menu.panel.hidden=source.value==='link'||(menu!==menus.name&&!menus.name.input.value);
+  };
   const labels={name:'Коллекция',model:'Модель',backdrop:'Фон',symbol:'Узор'};
   const keys=Object.keys(labels);
   const menus={};
@@ -260,9 +267,18 @@ function side(prefix){
     if(!values.length)add('small','В каталоге пока нет вариантов.',menu.grid);
   }
   const status=add('small','Загружаем коллекции…',block);
+  const search=add('input','',menus.name.panel);
+  menus.name.grid.before(search);
+  search.type='search';search.placeholder='Поиск коллекции';
+  search.setAttribute('aria-label','Поиск коллекции');
   catalog.then(data=>{
     if(!data?.collections){status.textContent='Откройте приложение в Telegram с доступом PREMIUM.';return}
-    status.textContent='';fill('name',data.collections);
+    status.textContent='';
+    search.oninput=()=>{
+      const query=collectionSlug(search.value);
+      fill('name',data.collections.filter(name=>collectionSlug(name).includes(query)));
+    };
+    search.oninput();
   });
   return block;
 }
@@ -329,31 +345,36 @@ function historyChart(give,receive){
   }));
   const points=sets.flatMap(s=>s.points);
   if(!points.length){add('p','Истории цен пока нет.');return}
-  const chart=add('canvas','');
-  chart.width=720;chart.height=280;
-  chart.style.width='100%';
-  chart.setAttribute('aria-label','Минимальные цены коллекций Portals в GRAM');
-  const g=chart.getContext('2d'), left=105,right=690,top=18,bottom=236;
-  const start=Date.now()-31*86400e3,end=Date.now();
+  const grid=add('div','');grid.className='pair';
   const max=Math.max(...points.map(p=>p[1]))*1.05;
-  const x=t=>left+(right-left)*(t-start)/(end-start);
-  const y=v=>bottom-(bottom-top)*v/max;
-  g.font='20px system-ui';g.fillStyle='#8493a8';g.strokeStyle='#8493a855';
-  for(let i=0;i<4;i++){
-    const value=max*i/3;
-    g.fillText(fmt(Math.round(value)),4,y(value)+5);
-    g.beginPath();g.moveTo(left,y(value));g.lineTo(right,y(value));g.stroke();
-  }
-  g.fillText('30 дней назад',left,270);g.fillText('Сейчас',610,270);
   for(const set of sets){
+    const panel=add('div','',grid);
+    add('b',set.d.gift.name,panel);
+    if(!set.points.length){add('small','Нет истории цен',panel);continue}
+    const chart=add('canvas','',panel);
+    chart.width=360;chart.height=240;chart.style.width='100%';
+    chart.setAttribute('aria-label',set.d.gift.name+' · минимальная цена в GRAM');
+    const g=chart.getContext('2d'), left=86,right=345,top=20,bottom=195;
+    const end=Date.now(),start=end-31*86400e3;
+    const x=t=>left+(right-left)*(t-start)/(end-start);
+    const y=v=>bottom-(bottom-top)*v/max;
+    const tick=new Intl.NumberFormat('ru',{notation:'compact',maximumFractionDigits:2});
+    g.font='20px system-ui';g.fillStyle='#8493a8';g.strokeStyle='#8493a855';
+    for(let i=0;i<4;i++){
+      const value=max*i/3;
+      g.fillText(tick.format(value),4,y(value)+5);
+      g.beginPath();g.moveTo(left,y(value));g.lineTo(right,y(value));g.stroke();
+    }
+    g.fillText('−30 дн.',left,225);g.fillText('Сейчас',268,225);
     g.strokeStyle=g.fillStyle=set.color;g.lineWidth=4;
     g.beginPath();
     for(const [i,[t,v]] of set.points.entries())i?g.lineTo(x(t),y(v)):g.moveTo(x(t),y(v));
     g.stroke();
     if(set.points.length===1){const [[t,v]]=set.points;g.beginPath();g.arc(x(t),y(v),4,0,Math.PI*2);g.fill()}
-    const label=add('p','● '+set.d.gift.name+' · '+set.d.history.reduce((n,r)=>n+r.sales_n,0)+' продаж за 30 дней');
-    label.style.color=set.color;
+    add('small',set.d.history.reduce((n,r)=>n+r.sales_n,0)+' продаж',panel);
   }
+  add('small','Цены Portals в GRAM · общая шкала');
+
 }
 function verdict(give,receive,delta){
   const a=give?.estimate,b=receive.estimate;
@@ -362,9 +383,10 @@ function verdict(give,receive,delta){
     if([a?.tier,b.tier].includes('floor'))message='Ориентир по минимальной цене Portals';
     else if(a?.tier==='collection'||b.tier==='collection')message='Есть только ориентир по коллекции';
     else if(a ? a.lo<=b.hi && b.lo<=a.hi : receive.price>=b.lo && receive.price<=b.hi)message='Примерно равноценно';
-    else message=delta>0?'В вашу пользу':'В пользу продавца';
+    else message=delta>0?'Выгодно для вас':delta<0?'Невыгодно для вас':'Равноценно';
     if(a?.confidence==='low'||b.confidence==='low')message+=' · низкая точность';
   }
+  add('h3','Итог сделки');
   add('b',message);
 }
 function show(d){
@@ -410,7 +432,7 @@ function show(d){
 form.oninput=()=>out.replaceChildren();
 form.onsubmit=async event=>{
   event.preventDefault();
-  const missing=Array.from(form.querySelectorAll('input[type=hidden]:enabled')).find(input=>!input.value);
+  const missing=Array.from(form.querySelectorAll('input[type=hidden]:enabled')).find(input=>!input.value&&input.closest('fieldset').querySelector('input[name$=source]').value==='manual');
   if(missing){
     const panel=missing.previousElementSibling;
     panel.open=true;panel.scrollIntoView({block:'center'});
