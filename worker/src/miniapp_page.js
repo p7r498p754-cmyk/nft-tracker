@@ -1,4 +1,5 @@
 import { NFT_CSS, NFT_JS } from "./miniapp_nft.js";
+import { BEST_CSS, BEST_JS } from "./miniapp_best.js";
 export const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>NFT Tracker · Аналитика</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
 <style>
@@ -33,17 +34,17 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .cv .top{display:flex;align-items:center;justify-content:space-between;gap:10px}.cv .big{width:64px;height:64px;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:#fff;font-weight:700;font-size:20px;position:relative}.cv .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cv h2{margin:12px 0 2px;font-size:20px}.cv .px{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:2px 0 8px}.cv .chg{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-bottom:10px}.cv .pill{border-radius:10px;padding:4px 9px}.cv .pill.up{background:#2fbf7122}.cv .pill.down{background:#e5484d22}
 .cv canvas{height:260px}.pers{display:flex;background:var(--card);border-radius:16px;padding:3px;margin:10px 0;overflow-x:auto;scrollbar-width:none}.pers button{flex:1 0 auto;padding-left:12px!important;padding-right:12px!important;border:0;background:none;color:var(--hint);padding:9px 0;border-radius:13px;font-size:14px;font-weight:600}.pers .on{background:#ffffff1f;color:var(--fg)}#gmode,#cmode{width:max-content;margin-left:auto}#gmode button,#cmode button{display:grid;place-items:center;padding:10px 20px;flex:0 0 auto}
-${NFT_CSS}</style></head><body>
+${NFT_CSS}${BEST_CSS}</style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><span id="badge" class="badge" hidden>💎 PREMIUM</span><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
 <div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
-<div id="crypto" hidden></div><div id="pview" class="pv" hidden></div><div id="nview" class="nv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
+<div id="crypto" hidden></div><div id="pview" class="pv" hidden></div><div id="nview" class="nv" hidden></div><div id="bview" class="bv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="pers" id="gmode"></div><div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
 const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("secondary_bg_color")}catch(e){}
 const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols=[],cur=null,per="all",cur_="GRAM",rate=null,sortBy="name",lotsAt=null,hover=-1,last_d=null,pts=[],fls=[],prog=1,anim=0;
 let tab="cols";const FLAG={USD:"💵"};
-function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["nft",me&&!me.premium?"🔒 Мои NFT":"💎 Мои NFT"],["prem",me&&me.premium?"💎 PREMIUM":"💎 Premium"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();tab=k;modeChips();$("home").hidden=k!=="cols";$("crypto").hidden=k!=="crypto";$("pview").hidden=k!=="prem";$("nview").hidden=k!=="nft";if(k==="nft")nftTab();if(k==="crypto")loadCrypto();if(k==="prem")premView()};m.append(b)})}
+function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["best",me&&!me.premium?"🔒 Лучшее":"🏆 Лучшее"],["nft",me&&!me.premium?"🔒 Мои NFT":"💎 Мои NFT"],["prem",me&&me.premium?"💎 PREMIUM":"💎 Premium"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();tab=k;modeChips();$("home").hidden=k!=="cols";$("crypto").hidden=k!=="crypto";$("pview").hidden=k!=="prem";$("nview").hidden=k!=="nft";$("bview").hidden=k!=="best";if(k==="nft")nftTab();if(k==="best")bestTab();if(k==="crypto")loadCrypto();if(k==="prem")premView()};m.append(b)})}
 async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
 try{const d=await api("/api/crypto");el.innerHTML="";
 const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
@@ -204,5 +205,5 @@ const b=$("buy");if(b)b.onclick=async()=>{if(!(me&&me.pay))return;b.disabled=tru
 api("/api/me").then(x=>{me=x;modeChips();if(me.limits&&!me.premium&&per==="all")per="30d";if($("tabs").children.length)tabs();if(me.premium)$("badge").hidden=false}).catch(()=>{});
 $("q").oninput=list;sortChips();modeChips();
 api("/api/collections").then(d=>{cols=d.collections;rate=d.rate;lotsAt=d.lots_at;list()}).catch(e=>{$("list").innerHTML='<div class="empty"><big>🔒</big>Откройте приложение из бота в Telegram.<br><small>'+e.message+'</small></div>'});
-${NFT_JS}
+${NFT_JS}${BEST_JS}
 </script></body></html>`;
