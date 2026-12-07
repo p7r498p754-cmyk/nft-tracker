@@ -1,3 +1,4 @@
+import { DEAL_PAGE, assess } from "./deal.js";
 // Telegram Mini App: price analytics per collection. Page at /app, data at /api/* (only for people opened from Telegram).
 import { kvJson, kvSetJson, ensureSchema } from "./db.js";
 import { catalogOf } from "./editor.js";
@@ -100,8 +101,8 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 
 export async function miniApp(request, env, now = Date.now()) {
   const url = new URL(request.url);
-  if (url.pathname === "/app") {
-    return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  if (url.pathname === "/app" || url.pathname === "/deal") {
+    return new Response(url.pathname === "/deal" ? DEAL_PAGE : PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
   if (!url.pathname.startsWith("/api/")) return null;
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
@@ -138,6 +139,12 @@ async function nftApi(url, env, now, uid, request) {
 }
 
 async function api(url, env, now, uid = 0, request = null) {
+  if (url.pathname === "/api/deal") {
+    const user = await personEnv(env, uid);
+    if (!user || !(await planOf(user, now)).premium) return json({ error: "Оценка доступна с PREMIUM. Подключить подписку можно в меню бота." }, 403);
+    const result = await assess(env, catalogOf(env).collections, url.searchParams, now);
+    return json(result, result.error ? 400 : 200);
+  }
   if (url.pathname.startsWith("/api/nft/")) return nftApi(url, env, now, uid, request);
   if (url.pathname === "/api/me") {
     const e = await personEnv(env, uid);
