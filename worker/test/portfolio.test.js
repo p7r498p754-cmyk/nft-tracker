@@ -226,3 +226,23 @@ test("fallbacks are labelled: 2 model sales -> low confidence, collection-only -
   assert.equal(c.tier, "collection"); assert.equal(c.confidence, "low"); assert.ok(c.value > 20 && c.value < 27);
   assert.equal(appraise(g, [], NOW, [row(1, 1), row(2, 2)]).value, null);
 });
+
+test("standalone deal page, access, validation and comparable sales", async () => {
+  const { env } = await ready();
+  const page = await (await miniApp(new Request("https://w.example/deal"), env, NOW)).text();
+  assert.match(page, /Оценка сделки/);
+  new Function(page.split("<script>")[1].split("</script>")[0]);
+  const path = "/api/deal?gift=PlushPepe-727&price=80,5";
+  assert.equal((await get(env, 555, path))[0], 403);
+  await makePremium(env, 555);
+  assert.equal((await get(env, 555, path.replace("80,5","-1")))[0], 400);
+  assert.equal((await get(env, 555, path))[1].gap, null);
+  for (const price of [95,100,105]) sale(env,{price,at:NOW-1000,id:String(price),serial:price===100?"123":null});
+  const [status,d] = await get(env,555,path);
+  assert.equal(status,200);
+  assert.equal(d.estimate.tier,"exact");
+  assert.equal(d.percent,19.5);
+  assert.equal(d.examples.length,3);
+  assert.equal(d.examples.find(r=>r.price===100).serial,"123");
+  assert.equal(d.examples.find(r=>r.price===95).serial,null);
+});
