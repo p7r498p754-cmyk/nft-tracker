@@ -246,3 +246,20 @@ test("standalone deal page, access, validation and comparable sales", async () =
   assert.equal(d.examples.find(r=>r.price===100).serial,"123");
   assert.equal(d.examples.find(r=>r.price===95).serial,null);
 });
+
+test("trade compares manual and linked gifts without writing to the portfolio", async () => {
+  const { env } = await ready();
+  await makePremium(env, 555);
+  assert.deepEqual((await get(env, 555, "/api/deal/options"))[1].collections, NAMES);
+  assert.equal((await get(env, 555, "/api/deal/options?name=Plush%20Pepe"))[0], 200);
+  for (const price of [95, 100, 105]) sale(env, {price, at:NOW-1000, id:String(price)});
+  const query = new URLSearchParams({
+    mode:"trade", asource:"manual", aname:"Plush Pepe", amodel:"Gummy Frog",
+    abackdrop:"Lavender", asymbol:"Rocket", bgift:"t.me/nft/PlushPepe-727",
+  });
+  const [status, result] = await get(env, 555, "/api/deal?" + query);
+  assert.equal(status, 200);
+  assert.equal(result.give.gift.number, null);
+  assert.equal(result.receive.gift.number, 727);
+  assert.equal(result.delta, 0);
+});
