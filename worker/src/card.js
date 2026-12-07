@@ -50,7 +50,7 @@ export function cardText(ev, ctx = {}) {
   const base = UNITS[ev.market] ?? "GRAM";
   const unit = base === "GRAM" && ctx.emoji?.gram ? `${gramIcon(ctx.emoji)} GRAM` : base;
   const st = stars(ev.price, ctx.rates), du = usd(ev.price, ctx.rates, ctx.usd_rub);
-  const approx = [st ? `≈${grouped(st)} ${starIcon(ctx.emoji)}` : null, du ? `≈${dollars(du)}` : null].filter(Boolean).join(" · ");
+  const approx = [st ? `≈${grouped(st)} ${starIcon(ctx.emoji)}` : null, du ? `💵 ≈${dollars(du)} USD` : null].filter(Boolean).join(" · ");
   const r = ev.rarity ?? {};
   const attr = (icon, label, value, rar) => `${icon} ${label}: <b>${esc(value || "—")}</b>${rar ? ` · ${rar}%` : ""}`;
   const lines = [
