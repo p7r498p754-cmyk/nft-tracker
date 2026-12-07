@@ -83,7 +83,7 @@ async function homeScreen(env, now, notice = "") {
     [env.APP_URL ? { text: "📈 Аналитика цен", web_app: { url: `${env.APP_URL}/app` } } : { text: "📈 Аналитика цен", callback_data: "m:app" }],
     ...(env.APP_URL ? [[{ text: "⚖️ Оценка сделки", web_app: { url: env.APP_URL + "/deal" } }]] : []),
     [{ text: "📊 Статус", callback_data: "m:status" }, { text: "⚙️ Настройки", callback_data: "m:settings" }],
-    [{ text: "❓ Помощь", callback_data: "m:help" }, ...(tariffShown ? [env.APP_URL ? { text: "💎 Тариф", web_app: { url: env.APP_URL + "/app?tab=tariff" } } : { text: "💎 Тариф", callback_data: "p:menu" }] : [])],
+    [{ text: "❓ Помощь", callback_data: "m:help" }, ...(tariffShown ? [env.APP_URL ? { text: "💎 Тариф", web_app: { url: env.APP_URL + "/tariff" } } : { text: "💎 Тариф", callback_data: "p:menu" }] : [])],
   ]];
 }
 
