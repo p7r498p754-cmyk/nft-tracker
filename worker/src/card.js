@@ -56,7 +56,7 @@ export function cardText(ev, ctx = {}) {
   const lines = [
     "🎯 <b>Подарок найден</b>",
     `${giftIcon(ctx.emoji, ev.name)} <b>${esc(ev.name)}</b>${ev.number ? ` #${esc(ev.number)}` : ""}`,
-    `💰 <b>${price(ev.price)} ${unit}</b>${approx ? ` (${approx})` : ""}`,
+    `<b>${price(ev.price)} ${unit}</b>${approx ? ` (${approx})` : ""}`,
     "",
     attr("🎨", "Фон", ev.backdrop, r.backdrop),
     attr("🧩", "Модель", ev.model, r.model),
