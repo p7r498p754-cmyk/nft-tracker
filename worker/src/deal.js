@@ -102,6 +102,10 @@ legend{font-weight:700}
 .collection-list button{font-size:13px;padding:7px;overflow-wrap:anywhere}
 .collection-list img{display:block;width:48px;height:48px;margin:0 auto 4px;object-fit:contain}
 .collection-preview{text-align:center}.collection-preview .photo{margin:auto}
+details{margin-bottom:12px}summary{cursor:pointer;padding:6px}
+.collection-list .photo{margin:auto;font-size:12px}
+.comparison .photo{font-size:13px}
+.collection-list .photo img{object-fit:contain;margin:auto}
 </style></head><body><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
 <form><label>Что оцениваем<select name="mode"><option value="buy">Покупку за GRAM</option><option value="trade">Обмен NFT ↔ NFT</option></select></label>
@@ -113,7 +117,7 @@ legend{font-weight:700}
 <div data-manual hidden>
 <label>Коллекция<select data-key="name"><option value="">Выберите коллекцию</option></select></label>
 <div class="collection-preview" hidden></div>
-<details><summary>Коллекции с картинками</summary><div class="collection-list"></div></details>
+<details open><summary>Коллекции с картинками</summary><div class="collection-list"></div></details>
 <label>Модель<input data-key="model" maxlength="64"></label>
 <label>Фон<input data-key="backdrop" maxlength="64"></label>
 <label>Узор<input data-key="symbol" maxlength="64"></label>
@@ -146,6 +150,22 @@ function photo(parent,slug,num,large){
 }
 const headers={'x-init-data':tg?.initData||''};
 const catalog= tg?.initData ? fetch('/api/deal/options',{headers}).then(r=>r.ok?r.json():null).catch(()=>null) : Promise.resolve(null);
+function traitPicture(parent,name,key,value,sample){
+  const box=add('div','',parent);box.className='photo';
+  if(key==='backdrop' && sample?.c?.length>=2){
+    box.style.background='radial-gradient(circle,'+sample.c[0]+','+sample.c[1]+')';
+    return;
+  }
+  const sources=[];
+  if(key!=='backdrop')sources.push('https://cdn.changes.tg/gifts/'+(key==='model'?'models':'patterns')+'/'+encodeURIComponent(name)+'/png/'+encodeURIComponent(value)+'.png');
+  if(sample?.num)sources.push('https://nft.fragment.com/gift/'+collectionSlug(name)+'-'+sample.num+'.medium.jpg');
+  const img=add('img','',box);img.loading='lazy';img.alt=value;
+  function next(){
+    if(sources.length)img.src=sources.shift();
+    else box.textContent='Нет фото';
+  }
+  img.onerror=next;next();
+}
 function side(prefix){
   const block=document.querySelector('#gift').content.firstElementChild.cloneNode(true);
   document.querySelector('#sides').append(block);
@@ -158,6 +178,10 @@ function side(prefix){
     const list=add('datalist','',block);
     list.id=prefix+key+'-options';
     fields[key].setAttribute('list',list.id);
+    const gallery=add('details','',fields[key].parentNode.parentNode);
+    fields[key].parentNode.after(gallery);
+    add('summary','Выбрать по картинке',gallery);
+    const grid=add('div','',gallery);grid.className='collection-list';grid.id=list.id+'-grid';
   }
   const collectionList=block.querySelector('.collection-list');
   const preview=block.querySelector('.collection-preview');
@@ -184,6 +208,7 @@ function side(prefix){
     if(name)photo(preview,collectionSlug(name),null,false);
     for(const key of ['model','backdrop','symbol']){
       fields[key].value='';
+      document.getElementById(prefix+key+'-options-grid').replaceChildren();
       document.getElementById(prefix+key+'-options').replaceChildren();
     }
     if(!name)return;
@@ -191,10 +216,24 @@ function side(prefix){
       const response=await fetch('/api/deal/options?name='+encodeURIComponent(name),{headers});
       if(!response.ok)return;
       const data=await response.json();
+      const media=await attributes({slug:collectionSlug(name)});
       if(fields.name.value!==name)return;
       for(const key of ['model','backdrop','symbol']){
         const list=document.getElementById(prefix+key+'-options');
         list.replaceChildren(...data[key].map(value=>new Option(value,value)));
+        const grid=document.getElementById(list.id+'-grid');
+        grid.replaceChildren();
+        const samples=new Map((media[key+'s']||[]).map(item=>[item.n,item]));
+        for(const value of data[key]){
+          const button=add('button','',grid);button.type='button';
+          traitPicture(button,name,key,value,samples.get(value));
+          add('span',value,button);
+          button.onclick=()=>{
+            fields[key].value=value;
+            fields[key].dispatchEvent(new Event('input',{bubbles:true}));
+            grid.parentNode.open=false;
+          };
+        }
       }
     }catch{}
   };
@@ -258,13 +297,8 @@ function compare(give,receive,delta,media){
       if(!d){add('span',key?'—':'💎 GRAM',cell);continue}
       const value=key?d.attrs[key]:d.gift.name;
       const sample=media[i]?.[list]?.find(item=>item.n===value);
-      if(!key||sample?.num||d.gift.number){
-        photo(cell,d.slug,sample?.num||d.gift.number,false);
-        if(sample?.num && sample.num!==d.gift.number)add('small','Пример подарка',cell);
-      }else if(sample?.c?.every(color=>/^#[0-9a-f]{6}$/i.test(color))){
-        const swatch=add('div','',cell);swatch.className='photo';
-        swatch.style.background='radial-gradient(circle,'+sample.c.join(',')+')';
-      }else add('small','Нет фото',cell);
+      if(!key)photo(cell,d.slug,d.gift.number,false);
+      else if(value)traitPicture(cell,d.gift.name,key,value,sample||{num:d.gift.number});
       add('b',value||'—',cell);
     }
   }
