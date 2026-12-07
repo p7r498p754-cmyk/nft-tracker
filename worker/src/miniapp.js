@@ -24,7 +24,10 @@ export async function validInitData(env, initData, now = Date.now()) {
   try {
     const p = new URLSearchParams(String(initData ?? ""));
     const hash = p.get("hash");
-    if (!hash || now / 1000 - Number(p.get("auth_date")) > 86400) return false;
+    const date = Number(p.get("auth_date"));
+    if (!env.TELEGRAM_BOT_TOKEN || !hash || !Number.isSafeInteger(date) ||
+        date > now / 1000 + 60 || now / 1000 - date > 86400) return false;
+    if (new Set(p.keys()).size !== p.size || [...p].some(([k,v])=>/[\r\n=]/.test(k)||/[\r\n]/.test(v))) return false;
     p.delete("hash");
     const text = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
     const enc = new TextEncoder();
@@ -35,6 +38,7 @@ export async function validInitData(env, initData, now = Date.now()) {
 
 // Listing counts from the hourly crawler (GitHub Actions). Authenticated with a secret derived from the bot token.
 export async function ingest(request, env, now = Date.now()) {
+  if (!env.TELEGRAM_BOT_TOKEN) return new Response("forbidden", { status: 403 });
   const enc = new TextEncoder();
   const want = hex(await crypto.subtle.digest("SHA-256", enc.encode("ingest:" + env.TELEGRAM_BOT_TOKEN)));
   const got = String(request.headers.get("x-ingest-secret") ?? "");
@@ -75,6 +79,7 @@ export async function ingest(request, env, now = Date.now()) {
 }
 
 export async function auditEndpoint(request, env, now = Date.now()) {
+  if (!env.TELEGRAM_BOT_TOKEN) return new Response("forbidden", { status: 403 });
   const enc = new TextEncoder();
   const want = hex(await crypto.subtle.digest("SHA-256", enc.encode("ingest:" + env.TELEGRAM_BOT_TOKEN)));
   const got = String(request.headers.get("x-ingest-secret") ?? "");
@@ -86,6 +91,7 @@ export async function auditEndpoint(request, env, now = Date.now()) {
 
 // Read-only, one page of one table per request (see backup.js). Same secret as the audit.
 export async function backupEndpoint(request, env) {
+  if (!env.TELEGRAM_BOT_TOKEN) return new Response("forbidden", { status: 403 });
   const enc = new TextEncoder();
   const want = hex(await crypto.subtle.digest("SHA-256", enc.encode("ingest:" + env.TELEGRAM_BOT_TOKEN)));
   const got = String(request.headers.get("x-ingest-secret") ?? "");
@@ -108,7 +114,7 @@ export async function miniApp(request, env, now = Date.now()) {
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
   await ensureSchema(env);            // the history table may not exist yet if no scan has run on this deployment
   let uid = 0; try { uid = Number(JSON.parse(new URLSearchParams(request.headers.get("x-init-data")).get("user") ?? "{}").id) || 0; } catch { /* no person */ }
-  try { return await api(url, env, now, uid, request); } catch (e) { return json({ error: String(e?.message ?? e).slice(0, 200) }, 500); }
+  try { return await api(url, env, now, uid, request); } catch (e) { return json({ error: "internal error" }, 500); }
 }
 
 async function personEnv(env, uid) { const u = uid ? await getUser(env, uid) : null; return u ? forUser(env, uid, u.data) : null; }
@@ -225,10 +231,10 @@ async function api(url, env, now, uid = 0, request = null) {
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
     let period = url.searchParams.get("p") ?? "7d";
-    if (!k || !PERIODS[period]) return json({ error: "bad request" }, 400);
+    if (!k || !Object.hasOwn(PERIODS, period)) return json({ error: "bad request" }, 400);
     const e = await personEnv(env, uid);
     let limited = false;                                // FREE (once limits are on): history is clamped to 30 days instead of an error
-    if (PERIODS[period] > PLANS.free.historyDays && e && (await allowance(e, now)).enforced) { period = "30d"; limited = true; }
+    if (PERIODS[period] > PLANS.free.historyDays && (e ? (await allowance(e, now)).enforced : await limitsOn(env))) { period = "30d"; limited = true; }
     const f = Object.fromEntries([["model", "m"], ["backdrop", "b"], ["symbol", "s"]].map(([key, q]) => [key, String(url.searchParams.get(q) ?? "").slice(0, 80)]));
     if (f.model || f.backdrop || f.symbol) {
       const name = (catalogOf(env).collections ?? []).find((n) => shortName(n) === k);
