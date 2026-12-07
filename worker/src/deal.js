@@ -61,15 +61,34 @@ async function estimateGift(env, names, params, now, side) {
   let estimate = appraise(attrs, rows, now, [], capture);
   if (!estimate.value) estimate = appraise(attrs, rows, now, await collRows(env, gift.name, now), capture);
   const slug = shortName(gift.name);
-  if (!estimate.value) {
-    const snapshot = await kvJson(env, "floors", null);
-    const floor = Number(snapshot?.map?.[slug]);
-    const age = now - Number(snapshot?.at);
-    if (Number.isFinite(floor) && floor > 0 && age >= 0 && age <= 6 * 3600e3) {
-      estimate = { value: floor, tier: "floor", confidence: "low" };
-    }
+  const since = new Date(now - 30 * 86400e3).toISOString().slice(0,10);
+  const [snapshot, history, rarity, comparable] = await Promise.all([
+    kvJson(env, "floors", null),
+    env.DB.prepare("SELECT day, floor_last, sales_n FROM daily WHERE k=? AND day>=? ORDER BY day").bind(slug,since).all(),
+    giftRarity(env, gift, slug, attrs),
+    examples(env,gift.name,kept,attrs.model),
+  ]);
+  const floor = Number(snapshot?.map?.[slug]);
+  const age = now - Number(snapshot?.at);
+  const current = Number.isFinite(floor) && floor > 0 && age >= 0 && age <= 6 * 3600e3 ? floor : null;
+  if (!estimate.value && current != null) estimate = { value:current, tier:"floor", confidence:"low" };
+  return { gift, slug, examples:comparable, attrs, estimate, current, history:history.results, rarity };
+
+}
+
+async function giftRarity(env, gift, slug, attrs) {
+  const keys = ["model","backdrop","symbol"];
+  const rarity = { ...attrs.rarity };
+  if (keys.every(key=>rarity[key]!=null)) return rarity;
+  const samples = await kvJson(env, "samples:"+slug, {});
+  const numbers = [...new Set(keys.filter(key=>rarity[key]==null)
+    .map(key=>Number(samples[key]?.[attrs[key]])).filter(n=>Number.isSafeInteger(n)&&n>0))];
+  const gifts = await Promise.all(numbers.map(number=>lookupGift(gift.name,number)));
+  for (const key of keys) {
+    const sample = gifts.find(item=>item[key]===attrs[key]&&item.rarity?.[key]!=null);
+    if (rarity[key]==null && sample) rarity[key]=sample.rarity[key];
   }
-  return { gift, slug, examples:await examples(env,gift.name,kept,attrs.model), attrs, estimate };
+  return rarity;
 }
 
 export const DEAL_PAGE = String.raw`<!doctype html><html lang="ru"><head>
@@ -275,7 +294,9 @@ function compare(give,receive,delta,media){
     if(d){
       traitPicture(card,d.gift.name,'model',d.attrs.model,media[give===d?0:1]?.models?.find(x=>x.n===d.attrs.model));
       add('b',d.gift.name+(d.gift.number?' #'+d.gift.number:''),card);
-      add('small',d.estimate.value==null?'Нет цен по коллекции':(d.estimate.tier==='floor'?'От ':'')+gram(d.estimate.value),card);
+      add('small',d.current==null?'Мин. цена недоступна':'На Portals от '+gram(d.current),card);
+      add('br','',card);
+      add('small',d.estimate.value==null?'Нет цен по коллекции':(d.estimate.tier==='floor'?'Ориентир ':'Оценка ')+gram(d.estimate.value),card);
     }else{
       const coin=add('div','💎',card);coin.className='photo';
       add('b',gram(receive.price),card);
@@ -283,6 +304,7 @@ function compare(give,receive,delta,media){
   }
   const difference=add('strong',delta==null?'Не хватает цены одной из сторон':(give?.estimate.tier==='floor'||receive.estimate.tier==='floor'?'Разница по ориентиру · ':'Разница · ')+(delta>0?'+':delta<0?'−':'')+gram(Math.abs(delta)));
   difference.className='delta';
+  historyChart(give,receive);
   const specs=add('div','');specs.className='comparison';
   for(const [label,key,list] of [['Коллекция',null,null],['Модель','model','models'],['Фон','backdrop','backdrops'],['Узор','symbol','symbols']]){
     add('h4',label,specs);
@@ -295,7 +317,42 @@ function compare(give,receive,delta,media){
       if(!key)photo(cell,d.slug,d.gift.number,false);
       else if(value)traitPicture(cell,d.gift.name,key,value,sample||{num:d.gift.number});
       add('b',value||'—',cell);
+      if(key)add('small',d.rarity?.[key]!=null?fmt(d.rarity[key])+'% тиража':'Редкость неизвестна',cell);
     }
+  }
+}
+function historyChart(give,receive){
+  add('h3','Минимальная цена за 30 дней');
+  const sets=(give?[give,receive]:[receive]).map((d,i)=>({
+    d,color:i?'#e98d38':'#5a9df8',
+    points:d.history.filter(r=>r.floor_last>0).map(r=>[Date.parse(r.day),r.floor_last])
+  }));
+  const points=sets.flatMap(s=>s.points);
+  if(!points.length){add('p','Истории цен пока нет.');return}
+  const chart=add('canvas','');
+  chart.width=720;chart.height=280;
+  chart.style.width='100%';
+  chart.setAttribute('aria-label','Минимальные цены коллекций Portals в GRAM');
+  const g=chart.getContext('2d'), left=105,right=690,top=18,bottom=236;
+  const start=Date.now()-31*86400e3,end=Date.now();
+  const max=Math.max(...points.map(p=>p[1]))*1.05;
+  const x=t=>left+(right-left)*(t-start)/(end-start);
+  const y=v=>bottom-(bottom-top)*v/max;
+  g.font='20px system-ui';g.fillStyle='#8493a8';g.strokeStyle='#8493a855';
+  for(let i=0;i<4;i++){
+    const value=max*i/3;
+    g.fillText(fmt(Math.round(value)),4,y(value)+5);
+    g.beginPath();g.moveTo(left,y(value));g.lineTo(right,y(value));g.stroke();
+  }
+  g.fillText('30 дней назад',left,270);g.fillText('Сейчас',610,270);
+  for(const set of sets){
+    g.strokeStyle=g.fillStyle=set.color;g.lineWidth=4;
+    g.beginPath();
+    for(const [i,[t,v]] of set.points.entries())i?g.lineTo(x(t),y(v)):g.moveTo(x(t),y(v));
+    g.stroke();
+    if(set.points.length===1){const [[t,v]]=set.points;g.beginPath();g.arc(x(t),y(v),4,0,Math.PI*2);g.fill()}
+    const label=add('p','● '+set.d.gift.name+' · '+set.d.history.reduce((n,r)=>n+r.sales_n,0)+' продаж за 30 дней');
+    label.style.color=set.color;
   }
 }
 function verdict(give,receive,delta){
@@ -374,12 +431,13 @@ form.onsubmit=async event=>{
       if(query!==new URLSearchParams(new FormData(form)).toString())return;
       const delta=give?d.delta:d.gap;
       compare(give,receive,delta,media);
+      const detailStart=out.children.length;
       if(give){add('h3','Продажи подарка, который вы отдаёте');show(give);}
       add('h3','Продажи подарка, который вы получаете');show(receive);
-      const extra=Array.from(out.children).slice(2);
+      const extra=Array.from(out.children).slice(detailStart);
       verdict(give,receive,delta);
       const details=add('details','');
-      add('summary','Характеристики и продажи',details);
+      add('summary','Подробности продаж',details);
       details.append(...extra);
     }
     out.scrollIntoView({block:'nearest'});
