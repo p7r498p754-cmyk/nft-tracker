@@ -107,7 +107,7 @@ export function rank(rows, floors, names, thumbs, now, limit = 12, learned = {})
     if (season && season.s < 0) why.push(season.text);
     if (sc <= 0.05 || profit < 0.03) continue;
     out.push({ k, name, img: thumbs?.[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, floor, target: +target.toFixed(2), profit: Math.round(profit * 1000) / 10,
-      score: Math.round(sc * 100), sales14, mom: mom == null ? null : Math.round(mom * 1000) / 10, season: season ? { name: season.name, days: season.days, past: past ?? null } : null, why });
+      pts: list.filter((r) => r.med > 0).map((r) => [Date.parse(r.day + "T12:00:00Z"), r.med]), score: Math.round(sc * 100), sales14, mom: mom == null ? null : Math.round(mom * 1000) / 10, season: season ? { name: season.name, days: season.days, past: past ?? null } : null, why });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
@@ -117,7 +117,7 @@ export async function bestList(env, names, now) {
   const cached = await kvJson(env, "best", null);
   if (cached && now - cached.at < 30 * 60e3) return cached;
   const [floors, thumbs] = [(await kvJson(env, "floors", null))?.map ?? {}, await kvJson(env, "thumbs", {})];
-  const rows = (await env.DB.prepare("SELECT day, k, med, sales_n FROM daily WHERE day>=? AND med>0").bind(iso(now - 15 * D)).all()).results;
+  const rows = (await env.DB.prepare("SELECT day, k, med, sales_n FROM daily WHERE day>=? AND med>0").bind(iso(now - 30 * D)).all()).results;
   let learned = await kvJson(env, "season_learned", null);
   if (!learned || now - learned.at > D) {                              // about a year of daily medians, once a day
     const hist = (await env.DB.prepare("SELECT day, k, med FROM daily WHERE day>=? AND med>0").bind(iso(now - 800 * D)).all()).results;
