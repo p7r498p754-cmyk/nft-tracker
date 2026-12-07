@@ -371,11 +371,11 @@ function historyChart(give,receive){
       g.beginPath();g.moveTo(left,y(value));g.lineTo(right,y(value));g.stroke();
     }
     g.fillText('−30 дн.',left,225);g.fillText('Сейчас',268,225);
-    g.strokeStyle=g.fillStyle=set.color;g.lineWidth=4;
+    g.strokeStyle=g.fillStyle=set.color;g.lineWidth=10;g.lineCap='round';g.lineJoin='round';
     g.beginPath();
     for(const [i,[t,v]] of set.points.entries())i?g.lineTo(x(t),y(v)):g.moveTo(x(t),y(v));
     g.stroke();
-    if(set.points.length===1){const [[t,v]]=set.points;g.beginPath();g.arc(x(t),y(v),4,0,Math.PI*2);g.fill()}
+    if(set.points.length===1){const [[t,v]]=set.points;g.beginPath();g.arc(x(t),y(v),8,0,Math.PI*2);g.fill()}
     const snapshot=g.getImageData(0,0,chart.width,chart.height);
     const readout=add('b','',panel);
     const values=new Map(set.points);
@@ -386,7 +386,7 @@ function historyChart(give,receive){
       g.strokeStyle='#8493a8';g.lineWidth=1.5;
       g.beginPath();g.moveTo(x(time),top);g.lineTo(x(time),bottom);g.stroke();
       if(value!=null){
-        g.fillStyle=set.color;g.beginPath();g.arc(x(time),y(value),6,0,Math.PI*2);g.fill();
+        g.fillStyle=set.color;g.beginPath();g.arc(x(time),y(value),10,0,Math.PI*2);g.fill();
       }
     });
     chart.onclick=event=>{
