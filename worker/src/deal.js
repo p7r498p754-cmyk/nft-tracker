@@ -61,6 +61,10 @@ img{width:100%;height:100%;object-fit:cover;grid-area:1/1}
 .sale small{display:block;overflow-wrap:anywhere}
 .sale b{text-align:left}
 strong{padding:14px;border-radius:14px;background:#428dff19;font-size:21px}
+.traits{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.traits span{font-size:11px;border:1px solid #8593a755;border-radius:8px;padding:2px 6px}
+.traits .match{background:#1ca86b20;border-color:#1ca86b66}
+.sale>div{min-width:0}
 h3{margin:24px 0 6px}article{overflow-wrap:anywhere}
 </style></head><body><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
@@ -102,14 +106,22 @@ function show(d){
   row('Последняя продажа',new Date(e.newest).toLocaleDateString('ru-RU'));
   row('Надёжность оценки',({low:'Низкая',medium:'Средняя',high:'Высокая'})[e.confidence]);
   add('h3','Продажи для сравнения');
-  add('small','Последние сделки из расчёта. Нажмите на фото, чтобы открыть подарок.');
+  add('small','Совпадающие характеристики отмечены ✓. Нажмите на фото, чтобы открыть подарок.');
   for(const r of d.examples){
     const line=add('section','');line.className='sale';
     photo(line,d.slug,r.serial,false);
     const info=add('div','',line);
     add('b',fmt(r.price)+' GRAM',info);
     add('small',d.gift.name+(r.serial?' #'+r.serial:' · номер неизвестен'),info);
-    add('small',[r.model,r.backdrop,r.symbol].filter(Boolean).join(' · '),info);
+    const traits=add('div','',info);
+    traits.className='traits';
+    for(const [key,label] of [['model','Модель'],['backdrop','Фон'],['symbol','Узор']]){
+      if(!r[key])continue;
+      const normalize=value=>String(value??'').trim().toLowerCase();
+      const match=normalize(r[key])===normalize(d.attrs[key]);
+      const badge=add('span',(match?'✓ ':'')+label+' · '+r[key],traits);
+      if(match)badge.className='match';
+    }
     add('small',new Date(r.at).toLocaleDateString('ru-RU'),info);
   }
   add('small','Редкость номера и комиссии не учтены. Цена перепродажи может отличаться.');
