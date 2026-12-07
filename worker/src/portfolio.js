@@ -87,18 +87,19 @@ export function toGram(price, cur, rt) {
 // ---- appraisal (pure) ---------------------------------------------------------------------------
 // rows: recorded sales of the same collection+model {price, at, backdrop, symbol}. Types:
 //   exact – same backdrop and pattern, ≥3 sales in 30 days; model – same model, ≥5 sales in 14 days (backdrop and pattern NOT priced).
-function pickBand(pool, now) {
+function pickBand(pool, now, capture) {
   const med = median(pool.map((r) => r.price));
   const mad = median(pool.map((r) => Math.abs(r.price - med)));
   const limit = mad > 0 ? 3 * 1.4826 * mad : med * 0.25;
   const kept = pool.filter((r) => Math.abs(r.price - med) <= limit);
   if (!kept.length) return null;
+  capture?.(kept);
   const prices = kept.map((r) => r.price).sort((a, b) => a - b);
   const value = median(prices);
   if (!(value > 0)) return null;
   return { value, lo: Math.min(pct(prices, 0.25), value), hi: Math.max(pct(prices, 0.75), value), n: kept.length, excluded: pool.length - kept.length, newest: Math.max(...kept.map((r) => r.at)) };
 }
-export function appraise(gift, rows, now, coll = []) {
+export function appraise(gift, rows, now, coll = [], capture) {
   const tiers = [
     ["exact", 3, 30, (r) => norm(r.backdrop) === norm(gift.backdrop) && norm(r.symbol) === norm(gift.symbol) && gift.backdrop && gift.symbol],
     ["model", 5, 14, () => true],
@@ -108,7 +109,7 @@ export function appraise(gift, rows, now, coll = []) {
   for (const [tier, need, days, ok] of tiers) {
     const pool = rows.filter((r) => r.price > 0 && now - r.at <= days * DAY && now - r.at >= 0 && ok(r));
     seen.push(`${tier === "exact" ? "с тем же фоном и узором" : "той же модели"}: ${pool.length} за ${days} дн.`);
-    if (tier === "model_lite" && pool.length >= need && seen.length) { const r = pickBand(pool, now); if (r) return { ...r, tier, confidence: "low", trend: null }; }
+    if (tier === "model_lite" && pool.length >= need && seen.length) { const r = pickBand(pool, now, capture); if (r) return { ...r, tier, confidence: "low", trend: null }; }
     if (pool.length < need) continue;
     const med = median(pool.map((r) => r.price));
     const mad = median(pool.map((r) => Math.abs(r.price - med)));
@@ -126,13 +127,14 @@ export function appraise(gift, rows, now, coll = []) {
     const dayAgo = rows.filter((r) => now - r.at <= DAY && r.price > 0).map((r) => r.price);
     const prev = rows.filter((r) => now - r.at > DAY && now - r.at <= 8 * DAY && r.price > 0).map((r) => r.price);
     const trend = dayAgo.length >= 2 && prev.length >= 3 ? (median(dayAgo) / median(prev) - 1) * 100 : null;
+    capture?.(kept);
     return { value, lo: Math.min(lo, value), hi: Math.max(hi, value), tier, n: kept.length, excluded: pool.length - kept.length, newest,
       confidence: score >= 4 ? "high" : score >= 2 ? "medium" : "low", trend: trend == null ? null : round(trend, 1) };
   }
   // last resort: the collection as a whole (model, backdrop and pattern NOT priced) — a rough guide only
   const cpool = coll.filter((r) => r.price > 0 && now - r.at <= 14 * DAY && now - r.at >= 0);
   seen.push(`по коллекции: ${cpool.length} за 14 дн.`);
-  if (cpool.length >= 5) { const r = pickBand(cpool, now); if (r) return { ...r, tier: "collection", confidence: "low", trend: null }; }
+  if (cpool.length >= 5) { const r = pickBand(cpool, now, capture); if (r) return { ...r, tier: "collection", confidence: "low", trend: null }; }
   return { value: null, reason: "Недостаточно продаж для оценки (" + seen.join("; ") + "). Нужно: ≥2 продажи этой модели или ≥5 продаж коллекции за 14 дней." };
 }
 
