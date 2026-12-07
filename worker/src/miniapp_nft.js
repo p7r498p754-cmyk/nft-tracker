@@ -1,6 +1,8 @@
 // Client side of the "💎 Мои NFT" tab (PREMIUM). Added to the page by miniapp_page.js.
 // Rules for this text: no backticks and no dollar-brace anywhere (it lives inside a template string).
 export const NFT_CSS = String.raw`
+.ngraph{background:var(--card);border-radius:20px;padding:16px;margin:12px 0}.ngraph h3{margin:0}.ngraph small,.ngraph p{color:var(--hint)}.nsummary{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid #8884;margin-top:12px;padding-top:12px}.nsummary b{display:block;font-size:20px}.nv .nhero .anim{width:min(190px,65vw);height:auto;aspect-ratio:1}.ngraph .ncv{margin-top:12px}
+
 .nv h2{margin:4px 0 2px;font-size:20px}.nsub{color:var(--hint);font-size:13px}
 .nsum{background:linear-gradient(135deg,#2b1f5c,#1c3b7a);color:#fff;border-radius:22px;padding:18px;margin:8px 0 12px;animation:in .4s both}
 .nsum .big{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:2px 0}.nsum small{opacity:.75}.nsum .row2{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
@@ -98,7 +100,7 @@ function nForm(g){var cur=(g&&g.buy&&g.buy.cur)||"GRAM",pr=(g&&g.buy&&g.buy.pric
 return (g?"":'<label>Ссылка Telegram или название и номер</label><input id="fin" placeholder="t.me/nft/PlushPepe-727 или Plush Pepe 727" autocomplete="off">')+'<div class="nrow"><div><label>Цена покупки</label><input id="fpr" type="number" inputmode="decimal" min="0" step="any" placeholder="не обязательно" value="'+nEsc(pr)+'"></div><div><label>Валюта</label><select id="fcu">'+["GRAM","STARS","RUB","USD"].map(function(c){return '<option value="'+c+'"'+(c===cur?" selected":"")+">"+c+"</option>"}).join("")+'</select></div></div><label>Дата покупки</label><input id="fdt" type="date" value="'+dt+'"><div class="nerr" id="ferr"></div>'}
 function nAddSheet(){var sh=$("sheet");sh.innerHTML='<div class="sheet"><div class="nform"><h3>＋ Добавить NFT</h3>'+nForm(null)+'<button class="nadd" id="fok">Добавить</button><div class="nsrc">Бот проверит подарок на публичных страницах Telegram и Fragment. Добавление не подтверждает право собственности.</div></div></div>';
 var close=function(){sh.innerHTML=""};sh.firstChild.onclick=function(e){if(e.target===sh.firstChild)close()};
-$("fok").onclick=function(){var b=$("fok");b.disabled=true;$("ferr").textContent="";nPost("/api/nft/add",{input:$("fin").value,price:$("fpr").value,cur:$("fcu").value,date:$("fdt").value}).then(function(r){close();if(r.note)alert(r.note);nGid=null;nList()}).catch(function(e){b.disabled=false;$("ferr").textContent=e.message})}}
+$("fok").onclick=function(){var b=$("fok");b.disabled=true;$("ferr").textContent="";nPost("/api/nft/add",{input:$("fin").value,price:$("fpr").value,cur:$("fcu").value,date:$("fdt").value}).then(function(r){close();if(r.note)alert(r.note);nOpen(r.gid)}).catch(function(e){b.disabled=false;$("ferr").textContent=e.message})}}
 function nEditSheet(g){var sh=$("sheet");sh.innerHTML='<div class="sheet"><div class="nform"><h3>✏️ '+nEsc(g.name)+" #"+g.number+"</h3>"+nForm(g)+'<button class="nadd" id="fok">Сохранить</button></div></div>';
 var close=function(){sh.innerHTML=""};sh.firstChild.onclick=function(e){if(e.target===sh.firstChild)close()};
 $("fok").onclick=function(){nPost("/api/nft/edit",{gid:g.gid,price:$("fpr").value,cur:$("fcu").value,date:$("fdt").value}).then(function(){close();nOpen(g.gid)}).catch(function(e){$("ferr").textContent=e.message})}}
@@ -109,12 +111,23 @@ function nOpen(gid){nGid=gid;var v=$("nview");v.innerHTML='<div class="nsk"></di
 api("/api/nft/gift?g="+encodeURIComponent(gid)+"&p="+(nPer==="all"||nPer==="90d"?"30d":nPer)).then(nGift).catch(function(e){nGid=null;nList()})}
 function nGift(d){var v=$("nview"),g=d.card,a=g.appraisal,rt=d.rates,ms=d.model_stats;
 var h='<div class="nv"><button class="nback" id="nbk">‹ Мои NFT</button><div class="nhero"><div class="anim" id="nanim"></div><h2>'+nEsc(g.name)+" #"+g.number+"</h2><div class=nsub>"+(g.issued?"выпущено: "+nEsc(g.issued.replace("/"," из ")):"")+"</div>";
-h+='<div class="nrar">'+[["🎭 Модель",g.model,g.rarity.model],["🎨 Фон",g.backdrop,g.rarity.backdrop],["🔹 Узор",g.symbol,g.rarity.symbol]].map(function(x){return "<div><span>"+x[0]+": <b>"+nEsc(x[1]||"не определено")+"</b></span><small>"+(x[2]!=null?"редкость "+x[2]+"%":"редкость неизвестна")+"</small></div>"}).join("")+"</div>"+nCurBar()+"</div>";
+h+=nCurBar()+"</div>";
+var trades=d.own_sales.slice().reverse().map(function(s){return {t:s.at,v:s.price}});
+h+='<section class="ngraph"><h3>История цены</h3><small>Продажи этого номера · Portals · за всё время наблюдений</small>';
+if(trades.length){
+  h+='<div class="ncv"><canvas id="ownChart" aria-label="Цены продаж этого NFT"></canvas><div class="tip" id="ownTip"></div></div>';
+}else{
+  h+='<p>В архиве пока нет продаж этого номера. График появится после первой зафиксированной сделки.</p>';
+}
+h+='<div class="nsummary"><div><small>Известных продаж</small><b>'+trades.length+'</b></div><div><small>Последняя цена сделки</small><b>'+(trades.length?nMoney(trades[trades.length-1].v,rt):"—")+'</b></div></div></section>';
+
 h+='<div class="nest"><small class="nsub">Ориентировочная рыночная стоимость</small>';
 if(a.value){var c=NCONF[a.confidence];h+='<div class="px">'+nMoney(a.value,rt)+'</div><div class="rng">Диапазон: '+nMoney(a.lo,rt)+" – "+nMoney(a.hi,rt)+'</div><div class="nconf '+c[1]+'">Достоверность: '+c[0]+"</div>"
 +'<div class="why">'+({exact:"По "+a.n+" продажам с тем же фоном и узором за 30 дней.",model:"По "+a.n+" продажам этой модели за 14 дней; фон и узор в цене не учтены.",model_lite:"Мало продаж этой модели ("+a.n+" за 14 дней): грубый ориентир, фон и узор не учтены.",collection:"Продаж этой модели почти нет, поэтому это ориентир по коллекции целиком ("+a.n+" продаж за 14 дней): модель, фон и узор не учтены."})[a.tier]+(a.excluded?" Исключено аномальных цен: "+a.excluded+".":"")+" Последняя продажа в выборке: "+nDT(a.newest)+(a.trend!=null?". Динамика модели: "+(a.trend>=0?"+":"")+a.trend+"% (последние 24 ч к предыдущим 7 дням).":"")+"</div>"}
 else h+='<div class="px">нет оценки</div><div class="why">'+nEsc(a.reason||"Недостаточно данных.")+" Цена не выдумывается.</div>";
 h+="</div>";
+h+='<h3>Редкость характеристик</h3>';
+h+='<div class="nrar">'+[["🎭 Модель",g.model,g.rarity.model],["🎨 Фон",g.backdrop,g.rarity.backdrop],["🔹 Узор",g.symbol,g.rarity.symbol]].map(function(x){return "<div><span>"+x[0]+": <b>"+nEsc(x[1]||"не определено")+"</b></span><small>"+(x[2]!=null?"редкость "+x[2]+"%":"редкость неизвестна")+"</small></div>"}).join("")+"</div>";
 h+='<div class="stats"><div><small>Мин. цена коллекции (Portals)</small><b>'+nMoney(g.collection_floor,rt)+'</b></div><div><small>Мин. цена модели в продажах 14 дн.</small><b>'+(g.model_sales_low!=null?nMoney(g.model_sales_low,rt):"нет данных")+'</b></div>'
 +'<div><small>Последняя продажа этого NFT</small><b>'+(g.own_sales.last?nMoney(g.own_sales.last.price,rt):"не зафиксирована")+'</b>'+(g.own_sales.last?"<small>"+nDate(g.own_sales.last.at)+"</small>":"")+'</div><div><small>Известных продаж этого NFT</small><b>'+g.own_sales.n+'</b></div>'
 +'<div><small>Изменение к последней продаже</small><b>'+nPill(g.last_vs_value,"нет данных")+'</b></div><div><small>Цена покупки / результат</small><b>'+(g.buy.gram?nMoney(g.buy.gram,rt):"не указана")+'</b>'+nPill(g.pnl_pct,"—")+'</div></div>';
@@ -134,6 +147,7 @@ h+='<button class="nsmall" id="ned">✏️ Изменить цену и дату
 v.innerHTML=h;nBindCur(function(){nGift(d)});
 $("nbk").onclick=function(){haptic();nGid=null;nList()};
 nPlay(g);
+if(trades.length)nLine($("ownChart"),$("ownTip"),trades,null,rt);
 Array.prototype.forEach.call($("gper").children,function(b){b.onclick=function(){nPer=b.dataset.p;nOpen(g.gid)}});
 nLine($("gc"),$("gtip"),d.series.map(function(s){return{t:s.t,v:s.med}}),d.own_sales.filter(function(s){return s.at>=Date.now()-d.window_days*86400000}).map(function(s){return{t:s.at,v:s.price}}),rt);
 nLine($("cc2"),$("ctip"),(d.collection_daily||[]).filter(function(x){return x.med!=null}).map(function(x){return{t:Date.parse(x.day+"T12:00:00Z"),v:x.med}}),null,rt);
