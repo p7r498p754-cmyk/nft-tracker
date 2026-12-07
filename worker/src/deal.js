@@ -1,5 +1,26 @@
 import { parseInput, lookupGift, modelRows, collRows, appraise } from "./portfolio.js";
 
+import { unionAll } from "./salesparts.js";
+import { shortName } from "./card.js";
+
+// Older partitions have no serial. Never substitute another specimen's picture.
+async function examples(env, name, rows, model) {
+  const latest = [...rows].sort((a,b)=>b.at-a.at).slice(0,6);
+  if (!latest.length) return [];
+  const tables = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%serial%'").all()).results
+    .map(r=>r.name).filter(t=>/^sd_(base|[0-9]+)$/.test(t));
+  const cols = "at,price,model,backdrop,symbol,serial";
+  const slots = latest.map((_,i)=>"?" + (i+2)).join(",");
+  const sql = unionAll(tables.map(t=>"SELECT "+cols+" FROM "+t+" WHERE name=?1 AND at IN ("+slots+")"),cols);
+  const hits = tables.length ? (await env.DB.prepare(sql).bind(name,...latest.map(r=>r.at)).all()).results : [];
+  return latest.map(r=>{
+    const m = r.model || model;
+    const matches = hits.filter(h=>h.at===r.at && h.price===r.price && h.model===m && h.backdrop===r.backdrop && h.symbol===r.symbol);
+    const serial = matches.length===1 && /^[1-9][0-9]{0,8}$/.test(matches[0].serial) ? matches[0].serial : null;
+    return { ...r, model:m, serial };
+  });
+}
+
 export async function assess(env, names, params, now) {
   const gift = parseInput(params.get("gift"), names);
   if (gift.error) return gift;
@@ -10,10 +31,12 @@ export async function assess(env, names, params, now) {
   const attrs = await lookupGift(gift.name, gift.number);
   if (!attrs.model) return { error: attrs.unavailable ? "Не удалось загрузить характеристики. Попробуйте позже." : "Подарок не найден. Проверьте номер." };
   const rows = await modelRows(env, gift.name, attrs.model, now);
-  let estimate = appraise(attrs, rows, now);
-  if (!estimate.value) estimate = appraise(attrs, rows, now, await collRows(env, gift.name, now));
+  let kept = [];
+  const capture = rows => { kept = rows; };
+  let estimate = appraise(attrs, rows, now, [], capture);
+  if (!estimate.value) estimate = appraise(attrs, rows, now, await collRows(env, gift.name, now), capture);
   const gap = estimate.value == null ? null : estimate.value - price;
-  return { gift, attrs, price, estimate, gap, percent: gap == null ? null : gap / estimate.value * 100 };
+  return { gift, slug:shortName(gift.name), examples:await examples(env,gift.name,kept,attrs.model), attrs, price, estimate, gap, percent: gap == null ? null : gap / estimate.value * 100 };
 }
 
 export const DEAL_PAGE = String.raw`<!doctype html><html lang="ru"><head>
@@ -29,6 +52,16 @@ input{margin:7px 0 17px;background:transparent;color:inherit;border:1px solid #8
 button{background:var(--tg-theme-button-color,#2076cf);color:var(--tg-theme-button-text-color,white);border:0;font-weight:700}
 button:disabled{opacity:.65}h2{margin:0}strong{display:block;font-size:25px;margin:12px 0}
 section{display:flex;justify-content:space-between;gap:14px;border-top:1px solid #8593a733;padding:11px 0}b{text-align:right}article:empty{display:none}
+.cover{background:radial-gradient(ellipse at top,#5477bc,#172844);border-radius:18px;padding:16px;text-align:center;margin-bottom:16px}
+.photo{display:grid;place-items:center;overflow:hidden;background:#829bc422;border-radius:14px;width:68px;height:68px;flex:none;font-size:26px;color:inherit;text-decoration:none}
+.cover .photo{width:156px;height:156px;margin:auto;border-radius:24px;font-size:48px}
+img{width:100%;height:100%;object-fit:cover;grid-area:1/1}
+.photo span{grid-area:1/1}
+.sale{justify-content:start;align-items:center;gap:12px}
+.sale small{display:block;overflow-wrap:anywhere}
+.sale b{text-align:left}
+strong{padding:14px;border-radius:14px;background:#428dff19;font-size:21px}
+h3{margin:24px 0 6px}article{overflow-wrap:anywhere}
 </style></head><body><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
 <form><label>Ссылка или название и номер<input required maxlength="200" name="gift" placeholder="t.me/nft/PlushPepe-727"></label>
@@ -40,7 +73,20 @@ tg?.ready();tg?.expand();
 const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:9});
 function add(tag,text,parent=out){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
 function row(k,v){const line=add('section','');add('span',k,line);add('b',v,line)}
+function photo(parent,slug,num,large){
+  const box=add(num?'a':'div','',parent);box.className='photo';
+  add('span','🎁',box);
+  if(!num)return;
+  box.href='https://t.me/nft/'+slug+'-'+num;
+  box.setAttribute('aria-label','Открыть подарок №'+num);
+  box.onclick=event=>{if(tg?.openTelegramLink){event.preventDefault();tg.openTelegramLink(box.href)}};
+  const img=add('img','',box);img.alt='';
+  const base='https://nft.fragment.com/gift/'+slug+'-'+num;
+  img.onerror=()=>{if(img.src.endsWith('.large.jpg'))img.src=base+'.medium.jpg';else img.remove()};
+  img.src=base+(large?'.large.jpg':'.medium.jpg');
+}
 function show(d){
+  const cover=add('div','');cover.className='cover';photo(cover,d.slug,d.gift.number,true);
   const e=d.estimate;
   add('h2',d.gift.name+' #'+d.gift.number);
   add('small',[d.attrs.model,d.attrs.backdrop,d.attrs.symbol].filter(Boolean).join(' · '));
@@ -55,6 +101,17 @@ function show(d){
   row('Учтено продаж за '+(e.tier==='exact'?30:14)+' дн.',e.n);
   row('Последняя продажа',new Date(e.newest).toLocaleDateString('ru-RU'));
   row('Надёжность оценки',({low:'Низкая',medium:'Средняя',high:'Высокая'})[e.confidence]);
+  add('h3','Продажи для сравнения');
+  add('small','Последние сделки из расчёта. Нажмите на фото, чтобы открыть подарок.');
+  for(const r of d.examples){
+    const line=add('section','');line.className='sale';
+    photo(line,d.slug,r.serial,false);
+    const info=add('div','',line);
+    add('b',fmt(r.price)+' GRAM',info);
+    add('small',d.gift.name+(r.serial?' #'+r.serial:' · номер неизвестен'),info);
+    add('small',[r.model,r.backdrop,r.symbol].filter(Boolean).join(' · '),info);
+    add('small',new Date(r.at).toLocaleDateString('ru-RU'),info);
+  }
   add('small','Редкость номера и комиссии не учтены. Цена перепродажи может отличаться.');
 }
 form.oninput=()=>out.replaceChildren();
