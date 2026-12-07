@@ -98,8 +98,8 @@ if(cch>=0){x.strokeStyle="#ffffff55";x.beginPath();x.moveTo(sx(i),T);x.lineTo(sx
 const hue=s=>{let h=0;for(const ch of s)h=(h*31+ch.charCodeAt(0))%360;return h};
 const haptic=()=>{try{tg?.HapticFeedback?.selectionChanged()}catch(e){}};
 const ICO={line:'<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 8-9"/></svg>',candle:'<svg width="46" height="46" viewBox="3 1.5 18 20"><g stroke-width="2" stroke-linecap="round"><path d="M7 3v18" stroke="#e5484d"/><rect x="4.5" y="7" width="5" height="9" rx="1.2" fill="#e5484d" stroke="none"/><path d="M17 2v19" stroke="#2fbf71"/><rect x="14.5" y="5" width="5" height="11" rx="1.2" fill="#2fbf71" stroke="none"/></g></svg>'};
-let gm=(function(){try{return localStorage.getItem("gm")||"line"}catch(e){return"line"}})();
-function gmBuild(){const el=$("gmode");if(!el)return;el.innerHTML="";[["line","Линия"],["candle","Свечи"]].forEach(([k,t])=>{const b=document.createElement("button");b.innerHTML=ICO[k];b.setAttribute("aria-label",t);b.className=k===gm?"on":"";b.onclick=()=>{haptic();gm=k;try{localStorage.setItem("gm",k)}catch(e){}gmBuild();draw()};el.append(b)})}gmBuild();
+let gm="line";
+function gmBuild(){const el=$("gmode");if(!el)return;el.innerHTML="";el.style.display="none";return;[["line","Линия"],["candle","Свечи"]].forEach(([k,t])=>{const b=document.createElement("button");b.innerHTML=ICO[k];b.setAttribute("aria-label",t);b.className=k===gm?"on":"";b.onclick=()=>{haptic();gm=k;try{localStorage.setItem("gm",k)}catch(e){}gmBuild();draw()};el.append(b)})}gmBuild();
 const av=(c,big)=>'<div class="av'+(big?" big":"")+'" style="background:linear-gradient(135deg,hsl('+hue(c.name)+',75%,58%),hsl('+(hue(c.name)+40)+',75%,45%))">'+c.name[0]+(c.img?'<img src="'+c.img+'" alt="" onerror="this.remove()">':"")+'</div>';
 const fmt=n=>n==null?"—":(Math.abs(n)>=100?Math.round(n).toLocaleString("ru"):String(Math.round(n*100)/100));
 const val=v=>cur_==="STARS"&&rate?v*rate:v;const money=v=>v==null?"—":cur_==="STARS"&&rate?fmt(v*rate)+" ⭐":fmt(v)+" GRAM";
