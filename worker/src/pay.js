@@ -60,7 +60,7 @@ export async function premiumScreen(env, now = Date.now(), notice = "") {
     "• посмотрите минимальные цены коллекций, редкость атрибутов и примеры продаж, если они доступны"];
   if (!on && !p.premium) lines.push("", "<i>Оплата откроется позже. Пока всё работает бесплатно для всех.</i>");
   const kb = [];
-  if (env.APP_URL) kb.push([{ text: "✨ Открыть тариф", web_app: { url: env.APP_URL + "/app?tab=tariff" } }]);
+  if (env.APP_URL) kb.push([{ text: "✨ Открыть тариф", web_app: { url: env.APP_URL + "/tariff" } }]);
   if (on) kb.push([BUY_BUTTON]);
   kb.push([{ text: "🧾 История покупок", callback_data: "p:history" }], [{ text: "🏠 Меню", callback_data: "m:home" }]);
   return [lines.join("\n"), kb];

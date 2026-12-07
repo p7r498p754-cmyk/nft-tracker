@@ -5,6 +5,7 @@ import { catalogOf, options } from "./editor.js";
 import { shortName } from "./card.js";
 import { PERIODS, series, seriesFiltered } from "./history.js";
 import { PAGE } from "./miniapp_page.js";
+import { TARIFF_PAGE } from "./tariff_page.js";
 import { coinChart } from "./coinchart.js";
 import { forUser, getUser } from "./db.js";
 import { allowance, PLANS, planOf, canBuy, priceFor, limitsOn, fmtDate, PERIOD_DAYS } from "./plans.js";
@@ -107,9 +108,9 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 
 export async function miniApp(request, env, now = Date.now()) {
   const url = new URL(request.url);
-  if (url.pathname === "/app" || url.pathname === "/deal") {
-    return new Response(url.pathname === "/deal" ? DEAL_PAGE : PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
-  }
+  const tariff = url.pathname === "/tariff" || (url.pathname === "/app" && url.searchParams.get("tab") === "tariff");
+  const page = tariff ? TARIFF_PAGE : url.pathname === "/deal" ? DEAL_PAGE : url.pathname === "/app" ? PAGE : null;
+  if (page) return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   if (!url.pathname.startsWith("/api/")) return null;
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
   await ensureSchema(env);            // the history table may not exist yet if no scan has run on this deployment
