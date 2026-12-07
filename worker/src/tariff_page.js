@@ -13,21 +13,7 @@ body{margin:0;padding:16px 14px 28px;background:var(--bg);color:var(--fg);font:1
 .phead,.ptrade,.pcompare,.pcheckout{border-radius:20px;margin-bottom:12px;padding:18px;background:var(--card);animation:in .42s ease-out both}
 .phead{color:#fff;background:radial-gradient(ellipse at 50% 0%,#6746b0,#2b2148 68%);overflow:hidden}
 .phead h2,.ptrade h3,.pcompare h3{margin:0 0 6px}
-.diamond-stage{position:relative;display:grid;place-items:center;height:106px;margin:0 auto 6px;perspective:340px}
-.diamond-stage::before{content:"";position:absolute;width:136px;height:95px;background:radial-gradient(ellipse,#a6a8ff63,transparent 71%);pointer-events:none}
-.diamond{position:relative;width:106px;height:84px;filter:drop-shadow(0 10px 12px #100a3699);animation:diamond-turn 4.2s ease-in-out 2}
-.diamond-gem,.diamond-gem span{position:absolute;inset:0}
-.diamond-gem{overflow:hidden;clip-path:polygon(0 34%,22% 4%,78% 4%,100% 34%,50% 100%);background:#d9e8ff}
-.diamond-gem span:nth-child(1){clip-path:polygon(22% 4%,78% 4%,63% 23%,37% 23%);background:linear-gradient(32deg,#84a8f3,#fff 68%,#c6daff)}
-.diamond-gem span:nth-child(2){clip-path:polygon(0 34%,22% 4%,37% 23%,28% 42%);background:linear-gradient(145deg,#fff,#a9c7ff 62%,#7d8ed5)}
-.diamond-gem span:nth-child(3){clip-path:polygon(37% 23%,63% 23%,72% 42%,28% 42%);background:linear-gradient(156deg,#f8fbff,#cbdcff 52%,#899ce9)}
-.diamond-gem span:nth-child(4){clip-path:polygon(63% 23%,78% 4%,100% 34%,72% 42%);background:linear-gradient(32deg,#425bb4,#b8c5f8 71%,#e0e8ff)}
-.diamond-gem span:nth-child(5){clip-path:polygon(0 34%,28% 42%,50% 100%);background:linear-gradient(35deg,#5473bf,#d2e7ff 72%,#fff)}
-.diamond-gem span:nth-child(6){clip-path:polygon(28% 42%,72% 42%,50% 100%);background:linear-gradient(155deg,#d2e0ff 29%,#8c8edc 56%,#f0efff 86%)}
-.diamond-gem span:nth-child(7){clip-path:polygon(72% 42%,100% 34%,50% 100%);background:linear-gradient(149deg,#b2b7ff 34%,#5863bd 63%,#a7c7ff)}
-.diamond-gem::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 36%,#fff9 49%,transparent 62%);transform:translateX(-105%);animation:diamond-shine 4.2s ease-in-out 2}
-@keyframes diamond-turn{30%{transform:translateY(-5px) rotateY(-19deg) rotateZ(-5deg)}65%{transform:translateY(-2px) rotateY(17deg) rotateZ(4deg)}}
-@keyframes diamond-shine{48%,100%{transform:translateX(105%)}}
+.gem{display:block;width:min(100%,320px);height:188px;margin:auto;touch-action:pan-y;cursor:grab;background:radial-gradient(ellipse at center,#a69eff44,transparent 65%)}.gem:active{cursor:grabbing}
 .pst{color:#e5dafa}
 .ptrade{text-align:left;position:relative;overflow:hidden;color:#f8f6ff;background:linear-gradient(145deg,#33255c,#202746);animation-delay:.08s}
 .ptrade::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,#d1b8ff24 50%,transparent 65%);transform:translateX(-100%);animation:trade-glint 1.6s ease-out .24s both}
@@ -58,11 +44,69 @@ async function api(path){
 function showLoadError(){
   $("pnote").textContent="Не удалось загрузить тариф. Откройте его из меню бота в Telegram.";
 }
+function mountGem(canvas){
+  const ctx=canvas.getContext("2d");
+  if(!ctx)return;
+  const faces=[];
+  const ring=(radius,y,offset)=>Array.from({length:12},(_,i)=>{
+    const angle=(i+offset)*Math.PI/6;
+    return [radius*Math.cos(angle),y,radius*Math.sin(angle)];
+  });
+  const table=ring(.56,.48,.5), waist=ring(1,.08,0), edge=ring(.995,.035,0);
+  faces.push(table);
+  for(let i=0;i<12;i++){
+    const j=(i+1)%12;
+    faces.push([waist[i],table[i],waist[j]],[table[i],table[j],waist[j]],
+      [waist[i],waist[j],edge[j],edge[i]],[edge[i],edge[j],[0,-.94,0]]);
+  }
+  let yaw=.3,pitch=.29;
+  function draw(){
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w||!h)return;
+    const d=Math.min(devicePixelRatio||1,3);
+    canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);
+    ctx.scale(d,d);
+    const scale=Math.min(w*.39,h*.49);
+    const rotate=([x,y,z])=>{
+      const depth=z*Math.cos(yaw)-x*Math.sin(yaw);
+      return [x*Math.cos(yaw)+z*Math.sin(yaw),y*Math.cos(pitch)-depth*Math.sin(pitch),y*Math.sin(pitch)+depth*Math.cos(pitch)];
+    };
+    const polygons=faces.map(face=>face.map(rotate));
+    const depth=points=>points.reduce((sum,p)=>sum+p[2],0)/points.length;
+    polygons.sort((a,b)=>depth(a)-depth(b));
+    for(const points of polygons){
+      const [a,b,c]=points;
+      const u=b.map((v,i)=>v-a[i]),v=c.map((n,i)=>n-a[i]);
+      const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      const length=Math.hypot(...n);
+      const light=Math.abs((-.48*n[0]+.72*n[1]+.5*n[2])/length);
+      const shine=Math.pow(light,5);
+      const xy=points.map(([x,y,z])=>[w/2+x*scale/(1-z*.12),h*.46-y*scale/(1-z*.12)]);
+      const grad=ctx.createLinearGradient(...xy[0],...xy[2]);
+      const hue=204+32*Math.abs(n[0]/length);
+      grad.addColorStop(0,"hsl("+hue+" 86% "+(28+68*light)+"%)");
+      grad.addColorStop(.58,"hsl("+hue+" 78% "+(22+55*light+20*shine)+"%)");
+      grad.addColorStop(1,"hsl(202 94% "+(48+51*light)+"%)");
+      ctx.beginPath();xy.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+      ctx.fillStyle=grad;ctx.fill();ctx.strokeStyle="rgba(226,243,255,.48)";ctx.lineWidth=.65;ctx.stroke();
+    }
+  }
+  let last=null;
+  canvas.onpointerdown=e=>{last=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
+  canvas.onpointermove=e=>{
+    if(last){yaw+=(e.clientX-last[0])*.018;pitch=Math.max(-1,Math.min(1,pitch+(e.clientY-last[1])*.009));draw()}
+    last=[e.clientX,e.clientY];
+  };
+  canvas.onpointerleave=canvas.onpointerup=canvas.onpointercancel=()=>{last=null};
+  draw();
+  const resize=()=>{if(canvas.isConnected)draw();else window.removeEventListener("resize",resize)};
+  window.addEventListener("resize",resize);
+}
 function premView(){
 const v=$("pview");const left=me?.until?Math.max(0,Math.ceil((me.until-Date.now())/864e5)):0;
 const status=me?.lifetime?"PREMIUM навсегда":me?.premium?"PREMIUM до "+me.until_text+" (ещё "+left+" дн.)":me?"FREE":"Загрузка тарифа…";
 const row=(a,b,c)=>'<tr><th scope="row">'+a+'</th><td>'+b+'</td><td class="g">'+c+'</td></tr>';
-v.innerHTML='<div class="pcard"><header class="phead"><div class="diamond-stage" aria-hidden="true"><div class="diamond"><div class="diamond-gem"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div><h2>PREMIUM</h2><div class="pst" id="planStatus"></div></header>'+
+v.innerHTML='<div class="pcard"><header class="phead"><canvas class="gem" id="gem" aria-label="Вращающийся бриллиант"></canvas><h2>PREMIUM</h2><div class="pst" id="planStatus"></div></header>'+
 '<section class="ptrade"><span class="pnew">Новое в PREMIUM</span><h3>Оценка трейдов</h3><p>Сравните подарок, который отдаёте, с тем, который получаете. Если есть данные по обоим подаркам, трекер покажет ориентир по стоимости и разницу в GRAM.</p>'+
 '<ul><li>Вставьте ссылку на подарок или укажите коллекцию, модель, фон и узор вручную.</li>'+
 '<li>Сопоставьте два графика за 30 дней и цены на выбранную дату.</li>'+
@@ -71,9 +115,10 @@ v.innerHTML='<div class="pcard"><header class="phead"><div class="diamond-stage"
 '<section class="pcompare"><h3>Возможности тарифов</h3><table class="pr"><thead><tr><th scope="col">Возможность</th><th scope="col">FREE</th><th scope="col">PREMIUM</th></tr></thead><tbody>'+
 row("Коллекции Portals и Fragment","До 2","Все")+row("Уведомления в сутки","5","Без лимита")+row("Доставка уведомлений","Раз в 5 ч","Без ожидания, с приоритетом")+row("Фильтры","Коллекция и цена","Модель, фон, узор, скидка к рынку")+row("Алерты на изменение цены","—","Есть")+row("История продаж и аналитика","30 дней","Полная")+row("Лучшие предложения и «Мои NFT»","—","Есть")+row("Оценка трейдов и цен","—","Есть")+row("Значок PREMIUM","—","Есть")+'</tbody></table></section>'+
 '<section class="pcheckout"><div class="pp"><b>'+Number(me?.pay?me.price:150)+' ⭐</b> / '+Number(me?.days??30)+' дней</div>'+
-(me?.pay&&!me.lifetime?'<button class="buy" id="buy">'+(me.premium?"Продлить подписку":"Оформить подписку")+'</button>':'')+
+(me&&!me.lifetime?'<button class="buy" id="buy" '+(me.pay?"":"disabled")+'>'+("Оформить подписку с автопродлением")+'</button>':'')+
 '<div class="note" id="pnote">'+(me?.pay&&!me.lifetime?"Автопродление каждые 30 дней. Отменить можно в Telegram → Мои звёзды → Подписки.":me&&!me.pay&&!me.lifetime?"Оплата сейчас недоступна.":"")+'</div></section></div>';
 $("planStatus").textContent=me?"Ваш тариф: "+status:status;
+mountGem($("gem"));
 const b=$("buy");if(b)b.onclick=async()=>{if(!(me&&me.pay))return;b.disabled=true;try{const r=await api("/api/invoice");tg.openInvoice(r.url,st=>{b.disabled=false;if(st==="paid"){$("pnote").textContent="✅ Оплата получена, PREMIUM включится через несколько секунд.";setTimeout(()=>api("/api/me").then(x=>{me=x;premView()}).catch(showLoadError),3000)}})}catch(e){b.disabled=false;$("pnote").textContent="Не получилось открыть оплату: "+e.message}}}
 premView();
 api("/api/me").then(x=>{me=x;premView()}).catch(showLoadError);
