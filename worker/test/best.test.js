@@ -50,3 +50,15 @@ test("/api/best is PREMIUM only", async () => {
   assert.equal(await get(555), 403);
   assert.equal(await get(OWNER), 200);
 });
+
+test("seasons are learned from the bot's own history and shown with the real past growth", async () => {
+  const { learnSeasons } = await import("../src/best.js");
+  const meds = []; for (let d = -60; d <= 0; d++) meds.push({ k: "santahat", day: iso(Date.parse("2026-01-01T00:00:00Z") + d * DAY), med: d < -45 ? 10 : 10 + (d + 45) * 0.2 });
+  const st = learnSeasons(meds, Date.parse("2026-12-07T12:00:00Z"));
+  assert.equal(st.ny.santahat.year, 2026);
+  assert.ok(st.ny.santahat.pct > 70 && st.ny.santahat.pct < 95);
+  const dec = Date.parse("2026-12-07T12:00:00Z");
+  const r = rank(days("santahat", Array(14).fill(10), 4, dec), { santahat: 10 }, ["Santa Hat"], {}, dec, 12, st);
+  assert.match(r[0].why[0], /в 2026 г\. за этот период: \+\d/);
+  assert.ok(r[0].profit > 50);
+});
