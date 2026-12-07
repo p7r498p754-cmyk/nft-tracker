@@ -49,8 +49,29 @@ export function seasonOf(name, now) {
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
 
+// Learned from the bot's own history: for every past holiday it saw, how much the median sale price of each gift
+// changed from the start of the run-up (peak − lead) to the peak. {seasonId: {k: {pct, year}}}; the latest year wins.
+export function learnSeasons(rows, now) {
+  const by = new Map();
+  for (const r of rows) { if (!by.has(r.k)) by.set(r.k, new Map()); by.get(r.k).set(r.day, r.med); }
+  const around = (m, t, span) => { const v = []; for (let d = -span; d <= span; d++) { const x = m.get(iso(t + d * D)); if (x > 0) v.push(x); } return median(v); };
+  const out = {};
+  const y0 = new Date(now).getUTCFullYear();
+  for (const s of SEASONS) for (const year of [y0 - 2, y0 - 1, y0]) {
+    const p = peakTime(s, year);
+    if (p == null || p > now - 2 * D) continue;
+    for (const g of s.gifts) {
+      const k = shortName(g), m = by.get(k);
+      if (!m) continue;
+      const before = around(m, p - s.lead * D, 3), at = around(m, p - 2 * D, 2);
+      if (before > 0 && at > 0) (out[s.id] ??= {})[k] = { pct: Math.round((at / before - 1) * 1000) / 10, year };
+    }
+  }
+  return out;
+}
+
 // Pure scoring: rows = [{k, day, med, sales_n}] for the last ~30 days; floors = {k: lowest listing, GRAM}.
-export function rank(rows, floors, names, thumbs, now, limit = 12) {
+export function rank(rows, floors, names, thumbs, now, limit = 12, learned = {}) {
   const by = new Map();
   for (const r of rows) { if (!by.has(r.k)) by.set(r.k, []); by.get(r.k).push(r); }
   const cut7 = iso(now - 7 * D), cut14 = iso(now - 14 * D);
@@ -67,10 +88,15 @@ export function rank(rows, floors, names, thumbs, now, limit = 12) {
     const mom = recent.length >= 2 && prior.length >= 2 ? avg(recent) / avg(prior) - 1 : null;
     const disc = floor / med14 - 1;                                     // < 0: listed below what it sells for
     const season = seasonOf(name, now);
+    const past = season ? learned?.[season.id]?.[k] : null;            // real growth seen last time, when the bot has it
+    if (season && past) {
+      if (season.s > 0) season.s = clamp(past.pct / 25, -1, 1) * (0.35 + 0.65 * season.s);
+      season.text += ` (в ${past.year} г. за этот период: ${past.pct > 0 ? "+" : ""}${past.pct}%)`;
+    }
     const liq = clamp(sales14 / 40, 0, 1);
     let sc = 0.30 * clamp((mom ?? 0) / 0.2, -1, 1) + 0.30 * clamp(-disc / 0.15, -1, 1) + 0.30 * (season?.s ?? 0);
     sc *= 0.5 + 0.5 * liq;
-    const up = Math.max(mom ?? 0, 0) * 0.5 + Math.max(season?.s ?? 0, 0) * 0.12;
+    const up = Math.max(mom ?? 0, 0) * 0.5 + (past && season?.s > 0 ? Math.max(past.pct, 0) / 100 : Math.max(season?.s ?? 0, 0) * 0.12);
     const target = Math.max(med14 * (1 + up), floor);
     const profit = target / floor - 1;
     const why = [];
@@ -81,7 +107,7 @@ export function rank(rows, floors, names, thumbs, now, limit = 12) {
     if (season && season.s < 0) why.push(season.text);
     if (sc <= 0.05 || profit < 0.03) continue;
     out.push({ k, name, img: thumbs?.[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, floor, target: +target.toFixed(2), profit: Math.round(profit * 1000) / 10,
-      score: Math.round(sc * 100), sales14, mom: mom == null ? null : Math.round(mom * 1000) / 10, season: season ? { name: season.name, days: season.days } : null, why });
+      score: Math.round(sc * 100), sales14, mom: mom == null ? null : Math.round(mom * 1000) / 10, season: season ? { name: season.name, days: season.days, past: past ?? null } : null, why });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
@@ -92,7 +118,13 @@ export async function bestList(env, names, now) {
   if (cached && now - cached.at < 30 * 60e3) return cached;
   const [floors, thumbs] = [(await kvJson(env, "floors", null))?.map ?? {}, await kvJson(env, "thumbs", {})];
   const rows = (await env.DB.prepare("SELECT day, k, med, sales_n FROM daily WHERE day>=? AND med>0").bind(iso(now - 15 * D)).all()).results;
-  const res = { at: now, items: rank(rows, floors, names, thumbs, now) };
+  let learned = await kvJson(env, "season_learned", null);
+  if (!learned || now - learned.at > D) {                              // about a year of daily medians, once a day
+    const hist = (await env.DB.prepare("SELECT day, k, med FROM daily WHERE day>=? AND med>0").bind(iso(now - 800 * D)).all()).results;
+    learned = { at: now, stats: learnSeasons(hist, now) };
+    await kvSetJson(env, "season_learned", learned);
+  }
+  const res = { at: now, items: rank(rows, floors, names, thumbs, now, 12, learned.stats) };
   await kvSetJson(env, "best", res);
   return res;
 }
