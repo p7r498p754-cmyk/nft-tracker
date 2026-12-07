@@ -23,6 +23,13 @@ export function stars(value, rates) {
   return g > 0 && s > 0 ? (value * g) / s : null;
 }
 
+// Approximate price in US dollars: GRAM -> RUB -> USD with the same rates the Mini App uses.
+export function usd(value, rates, usdRub) {
+  const g = Number(rates?.gram_rub), k = Number(usdRub);
+  return g > 0 && k > 0 ? (value * g) / k : null;
+}
+const dollars = (n) => "$" + (n >= 100 ? grouped(n) : n >= 1 ? String(+n.toFixed(2)) : String(+n.toFixed(3)));
+
 export const shortName = (name) => String(name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function ago(at, now) {
@@ -42,13 +49,14 @@ const diff = (value, base) => {
 export function cardText(ev, ctx = {}) {
   const base = UNITS[ev.market] ?? "GRAM";
   const unit = base === "GRAM" && ctx.emoji?.gram ? `${gramIcon(ctx.emoji)} GRAM` : base;
-  const st = stars(ev.price, ctx.rates);
+  const st = stars(ev.price, ctx.rates), du = usd(ev.price, ctx.rates, ctx.usd_rub);
+  const approx = [st ? `≈${grouped(st)} ${starIcon(ctx.emoji)}` : null, du ? `≈${dollars(du)}` : null].filter(Boolean).join(" · ");
   const r = ev.rarity ?? {};
   const attr = (icon, label, value, rar) => `${icon} ${label}: <b>${esc(value || "—")}</b>${rar ? ` · ${rar}%` : ""}`;
   const lines = [
     "🎯 <b>Подарок найден</b>",
     `${giftIcon(ctx.emoji, ev.name)} <b>${esc(ev.name)}</b>${ev.number ? ` #${esc(ev.number)}` : ""}`,
-    `💰 <b>${price(ev.price)} ${unit}</b>${st ? ` (≈${grouped(st)} ${starIcon(ctx.emoji)})` : ""}`,
+    `💰 <b>${price(ev.price)} ${unit}</b>${approx ? ` (${approx})` : ""}`,
     "",
     attr("🎨", "Фон", ev.backdrop, r.backdrop),
     attr("🧩", "Модель", ev.model, r.model),
@@ -106,8 +114,8 @@ export const cardKeyboard = (ev, template = DEFAULT_LINK) => [
 
 // Context shown on the card: exchange rates, collection floor and an estimate from recorded sales.
 export async function context(env, ev, now, salesRows = null) {
-  const [rates, floors] = await Promise.all([kvJson(env, "rates", null), kvJson(env, "floors", null)]);
-  const ctx = { rates, now, floor: floors?.map?.[shortName(ev.name)] ?? null, estimate: null, emoji: await emojiMap(env, now).catch(() => null) };
+  const [rates, floors, crypto] = await Promise.all([kvJson(env, "rates", null), kvJson(env, "floors", null), kvJson(env, "crypto", null)]);
+  const ctx = { rates, usd_rub: crypto?.usd_rub > 0 ? crypto.usd_rub : null, now, floor: floors?.map?.[shortName(ev.name)] ?? null, estimate: null, emoji: await emojiMap(env, now).catch(() => null) };
   try {
     // The estimate needs sales of the same collection AND model (both tiers); callers that already loaded them pass them in.
     const rows = salesRows ?? (ev.model ? (await env.DB.prepare("SELECT gift_id,name,model,backdrop,symbol,price,at FROM sales WHERE name=? AND model=? AND at>? LIMIT 600")
