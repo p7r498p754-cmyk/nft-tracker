@@ -263,3 +263,15 @@ test("trade compares manual and linked gifts without writing to the portfolio", 
   assert.equal(result.receive.gift.number, 727);
   assert.equal(result.delta, 0);
 });
+
+test("deal falls back to a fresh collection floor and ignores stale floors", async () => {
+  const { env } = await ready();
+  await makePremium(env, 555);
+  const path = "/api/deal?gift=PlushPepe-727&price=80";
+  await kvSetJson(env, "floors", { at: NOW, map:{plushpepe:100} });
+  const [, deal] = await get(env, 555, path);
+  assert.equal(deal.estimate.tier, "floor");
+  assert.equal(deal.gap, 20);
+  await kvSetJson(env, "floors", { at: NOW-DAY, map:{plushpepe:100} });
+  assert.equal((await get(env, 555, path))[1].gap, null);
+});
