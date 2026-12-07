@@ -9,6 +9,8 @@ import { forUser, getUser } from "./db.js";
 import { allowance, PLANS, planOf, canBuy, priceFor, limitsOn, fmtDate, PERIOD_DAYS } from "./plans.js";
 import { tg } from "./telegram.js";
 import { subscriptionLink } from "./pay.js";
+import { bestList } from "./best.js";
+import { ratesOf } from "./portfolio.js";
 import { addGift, editGift, deleteGift, wipe, setAlerts, portfolioView, portfolioChart, giftDetail } from "./portfolio.js";
 
 const q = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
@@ -165,6 +167,12 @@ async function api(url, env, now, uid = 0, request = null) {
     const rows = (catalogOf(env).collections ?? []).map((name) => { const k = shortName(name);
       return { k, name, floor: floors[k] ?? null, lots: { portals: listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, chg: chg.get(k) ?? null }; });
     return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), lots_at: listed.at ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
+  }
+  if (url.pathname === "/api/best") {                  // PREMIUM only, checked here on the server
+    const e = uid ? await personEnv(env, uid) : null;
+    if (!e || !(await planOf(e, now)).premium) return json({ error: "premium" }, 403);
+    const r = await bestList(env, catalogOf(env).collections ?? [], now);
+    return json({ at: r.at, items: r.items, rates: await ratesOf(env) });
   }
   if (url.pathname === "/api/crypto") {
     const c = await kvJson(env, "crypto", null);
