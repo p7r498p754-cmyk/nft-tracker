@@ -163,7 +163,7 @@ test("editor: five buttons, pickers, save", async () => {
     { name: "Plush Pepe", backdrop: "Amber", symbol: "Moon" }, { name: "Plush Pepe", backdrop: "Black", symbol: "Coconut" },
     { name: "Toy Bear", backdrop: "Red", symbol: "Star" }]);
   const [, kb] = await watch.onCallback(env, "wf:home");
-  assert.deepEqual(kb.slice(0, 4).flat().map((b) => b.text), ["🎁 НФТ", "🧩 Модель", "🎨 Фон", "🔹 Узор", "💰 Цена", "📉 Скидка", "🏪 Маркет"]);
+  assert.deepEqual(kb.slice(0, 4).flat().map((b) => b.text), ["🎁 НФТ", "🧩 Модель", "🎨 Фон", "🔹 Узор", "Цена · GRAM", "📉 Скидка", "🏪 Маркет"]);
   let [text, k] = await watch.onCallback(env, "wf:list:nft:0");
   assert.deepEqual(k.slice(1, -2).flat().map((b) => b.text), ["Plush Pepe", "Toy Bear"]);
   await watch.onCallback(env, "wf:pick:nft:0");
