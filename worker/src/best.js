@@ -124,7 +124,12 @@ export async function bestList(env, names, now) {
     learned = { at: now, stats: learnSeasons(hist, now) };
     await kvSetJson(env, "season_learned", learned);
   }
-  const res = { at: now, items: rank(rows, floors, names, thumbs, now, 12, learned.stats) };
+  const items = rank(rows, floors, names, thumbs, now, 12, learned.stats);
+  if (items.length) {                                                   // the whole history the bot has for the chosen gifts
+    const all = (await env.DB.prepare(`SELECT day, k, med FROM daily WHERE med>0 AND k IN (${items.map(() => "?").join(",")}) ORDER BY day`).bind(...items.map((x) => x.k)).all()).results;
+    for (const x of items) { const p = all.filter((r) => r.k === x.k).map((r) => [Date.parse(r.day + "T12:00:00Z"), r.med]); if (p.length) x.pts = p; }
+  }
+  const res = { at: now, items };
   await kvSetJson(env, "best", res);
   return res;
 }
