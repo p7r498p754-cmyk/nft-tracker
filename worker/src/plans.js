@@ -1,6 +1,6 @@
 // Tariffs: FREE and PREMIUM (150 Telegram Stars for 30 days). NOTHING here changes the bot until the owner switches it on:
 //   kv "pay"    = "1"  → people can buy PREMIUM (invoice, pre-checkout, activation)
-//   kv "limits" = "1"  → FREE limits are enforced (until then everyone keeps full access, as before)
+//   kv "limits" = "1"  → FREE limits are enforced (public sales also enforce limits)
 // The owner has PREMIUM for life. Expiry is computed from the stored date (plan_until), so there is no job that could miss a downgrade.
 import { kvGet, kvSet, kvJson } from "./db.js";
 
@@ -25,7 +25,7 @@ export async function canBuy(env, uid) {
 }
 export const priceFor = async (env) => ((await payMode(env)) === "test" ? TEST_PRICE : PRICE_STARS);
 export const PAID_AMOUNTS = [PRICE_STARS, TEST_PRICE];
-export const limitsOn = async (env) => (await kvGet(env, "limits", "0")) === "1";
+export const limitsOn = async (env) => (await kvGet(env, "limits", "0")) === "1" || await payOn(env);
 export const isOwner = (env) => env.uid !== undefined && Number(env.OWNER_CHAT_ID) === Number(env.uid);
 
 // { premium, until, lifetime, plan }. `until` is when PREMIUM ends (ms), 0 for FREE.
