@@ -3,7 +3,7 @@ import { allowance, usableFilters } from "./plans.js";
 import { kvSet, kvJson, kvSetJson } from "./db.js";
 import { esc } from "./telegram.js";
 import { MARKETS } from "./card.js";
-import { emojiMap, giftIconId } from "./emoji.js";
+import { emojiMap, gramIcon, giftIconId } from "./emoji.js";
 import bundled from "./catalog.json" with { type: "json" };
 
 export const MAX_FILTERS = 20;
@@ -71,12 +71,22 @@ export async function remove(env, id) {
   await saveFilters(env, (await filters(env)).filter((f) => f.id !== id));
 }
 
+const unitOf = d => d.market === "fragment" ? "TON" : d.market === "any" ? "GRAM/TON" : "GRAM";
+async function currency(env, d) {
+  const unit = unitOf(d);
+  if (unit === "TON") return { unit, label: unit, icon: {} };
+  const map = await emojiMap(env).catch(() => null);
+  return { unit, label: gramIcon(map) + " " + unit,
+    icon: map?.gram ? { icon_custom_emoji_id: map.gram } : {} };
+}
+
 export function describe(item) {
   const bits = [`<b>${esc(item.name || "любая коллекция")}</b>`];
   for (const [f, label] of [["model", "модель"], ["backdrop", "фон"], ["symbol", "узор"]]) {
     if (item[f]) bits.push(`${label} ${esc(item[f])}`);
   }
-  if (item.max) bits.push(`до ${esc(item.max)}`);
+  if (item.exact) bits.push(`ровно ${esc(item.exact)} ${unitOf(item)}`);
+  if (item.max) bits.push(`до ${esc(item.max)} ${unitOf(item)}`);
   if (item.discount) bits.push(`скидка от ${Number(item.discount)}%`);
   if (item.market && item.market !== "portals") bits.push(esc(MARKETS[item.market] ?? item.market));
   return bits.join(" · ");
@@ -178,7 +188,7 @@ export async function onTemplate(env, data) {
   if (!fields) return templatesScreen(env);
   const items = await filters(env);
   if (items.length >= MAX_FILTERS) return listScreen(env, `Можно сохранить до ${MAX_FILTERS} фильтров. Удалите лишние.`);
-  const same = items.find((f) => ["name", "discount", "market", "model", "backdrop", "symbol", "max"].every((k) => String(f[k] ?? "") === String(fields[k] ?? "")));
+  const same = items.find((f) => ["name", "discount", "market", "model", "backdrop", "symbol", "max", "exact"].every((k) => String(f[k] ?? "") === String(fields[k] ?? "")));
   if (same) return listScreen(env, "Такой фильтр уже есть: " + describe(same));
   items.push({ id: rand(), ...fields });
   await saveFilters(env, items);
@@ -255,6 +265,7 @@ const mark = (on, text) => (on ? "✅ " : "") + text;
 
 export async function editor(env, notice = "") {
   const d = await draftOf(env);
+  const money = await currency(env, d);
   const v = (x, empty) => (x ? `<b>${esc(x)}</b>` : `<i>${empty}</i>`);
   const lines = [
     notice ? notice + "\n" : "",
@@ -263,7 +274,7 @@ export async function editor(env, notice = "") {
     `🧩 Модель: ${v(d.model, "любая")}`,
     `🎨 Фон: ${v(d.backdrop, "любой")}`,
     `🔹 Узор: ${v(d.symbol, "любой")}`,
-    `💰 Цена: ${d.max ? `до <b>${esc(d.max)}</b>` : "<i>любая</i>"}`,
+    `Цена (${money.label}): ${d.exact ? `ровно <b>${esc(d.exact)}</b>` : d.max ? `до <b>${esc(d.max)}</b>` : "<i>любая</i>"}`,
     `📉 Скидка: ${d.discount ? `от <b>${d.discount}%</b>` : "<i>не важна</i>"}`,
     `🏪 Маркет: <b>${esc(MARKETS[d.market] ?? "Portals")}</b>`,
     "",
@@ -272,7 +283,7 @@ export async function editor(env, notice = "") {
   const kb = [
     [{ text: mark(d.name, "🎁 НФТ"), callback_data: "wf:list:nft:0" }, { text: mark(d.model, "🧩 Модель"), callback_data: "wf:list:mdl:0" }],
     [{ text: mark(d.backdrop, "🎨 Фон"), callback_data: "wf:list:bd:0" }, { text: mark(d.symbol, "🔹 Узор"), callback_data: "wf:list:sym:0" }],
-    [{ text: mark(d.max, "💰 Цена"), callback_data: "wf:price" }, { text: mark(d.discount, "📉 Скидка"), callback_data: "wf:disc" }],
+    [{ ...money.icon, text: mark(d.max || d.exact, "Цена · " + money.unit), callback_data: "wf:price" }, { text: mark(d.discount, "📉 Скидка"), callback_data: "wf:disc" }],
     [{ text: "🏪 Маркет", callback_data: "wf:mkt" }],
     [{ text: d.editId ? "✅ Сохранить изменения" : "✅ Сохранить фильтр", callback_data: "wf:save" }, { text: "♻️ Сбросить", callback_data: "wf:reset" }],
     [{ text: "📋 Мои фильтры", callback_data: "m:filters" }, { text: "🏠 Меню", callback_data: "m:home" }],
@@ -319,18 +330,20 @@ async function picker(env, kind, page, values = null, query = "") {
   return [text, kb];
 }
 
-const priceScreen = (d) => {
-  const kb = [];
+const priceScreen = async (env, d) => {
+  const money = await currency(env, d);
+  const kb = [[{ ...money.icon, text: mark(d.exact, "Точная цена · " + money.unit), callback_data: "wf:exact" }]];
   for (let i = 0; i < PRICES.length; i += 3) {
     kb.push(PRICES.slice(i, i + 3).map((p) => ({ text: mark(Number(d.max) === p, `до ${p}`), callback_data: `wf:p:${p}` })));
   }
-  kb.push([{ text: mark(!d.max, "Любая"), callback_data: "wf:p:0" }, { text: "✍️ Своя цена", callback_data: "wf:pcustom" }], BACK);
-  return ["💰 Максимальная цена лота (Portals — GRAM, Fragment — TON):", kb];
+  kb.push([{ text: mark(!d.max && !d.exact, "Любая"), callback_data: "wf:p:0" }, { text: "✍️ Своя цена", callback_data: "wf:pcustom" }], BACK);
+  return [`Цена в ${money.label}. Выберите точную сумму или верхний предел.`, kb];
 };
 
 // Returns [text, keyboard] for wf:* buttons, or null.
 export async function onCallback(env, data) {
   const p = data.split(":");
+  await kvSet(env, "await", "null");
   if (data === "wf:home") return editor(env);
   if (data === "wf:new" || data === "wf:reset") { await kvSet(env, "watch_draft", "{}"); return editor(env); }
   if (p.length === 4 && p[1] === "list" && KINDS[p[2]] && /^\d+$/.test(p[3])) return picker(env, p[2], Number(p[3]));
@@ -349,16 +362,21 @@ export async function onCallback(env, data) {
     await saveDraft(env, d);
     return editor(env);
   }
-  if (data === "wf:price") return priceScreen(await draftOf(env));
+  if (data === "wf:price") return priceScreen(env, await draftOf(env));
   if (p.length === 3 && p[1] === "p" && /^\d+$/.test(p[2])) {
     const d = await draftOf(env);
+    delete d.exact;
     if (PRICES.includes(Number(p[2]))) d.max = p[2]; else delete d.max;
     await saveDraft(env, d);
     return editor(env);
   }
+  if (data === "wf:exact") {
+    await kvSetJson(env, "await", { type: "exact", at: Date.now() });
+    return [`Введите точную цену в ${(await currency(env, await draftOf(env))).label}, например <code>12,5</code>. Оставьте любую коллекцию или выберите подарок через «🎁 НФТ». Затем сохраните фильтр.`, [BACK]];
+  }
   if (data === "wf:pcustom") {
     await kvSetJson(env, "await", { type: "price", at: Date.now() });
-    return ["✍️ Напишите максимальную цену числом, например <code>12.5</code>.", [BACK]];
+    return [`✍️ Напишите максимальную цену в ${(await currency(env, await draftOf(env))).label}, например <code>12.5</code>.`, [BACK]];
   }
   if (data === "wf:disc") {
     const d = await draftOf(env);
@@ -386,12 +404,12 @@ export async function onCallback(env, data) {
   }
   if (data === "wf:save") {
     const d = await draftOf(env);
-    if (!["name", "model", "backdrop", "symbol", "discount", "max"].some((k) => d[k])) {
+    if (!["name", "model", "backdrop", "symbol", "discount", "max", "exact"].some((k) => d[k])) {
       return editor(env, "⚠️ Выберите хотя бы одно условие, иначе бот присылал бы каждый лот.");
     }
     const items = await filters(env);
     const fields = {};
-    for (const k of ["name", "model", "backdrop", "symbol", "discount", "max", "market"]) if (d[k]) fields[k] = d[k];
+    for (const k of ["name", "model", "backdrop", "symbol", "discount", "max", "exact", "market"]) if (d[k]) fields[k] = d[k];
     const i = d.editId ? items.findIndex((f) => f.id === d.editId) : -1;
     if (i >= 0) {
       items[i] = { id: d.editId, ...fields, ...(items[i].paused ? { paused: true } : {}) };
@@ -411,10 +429,23 @@ export async function onText(env, text, now = Date.now()) {
   const waiting = await kvJson(env, "await", null);
   if (!waiting || now - Number(waiting.at ?? 0) > AWAIT_TTL) return null;
   await kvSet(env, "await", "null");
+  if (waiting.type === "exact") {
+    const value = String(text).trim().replace(",", ".");
+    if (!/^\d+(?:[.]\d{1,9})?$/.test(value) || !(Number(value) > 0 && Number(value) <= 1e7)) {
+      await kvSetJson(env, "await", waiting);
+      return ["Введите положительную цену до 10 000 000, например 12,5.", [BACK]];
+    }
+    const d = await draftOf(env);
+    delete d.max;
+    d.exact = String(Number(value));
+    await saveDraft(env, d);
+    return editor(env, "Выберите НФТ или оставьте любую коллекцию. Нажмите «Сохранить».");
+  }
   if (waiting.type === "price") {
     const n = Number(String(text).trim().replace(",", "."));
     if (!Number.isFinite(n) || n <= 0 || n > 1e7) return editor(env, "⚠️ Нужна цена положительным числом, например 12.5.");
     const d = await draftOf(env);
+    delete d.exact;
     d.max = String(n);
     await saveDraft(env, d);
     return editor(env);

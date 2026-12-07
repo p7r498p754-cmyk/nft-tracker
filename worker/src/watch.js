@@ -27,6 +27,7 @@ const needsAttrs = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discoun
 export function matchesBasic(ev, f) {
   if (f.paused || !marketOk(ev, f)) return false;
   if (f.name && norm(ev.name) !== norm(f.name)) return false;
+  if (f.exact && Number(ev.price) !== Number(f.exact)) return false;
   return !(f.max && ev.price > Number(f.max));
 }
 

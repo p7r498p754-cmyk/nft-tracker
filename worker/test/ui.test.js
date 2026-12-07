@@ -253,3 +253,26 @@ test("model filters match lots", async () => {
   await kvSetJson(env, "watch_filters", [{ id: "a", name: "Plush Pepe", model: "autumn" }]);
   assert.equal((await runScan(env)).sent, 1);
 });
+
+test("exact price alone, optional collection, retry and switch to ceiling", async () => {
+  const env = makeEnv();
+  const tap = data => watch.onCallback(env, data);
+  await tap("wf:new");
+  await tap("wf:exact");
+  await watch.onText(env, "-1");
+  await watch.onText(env, "12,50");
+  await tap("wf:save");
+  const [f] = await watch.filters(env);
+  assert.equal(f.exact, "12.5");
+  const lot = { market: "portals", name: "Pet Snake", price: 12.5 };
+  assert.ok(watch.matchesBasic(lot, f));
+  for (const price of [12.49, 12.51]) assert.ok(!watch.matchesBasic({ ...lot, price }, f));
+  assert.ok(watch.matchesBasic(lot, { ...f, name: lot.name }));
+  assert.ok(!watch.matchesBasic(lot, { ...f, name: "Plush Pepe" }));
+  await watch.onFilterAction(env, "f:edit:" + f.id);
+  await tap("wf:p:25");
+  await tap("wf:save");
+  const [edited] = await watch.filters(env);
+  assert.equal(edited.exact, undefined);
+  assert.equal(edited.max, "25");
+});
