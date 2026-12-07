@@ -1,6 +1,6 @@
 // Telegram update handling: screens, commands, buttons and typed input. Open to everyone: each person gets their own filters and settings.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, forUser, getUser, countUsers, setStatus, deleteUser, migrateLegacy } from "./db.js";
-import { premiumScreen, sendInvoice, onPreCheckout, onSuccessfulPayment, historyScreen, refund, grant, revoke, subsSummary, paymentsList } from "./pay.js";
+import { premiumScreen, sendInvoice, onPreCheckout, onSuccessfulPayment, onRefundedPayment, historyScreen, refund, grant, revoke, subsSummary, paymentsList } from "./pay.js";
 import { planOf, fmtDate, limitsOn, canBuy, payOn } from "./plans.js";
 import { WELCOME_FREE, WELCOME_PREMIUM_LINE, TERMS, PAYSUPPORT } from "./texts.js";
 import { backlog, enqueue } from "./outbox.js";
@@ -221,6 +221,10 @@ const welcomeText = async (env) => WELCOME_FREE + ((await payOn(env)) ? WELCOME_
 
 async function adminCommand(env, chat, arg, now) {
   const sw = arg.match(/^(pay|limits)\s+(on|off|test)$/i);
+  if (sw && sw[1].toLowerCase() === "limits" && sw[2].toLowerCase() === "off" && await payOn(env)) {
+    await send(env, chat, "При открытых продажах лимиты FREE обязательны.");
+    return;
+  }
   if (sw && !(sw[2].toLowerCase() === "test" && sw[1].toLowerCase() !== "pay")) { const v = sw[2].toLowerCase(); await kvSet(env, sw[1].toLowerCase(), v === "on" ? "1" : v === "test" ? "test" : "0"); await send(env, chat, `✅ ${sw[1]}: ${v}`); return; }
   const as = arg.match(/^asfree\s+(on|off)$/i);
   if (as) { await kvSet(env, "owner_asfree", as[1].toLowerCase() === "on" ? "1" : "0"); await send(env, chat, as[1].toLowerCase() === "on" ? "✅ Для проверки вы теперь на тарифе FREE (как все). Вернуть пожизненный PREMIUM: /admin asfree off" : "✅ Пожизненный PREMIUM владельца снова включён."); return; }
@@ -253,6 +257,11 @@ async function adminCommand(env, chat, arg, now) {
 export async function handleUpdate(root, update, now = Date.now()) {
   await ensureSchema(root);
   if (update.pre_checkout_query) { await onPreCheckout(root, update.pre_checkout_query); return; }
+  const returned = update.message?.refunded_payment;
+  if (returned && update.message.chat?.type === "private") {
+    await onRefundedPayment(root, update.message.chat.id, returned, now);
+    return;
+  }
   const paid = update.message?.successful_payment;
   if (paid && Number.isInteger(update.message?.chat?.id) && update.message.from?.id === update.message.chat.id) {
     const uid = update.message.chat.id;
