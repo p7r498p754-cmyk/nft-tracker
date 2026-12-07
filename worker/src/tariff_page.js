@@ -59,13 +59,16 @@ function mountGem(canvas){
     faces.push([waist[i],table[i],waist[j]],[table[i],table[j],waist[j]],
       [waist[i],waist[j],edge[j],edge[i]],[edge[i],edge[j],[0,-.94,0]]);
   }
-  let yaw=.3,pitch=.29;
+  const restYaw=.3,restPitch=.29,maxTilt=Math.PI/24;
+  let yaw=restYaw,pitch=restPitch;
   function draw(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     const d=Math.min(devicePixelRatio||1,3);
-    canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);
-    ctx.scale(d,d);
+    if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+      canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);
+    }
+    ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
     const scale=Math.min(w*.39,h*.49);
     const rotate=([x,y,z])=>{
       const depth=z*Math.cos(yaw)-x*Math.sin(yaw);
@@ -83,18 +86,43 @@ function mountGem(canvas){
       const shine=Math.pow(light,5);
       const xy=points.map(([x,y,z])=>[w/2+x*scale/(1-z*.12),h*.46-y*scale/(1-z*.12)]);
       const grad=ctx.createLinearGradient(...xy[0],...xy[2]);
-      const hue=204+32*Math.abs(n[0]/length);
-      grad.addColorStop(0,"hsl("+hue+" 86% "+(28+68*light)+"%)");
-      grad.addColorStop(.58,"hsl("+hue+" 78% "+(22+55*light+20*shine)+"%)");
-      grad.addColorStop(1,"hsl(202 94% "+(48+51*light)+"%)");
+      const hue=218+34*Math.abs(n[0]/length);
+      const reflection=Math.pow(Math.max(0,1-Math.abs(light-.63)*4),3);
+      grad.addColorStop(0,"hsl("+hue+" 21% "+(43+47*light)+"%)");
+      grad.addColorStop(.38,"hsl("+hue+" "+(18+24*reflection)+"% "+(37+40*light+18*reflection)+"%)");
+      grad.addColorStop(.74,"hsl("+hue+" 28% "+(50+36*light+12*shine)+"%)");
+      grad.addColorStop(1,"hsl(220 20% "+(63+33*light)+"%)");
       ctx.beginPath();xy.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
-      ctx.fillStyle=grad;ctx.fill();ctx.strokeStyle="rgba(226,243,255,.48)";ctx.lineWidth=.65;ctx.stroke();
+      ctx.fillStyle=grad;ctx.fill();
     }
   }
-  let last=null;
+  let last=null, idleTimer=0, frame=0;
+  function scheduleReturn(){
+    clearTimeout(idleTimer);
+    cancelAnimationFrame(frame);
+    idleTimer=setTimeout(()=>{
+      if(!canvas.isConnected)return;
+      const start=performance.now(),delta=pitch-restPitch;
+      const angle=Math.atan2(Math.sin(yaw-restYaw),Math.cos(yaw-restYaw));
+      function settle(now){
+        if(!canvas.isConnected)return;
+        const t=Math.min(1,Math.max(0,(now-start)/650));
+        const weight=1-t*t*(3-2*t);
+        yaw=restYaw+angle*weight;
+        pitch=restPitch+delta*weight;
+        draw();
+        if(t<1)frame=requestAnimationFrame(settle);
+      }
+      frame=requestAnimationFrame(settle);
+    },1500);
+  }
   canvas.onpointerdown=e=>{last=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
   canvas.onpointermove=e=>{
-    if(last){yaw+=(e.clientX-last[0])*.018;pitch=Math.max(-1,Math.min(1,pitch+(e.clientY-last[1])*.009));draw()}
+    if(last){
+      yaw+=(e.clientX-last[0])*.012;
+      pitch=Math.max(restPitch-maxTilt,Math.min(restPitch+maxTilt,pitch+(e.clientY-last[1])*.003));
+      draw();scheduleReturn();
+    }
     last=[e.clientX,e.clientY];
   };
   canvas.onpointerleave=canvas.onpointerup=canvas.onpointercancel=()=>{last=null};
