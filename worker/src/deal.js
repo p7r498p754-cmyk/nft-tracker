@@ -106,22 +106,18 @@ details{margin-bottom:12px}summary{cursor:pointer;padding:6px}
 .collection-list .photo{margin:auto;font-size:12px}
 .comparison .photo{font-size:13px}
 .collection-list .photo img{object-fit:contain;margin:auto}
+summary .photo{display:inline-grid;width:42px;height:42px;vertical-align:middle;margin-right:10px;font-size:10px}
+.collection-list button{background:#829bc419;color:inherit}
+.collection-list .photo{width:88px;max-width:100%;height:88px}
+.collection-list img{width:100%;height:100%}
+[hidden]{display:none!important}
 </style></head><body><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
 <form><label>Что оцениваем<select name="mode"><option value="buy">Покупку за GRAM</option><option value="trade">Обмен NFT ↔ NFT</option></select></label>
 <div id="sides"></div>
 <label id="price">Цена продавца · 💎 GRAM<input required inputmode="decimal" name="price" placeholder="Например, 12,5"></label>
 <button>Оценить</button></form><article aria-live="polite"></article>
-<template id="gift"><fieldset><legend></legend><label>Как указать подарок<select data-key="source"><option value="link">По ссылке</option><option value="manual">Выбрать характеристики</option></select></label>
-<div data-link><label>Ссылка или название и номер<input data-key="gift" maxlength="200" placeholder="t.me/nft/PlushPepe-727"></label></div>
-<div data-manual hidden>
-<label>Коллекция<select data-key="name"><option value="">Выберите коллекцию</option></select></label>
-<div class="collection-preview" hidden></div>
-<details open><summary>Коллекции с картинками</summary><div class="collection-list"></div></details>
-<label>Модель<input data-key="model" maxlength="64"></label>
-<label>Фон<input data-key="backdrop" maxlength="64"></label>
-<label>Узор<input data-key="symbol" maxlength="64"></label>
-</div></fieldset></template>
+<template id="gift"><fieldset><legend></legend></fieldset></template>
 <script>
 const tg=window.Telegram?.WebApp, form=document.querySelector('form'), out=document.querySelector('article'), btn=form.querySelector('button');
 tg?.ready();tg?.expand();
@@ -169,87 +165,76 @@ function traitPicture(parent,name,key,value,sample){
 function side(prefix){
   const block=document.querySelector('#gift').content.firstElementChild.cloneNode(true);
   document.querySelector('#sides').append(block);
-  const fields={};
-  for(const el of block.querySelectorAll('[data-key]')){
-    fields[el.dataset.key]=el;
-    el.name=prefix+el.dataset.key;
+  function hidden(key,value){
+    const input=add('input','',block);
+    input.type='hidden';input.name=prefix+key;input.value=value;
+    return input;
   }
-  for(const key of ['model','backdrop','symbol']){
-    const list=add('datalist','',block);
-    list.id=prefix+key+'-options';
-    fields[key].setAttribute('list',list.id);
-    const gallery=add('details','',fields[key].parentNode.parentNode);
-    fields[key].parentNode.after(gallery);
-    add('summary','Выбрать по картинке',gallery);
-    const grid=add('div','',gallery);grid.className='collection-list';grid.id=list.id+'-grid';
+  hidden('source','manual');
+  const labels={name:'Коллекция',model:'Модель',backdrop:'Фон',symbol:'Узор'};
+  const keys=Object.keys(labels);
+  const menus={};
+  let revision=0;
+  for(const key of keys){
+    const panel=add('details','',block);
+    const title=add('summary',labels[key],panel);
+    const grid=add('div','',panel);grid.className='collection-list';
+    panel.hidden=key!=='name';panel.open=!panel.hidden;
+    menus[key]={panel,title,grid,input:hidden(key,'')};
   }
-  const collectionList=block.querySelector('.collection-list');
-  const preview=block.querySelector('.collection-preview');
-  catalog.then(data=>{
-    for(const name of data?.collections||[]){
-      fields.name.add(new Option(name,name));
-      const button=add('button','',collectionList);button.type='button';
-      const img=add('img','',button);img.loading='lazy';img.alt='';
-      img.onerror=()=>img.remove();
-      img.src='https://fragment.com/file/gifts/'+collectionSlug(name)+'/thumb.webp';
-      add('span',name,button);
-      button.onclick=()=>{
-        fields.name.value=name;
-        fields.name.dispatchEvent(new Event('input',{bubbles:true}));
-        fields.name.onchange();
-        collectionList.parentNode.open=false;
+  function fill(key,values,media={}){
+    const menu=menus[key];
+    menu.grid.replaceChildren();
+    const samples=new Map((media[key+'s']||[]).map(item=>[item.n,item]));
+    for(const value of values){
+      const tile=add('button','',menu.grid);tile.type='button';
+      if(key==='name')photo(tile,collectionSlug(value),null,false);
+      else traitPicture(tile,menus.name.input.value,key,value,samples.get(value));
+      add('span',value,tile);
+      tile.onclick=async()=>{
+        out.replaceChildren();
+        menu.input.value=value;
+        menu.title.textContent=labels[key]+' · '+value;
+        menu.title.prepend(tile.firstChild.cloneNode(true));
+        menu.panel.open=false;
+        if(key==='name'){
+          const current=++revision;
+          for(const other of keys.slice(1)){
+            const item=menus[other];
+            item.input.value='';item.title.textContent=labels[other];
+            item.panel.hidden=true;item.panel.open=false;
+          }
+          status.textContent='Загружаем картинки…';
+          try{
+            const [response,images]=await Promise.all([
+              fetch('/api/deal/options?name='+encodeURIComponent(value),{headers}),
+              attributes({slug:collectionSlug(value)})
+            ]);
+            const data=await response.json();
+            if(current!==revision)return;
+            if(!response.ok)throw Error();
+            for(const other of keys.slice(1)){
+              const values=[...new Set([...data[other],...(images[other+'s']||[]).map(x=>x.n)])];
+              fill(other,values,images);
+              menus[other].panel.hidden=false;
+            }
+            status.textContent='';
+          }catch{
+            if(current===revision)status.textContent='Загрузка не удалась. Выберите коллекцию ещё раз.';
+            return;
+          }
+        }
+        const next=keys.slice(keys.indexOf(key)+1).find(k=>!menus[k].input.value);
+        if(next)menus[next].panel.open=true;
       };
     }
-  });
-  fields.name.onchange=async()=>{
-    const name=fields.name.value;
-    preview.hidden=!name;
-    preview.replaceChildren();
-    if(name)photo(preview,collectionSlug(name),null,false);
-    for(const key of ['model','backdrop','symbol']){
-      fields[key].value='';
-      document.getElementById(prefix+key+'-options-grid').replaceChildren();
-      document.getElementById(prefix+key+'-options').replaceChildren();
-    }
-    if(!name)return;
-    try{
-      const response=await fetch('/api/deal/options?name='+encodeURIComponent(name),{headers});
-      if(!response.ok)return;
-      const data=await response.json();
-      const media=await attributes({slug:collectionSlug(name)});
-      if(fields.name.value!==name)return;
-      for(const key of ['model','backdrop','symbol']){
-        const list=document.getElementById(prefix+key+'-options');
-        list.replaceChildren(...data[key].map(value=>new Option(value,value)));
-        const grid=document.getElementById(list.id+'-grid');
-        grid.replaceChildren();
-        const samples=new Map((media[key+'s']||[]).map(item=>[item.n,item]));
-        for(const value of data[key]){
-          const button=add('button','',grid);button.type='button';
-          traitPicture(button,name,key,value,samples.get(value));
-          add('span',value,button);
-          button.onclick=()=>{
-            fields[key].value=value;
-            fields[key].dispatchEvent(new Event('input',{bubbles:true}));
-            grid.parentNode.open=false;
-          };
-        }
-      }
-    }catch{}
-  };
-  function update(){
-    const manual=fields.source.value==='manual';
-    for(const [selector,visible] of [['[data-manual]',manual],['[data-link]',!manual]]){
-      const region=block.querySelector(selector);
-      region.hidden=!visible;
-      for(const input of region.querySelectorAll('input,select')){
-        input.disabled=!visible;
-        input.required=visible;
-      }
-    }
+    if(!values.length)add('small','В каталоге пока нет вариантов.',menu.grid);
   }
-  fields.source.onchange=update;
-  update();
+  const status=add('small','Загружаем коллекции…',block);
+  catalog.then(data=>{
+    if(!data?.collections){status.textContent='Откройте приложение в Telegram с доступом PREMIUM.';return}
+    status.textContent='';fill('name',data.collections);
+  });
   return block;
 }
 const first=side('a'), second=side('b');
@@ -278,7 +263,7 @@ function compare(give,receive,delta,media){
     const card=add('div','',pair);
     add('b',label,card);
     if(d){
-      photo(card,d.slug,d.gift.number,true);
+      traitPicture(card,d.gift.name,'model',d.attrs.model,media[give===d?0:1]?.models?.find(x=>x.n===d.attrs.model));
       add('b',d.gift.name+(d.gift.number?' #'+d.gift.number:''),card);
       add('small',d.estimate.value==null?'Мало данных':gram(d.estimate.value),card);
     }else{
@@ -304,17 +289,15 @@ function compare(give,receive,delta,media){
   }
 }
 function verdict(give,receive,delta){
-  add('h3','Вердикт');
-  if(delta==null){add('p','Продаж недостаточно, чтобы определить разницу.');return}
   const a=give?.estimate,b=receive.estimate;
-  if(a?.tier==='collection'||b.tier==='collection'){
-    add('p','Оценка одной из сторон основана на продажах всей коллекции. По этим данным нельзя уверенно определить выгоду.');return;
+  let message='Мало данных';
+  if(delta!=null){
+    if(a?.tier==='collection'||b.tier==='collection')message='Есть только ориентир по коллекции';
+    else if(a ? a.lo<=b.hi && b.lo<=a.hi : receive.price>=b.lo && receive.price<=b.hi)message='Примерно равноценно';
+    else message=delta>0?'В вашу пользу':'В пользу продавца';
+    if(a?.confidence==='low'||b.confidence==='low')message+=' · низкая точность';
   }
-  if(a ? a.lo<=b.hi && b.lo<=a.hi : receive.price>=b.lo && receive.price<=b.hi){
-    add('p',a?'Диапазоны цен пересекаются. Явной выгоды по продажам не видно.':'Цена продавца в пределах диапазона сопоставимых продаж.');return;
-  }
-  const weak=a?.confidence==='low'||b.confidence==='low';
-  add('p',(delta>0?'По истории продаж сделка выглядит выгодной для вас.':delta<0?'По истории продаж вы отдаёте больше, чем получаете.':'Оценки обеих сторон равны.')+(weak?' Надёжность оценки низкая.':''));
+  add('b',message);
 }
 function show(d){
   const cover=add('div','');cover.className='cover';photo(cover,d.slug,d.gift.number,true);
@@ -358,6 +341,13 @@ function show(d){
 form.oninput=()=>out.replaceChildren();
 form.onsubmit=async event=>{
   event.preventDefault();
+  const missing=Array.from(form.querySelectorAll('input[type=hidden]:enabled')).find(input=>!input.value);
+  if(missing){
+    const panel=missing.previousElementSibling;
+    panel.open=true;panel.scrollIntoView({block:'center'});
+    out.textContent='Выберите все характеристики подарка.';
+    return;
+  }
   const query=new URLSearchParams(new FormData(form)).toString();
   if(!tg?.initData){out.textContent='Откройте оценку из меню Telegram-бота.';return}
   btn.disabled=true;btn.textContent='Сравниваем продажи…';out.replaceChildren();
@@ -374,7 +364,11 @@ form.onsubmit=async event=>{
       compare(give,receive,delta,media);
       if(give){add('h3','Продажи подарка, который вы отдаёте');show(give);}
       add('h3','Продажи подарка, который вы получаете');show(receive);
+      const extra=Array.from(out.children).slice(2);
       verdict(give,receive,delta);
+      const details=add('details','');
+      add('summary','Характеристики и продажи',details);
+      details.append(...extra);
     }
     out.scrollIntoView({block:'nearest'});
   }catch{out.textContent='Не удалось получить оценку. Повторите попытку.'}
