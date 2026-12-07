@@ -350,3 +350,32 @@ test("FREE over the daily limit: preview without price, market and link; PREMIUM
   }
   assert.equal(msgs.filter((m) => /Подарок найден<\/b>\n/.test(m.text) && !/^🔒/.test(m.text)).length, 0);
 });
+
+test("refund notifications are idempotent, including out-of-order delivery", async () => {
+  const {env}=await ready(555);
+  const returned=id=>handleUpdate(env,{message:{chat:{id:555,type:"private"},refunded_payment:sp(555,id)}},NOW);
+  const until=async()=>Number(JSON.parse((await getUser(env,555)).data).plan_until);
+  await handleUpdate(env,payMsg(555,"one"),NOW);
+  await handleUpdate(env,payMsg(555,"two"),NOW);
+  await returned("one");
+  await returned("one");
+  await returned("early");
+  await handleUpdate(env,payMsg(555,"early"),NOW);
+  assert.equal(await until(),NOW+30*DAY);
+});
+
+test("test payment activation rechecks tester eligibility", async () => {
+  const {env}=await ready(555);
+  await kvSet(env,"pay","test");
+  const result=await onSuccessfulPayment(env,555,sp(555,"outside",{total_amount:1}),NOW);
+  assert.equal(result.ok,false);
+});
+
+test("public sales enforce FREE history even after account removal", async () => {
+  const {env}=await ready(555);
+  await kvSet(env,"pay","1");
+  await kvSet(env,"limits","0");
+  for (const uid of [555,999999]) {
+    assert.equal((await call(env,uid,"/api/series?k=toybear&p=all"))[1].limited,true);
+  }
+});
