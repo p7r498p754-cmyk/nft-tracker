@@ -1,3 +1,4 @@
+import { kvJson } from "./db.js";
 import { parseInput, lookupGift, modelRows, collRows, appraise } from "./portfolio.js";
 
 import { unionAll } from "./salesparts.js";
@@ -59,7 +60,16 @@ async function estimateGift(env, names, params, now, side) {
   const capture = rows => { kept = rows; };
   let estimate = appraise(attrs, rows, now, [], capture);
   if (!estimate.value) estimate = appraise(attrs, rows, now, await collRows(env, gift.name, now), capture);
-  return { gift, slug:shortName(gift.name), examples:await examples(env,gift.name,kept,attrs.model), attrs, estimate };
+  const slug = shortName(gift.name);
+  if (!estimate.value) {
+    const snapshot = await kvJson(env, "floors", null);
+    const floor = Number(snapshot?.map?.[slug]);
+    const age = now - Number(snapshot?.at);
+    if (Number.isFinite(floor) && floor > 0 && age >= 0 && age <= 6 * 3600e3) {
+      estimate = { value: floor, tier: "floor", confidence: "low" };
+    }
+  }
+  return { gift, slug, examples:await examples(env,gift.name,kept,attrs.model), attrs, estimate };
 }
 
 export const DEAL_PAGE = String.raw`<!doctype html><html lang="ru"><head>
@@ -265,13 +275,13 @@ function compare(give,receive,delta,media){
     if(d){
       traitPicture(card,d.gift.name,'model',d.attrs.model,media[give===d?0:1]?.models?.find(x=>x.n===d.attrs.model));
       add('b',d.gift.name+(d.gift.number?' #'+d.gift.number:''),card);
-      add('small',d.estimate.value==null?'Мало данных':gram(d.estimate.value),card);
+      add('small',d.estimate.value==null?'Нет цен по коллекции':(d.estimate.tier==='floor'?'От ':'')+gram(d.estimate.value),card);
     }else{
       const coin=add('div','💎',card);coin.className='photo';
       add('b',gram(receive.price),card);
     }
   }
-  const difference=add('strong',delta==null?'Разница неизвестна':'Разница · '+(delta>0?'+':delta<0?'−':'')+gram(Math.abs(delta)));
+  const difference=add('strong',delta==null?'Не хватает цены одной из сторон':(give?.estimate.tier==='floor'||receive.estimate.tier==='floor'?'Разница по ориентиру · ':'Разница · ')+(delta>0?'+':delta<0?'−':'')+gram(Math.abs(delta)));
   difference.className='delta';
   const specs=add('div','');specs.className='comparison';
   for(const [label,key,list] of [['Коллекция',null,null],['Модель','model','models'],['Фон','backdrop','backdrops'],['Узор','symbol','symbols']]){
@@ -292,7 +302,8 @@ function verdict(give,receive,delta){
   const a=give?.estimate,b=receive.estimate;
   let message='Мало данных';
   if(delta!=null){
-    if(a?.tier==='collection'||b.tier==='collection')message='Есть только ориентир по коллекции';
+    if([a?.tier,b.tier].includes('floor'))message='Ориентир по минимальной цене Portals';
+    else if(a?.tier==='collection'||b.tier==='collection')message='Есть только ориентир по коллекции';
     else if(a ? a.lo<=b.hi && b.lo<=a.hi : receive.price>=b.lo && receive.price<=b.hi)message='Примерно равноценно';
     else message=delta>0?'В вашу пользу':'В пользу продавца';
     if(a?.confidence==='low'||b.confidence==='low')message+=' · низкая точность';
@@ -305,6 +316,7 @@ function show(d){
   add('h2',d.gift.name+(d.gift.number?' #'+d.gift.number:''));
   add('small',[d.attrs.model,d.attrs.backdrop,d.attrs.symbol].filter(Boolean).join(' · '));
   if(!e.value){add('p',e.reason);return}
+  if(e.tier==='floor'){add('p','Минимальная цена объявления в коллекции · '+gram(e.value));return}
   if(e.tier==='collection')add('p','Есть только общий ориентир по коллекции. Характеристики этого подарка в цене не учтены.');
   if(d.price!=null){
   add('strong',d.gap===0?'Цена равна медиане':(d.gap>0?'Ниже':'Выше')+' медианы на '+Math.abs(d.percent).toLocaleString('ru-RU',{maximumFractionDigits:2})+'%');
