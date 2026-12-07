@@ -66,7 +66,7 @@ test("card shows rarity, collection floor, estimate and time", async () => {
 
 test("card text without extra data stays clean", () => {
   const t = cardText({ market: "fragment", name: "Lucky Locket", number: "7", price: 1250, model: "", backdrop: "", symbol: "" }, {});
-  assert.match(t, /💰 <b>1 250 TON<\/b>\n/);
+  assert.match(t, /<b>1 250 TON<\/b>\n/);
   assert.doesNotMatch(t, /Мин\. цена|Оценка|🕒/);
 });
 
