@@ -48,7 +48,7 @@ function showTab(k){
   for(const [id,key] of [["home","cols"],["crypto","crypto"],["nview","nft"],["bview","best"]])$(id).hidden=k!==key;
   if(k==="nft")nftTab();if(k==="best")bestTab();if(k==="crypto")loadCrypto();
 }
-function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["best",me&&!me.premium?"🔒 Лучшее":"🏆 Лучшее"],["nft",me&&!me.premium?"🔒 Мои NFT":"💎 Мои NFT"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();showTab(k)};m.append(b)})}
+function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["best",me&&!me.premium?"🔒 Активные коллекции":"🏆 Активные коллекции"],["nft",me&&!me.premium?"🔒 Мои NFT":"💎 Мои NFT"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();showTab(k)};m.append(b)})}
 async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
 try{const d=await api("/api/crypto");el.innerHTML="";
 const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
