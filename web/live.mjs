@@ -47,8 +47,14 @@ function addSale(state,a,after,until,seen){
       if(!['buy','purchase'].includes(a.type)||!valid(p)||!Number.isFinite(t)||!a.nft?.id||typeof name!=='string'||!name.trim()||name.length>120||['__proto__','constructor','prototype'].includes(name))throw Error('Invalid sale');
       if(t<=cutoff||instant(a.created_at)<=instant(after))return;
       if(instant(a.created_at)>instant(until))throw Error('Invalid cursor');
-      const key=JSON.stringify([a.nft.id,String(instant(a.created_at)),p]);if(seen.has(key))return;seen.add(key);
+      const key=JSON.stringify([a.nft.id,String(instant(a.created_at)),p]);if(seen.has(key)){state.duplicates=(state.duplicates||0)+1;return}seen.add(key);
       const d=Math.floor(t/DAY),days=state.days[name]??={},row=days[d]??=[d,0,0,0];
+      const num=String(a.nft.external_collection_number??'');
+      if(/^\d{1,9}$/.test(num)){
+        const id=name.toLowerCase().replace(/[^a-z0-9]/g,'')+'-'+num;
+        const attrs=(Array.isArray(a.nft.attributes)?a.nft.attributes:[]).filter(v=>['model','backdrop','symbol'].includes(v?.type)&&typeof v.value==='string').map(v=>({type:v.type,value:v.value.slice(0,80)}));
+        state.samples??={};state.samples[id]={name,id,attrs};const ids=Object.keys(state.samples);if(ids.length>120)delete state.samples[ids[0]];
+      }
       row[1]++;row[2]+=p;row[3]=Math.max(row[3],t);
 
 }
@@ -56,9 +62,10 @@ function addSale(state,a,after,until,seen){
 // Never merge a partial sweep: the next attempt may see some of the same pages.
 async function recover(state,key){
   const gap=state.gaps.at(-1);
-  if(!gap||Date.now()-Date.parse(gap[1])>3600000)return;
+  if(!gap)return;
   const [after,until]=gap,events=[];
   for(let offset=0;offset<=700;offset+=20){
+    if(offset)await new Promise(r=>setTimeout(r,1100));
     const url=new URL('https://portal-market.com/partners/market/actions/');
     url.search=new URLSearchParams({action_types:'buy',sort_by:'created_at desc',limit:'20',offset:String(offset)});
     const page=await get(url,{Authorization:'partners '+key});
@@ -96,7 +103,7 @@ export async function refreshSales(env,now) {
     const previous=cursor;cursor=page.next;
     if(previous===cursor||!page.actions.length||end>now-10000)break;
   }
-  if(state.gaps.length&&(!state.recoveryAt||now-state.recoveryAt>900000)){
+  if(state.gaps.length&&(!state.recoveryAt||now-state.recoveryAt>(now-Date.parse(state.gaps.at(-1)[1])>3600000?86400000:900000))){
     state.recoveryAt=now;try{await recover(state,env.PORTALS_API_KEY)}catch{}
   }
   state.cursor=cursor;state.updated=now;
