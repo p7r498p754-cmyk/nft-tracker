@@ -58,7 +58,7 @@ export function cardText(ev, ctx = {}) {
   };
   const estimateLine = ctx.estimate?.value > 0 && ev.market === "portals"
     ? `💡 Оценка по продажам: ${money(ctx.estimate.value)}\nСделок на Portals: ${ctx.estimate.sales} · ${ctx.estimate.tier === "exact" ? "та же модель, фон и узор" : "та же модель"} · цена лота: ${diff(ev.price, ctx.estimate.value)}`
-    : "💡 Оценка по продажам: недостаточно данных";
+    : "💡 Оценка по продажам: недостаточно сопоставимых продаж с той же моделью, фоном и узором";
   const r = ev.rarity ?? {};
   const attr = (icon, label, value, rar) => `${icon} ${label}: <b>${esc(value || "—")}</b>${rar ? ` · ${rar}%` : ""}`;
   const lines = [

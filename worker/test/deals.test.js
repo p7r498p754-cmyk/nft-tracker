@@ -40,7 +40,7 @@ test("the per-minute scan feeds /deals", async () => {
 });
 
 // ---- computeDeals ------------------------------------------------------------------------------
-test("deals are ranked by discount, model-level estimates count less, small discounts are dropped", async () => {
+test("deals are ranked by discount, model-only comparisons are excluded, small discounts are dropped", async () => {
   const env = makeEnv();
   await seedSales(env, sold(4, "100", { name: "Plush Pepe" }));                      // exact tier: 4 sales
   await seedSales(env, sold(6, "100", { name: "Toy Bear", model: "M2", backdrop: "B2", symbol: "S2" }));
@@ -52,8 +52,8 @@ test("deals are ranked by discount, model-level estimates count less, small disc
   await remember(env, lots, NOW);
   const net = mockNetwork({ listings: [action({ id: "p1", name: "Plush Pepe", price: "55" }), action({ id: "t1", name: "Toy Bear", price: "50" })] });
   const res = await computeDeals(env, NOW, { portals: await fastPortals(env) });
-  assert.deepEqual(res.rows.map((r) => r.ev.id), ["p1", "t1"]);                      // 45 beats 50−10
-  assert.deepEqual(res.rows.map((r) => r.tier), ["exact", "model"]);
+  assert.deepEqual(res.rows.map((r) => r.ev.id), ["p1"]);
+  assert.deepEqual(res.rows.map((r) => r.tier), ["exact"]);
   assert.equal(Math.round(res.rows[0].discount), 45);
   assert.ok(res.verified);
 });
@@ -188,4 +188,15 @@ test("home screen and filters list offer templates and deals; empty list nudges 
   assert.match(lastText(net).text, /Проще всего начать с «⚡ Шаблонов»/);
   await handleUpdate(env, message("/templates"), NOW);
   assert.match(lastText(net).text, /Готовые шаблоны/);
+});
+
+test("Star Notepad #49276: five Red Cover sales alone cannot imply an 81% discount", async () => {
+  const {estimate, evaluate} = await import("../src/valuation.js");
+  const lot = {id:"49276", name:"Star Notepad", model:"Red Cover", backdrop:"Aquamarine", symbol:"Bottlenose", price:7.49, type:"listing", at:NOW};
+  const sales = Array.from({length:5}, (_,i)=>({...lot,id:String(i),backdrop:"Other",price:40,at:NOW-3600000}));
+  assert.equal(estimate(lot,sales,NOW),null);
+  assert.equal(evaluate(lot,sales,30,NOW),null);
+  const comparable = sales.map(s=>({...s,backdrop:lot.backdrop,price:7.5}));
+  assert.equal(estimate(lot,comparable,NOW).value,7.5);
+  assert.equal(estimate(lot,comparable.map(s=>({...s,id:"same"})),NOW),null);
 });
