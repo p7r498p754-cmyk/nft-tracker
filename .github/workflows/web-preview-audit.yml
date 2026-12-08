@@ -1,0 +1,57 @@
+name: Audit preview archive against Portals
+on:
+  push:
+    branches: [web-analytics-preview]
+    paths: ['.github/workflows/web-preview-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: web
+      - name: Compare seven complete UTC days from the archived snapshot
+        env:
+          PORTALS_API_KEY: ${{ secrets.PORTALS_API_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {setTimeout as wait} from 'node:timers/promises';
+          const archive=JSON.parse(fs.readFileSync('web/market.json'));
+          const slug=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
+          const DAY=86400000,start=Date.parse('2026-12-01T00:00:00Z'),end=start+7*DAY;
+          async function get(path){
+            for(let attempt=0;attempt<3;attempt++){
+              const r=await fetch('https://portal-market.com/partners/'+path,{redirect:'error',headers:{Authorization:'partners '+process.env.PORTALS_API_KEY},signal:AbortSignal.timeout(20000)});
+              if(r.ok)return r.json();
+              if(r.status!==429)throw Error('Portals HTTP '+r.status);
+              await wait(3000*(attempt+1));
+            }
+            throw Error('Rate limited');
+          }
+          const list=(await get('collections/preview')).collections;
+          const result={matched:0,different:0,noMetric:0,noCollection:0,failed:0,collections:0};
+          for(const [name,data] of Object.entries(archive)){
+            const id=list.find(x=>slug(x.name)===slug(name))?.id;
+            if(!id){result.noCollection++;continue}
+            try{
+              const params=new URLSearchParams({group_by:'day',from:new Date(start-DAY).toISOString(),to:new Date(end+DAY).toISOString()});
+              const doc=await get('collections/'+encodeURIComponent(id)+'/metrics?'+params);
+              if(!Array.isArray(doc.history))throw Error('Unexpected shape');
+              const metrics=new Map(doc.history.map(x=>[Date.parse(x.interval_time),Number(x.total_volume)]));
+              for(let t=start;t<end;t+=DAY){
+                const reported=metrics.get(t+DAY);
+                if(!Number.isFinite(reported)){result.noMetric++;continue}
+                const row=data.days.find(r=>r[0]===t/DAY);
+                if(Math.abs((row?.[2]||0)-reported)<=0.01)result.matched++;else result.different++;
+              }
+              result.collections++;
+            }catch{result.failed++}
+            await wait(1050);
+          }
+          console.log('ARCHIVE_AUDIT '+JSON.stringify(result));
+          JS
