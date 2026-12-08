@@ -1,3 +1,4 @@
+const HISTORY_DAYS = 90;
 import { kvJson } from "./db.js";
 import { parseInput, lookupGift, modelRows, collRows, appraise } from "./portfolio.js";
 
@@ -62,7 +63,7 @@ async function estimateGift(env, names, params, now, side) {
   let estimate = appraise(attrs, rows, now, [], capture);
   if (!estimate.value) estimate = appraise(attrs, rows, now, await collRows(env, gift.name, now), capture);
   const slug = shortName(gift.name);
-  const since = new Date(now - 30 * 86400e3).toISOString().slice(0,10);
+  const since = new Date(now - HISTORY_DAYS * 86400e3).toISOString().slice(0,10);
   const [snapshot, history, rarity, comparable] = await Promise.all([
     kvJson(env, "floors", null),
     env.DB.prepare("SELECT day, floor_last, sales_n FROM daily WHERE k=? AND day>=? ORDER BY day").bind(slug,since).all(),
@@ -362,7 +363,7 @@ function compare(give,receive,delta,media){
   }
 }
 function historyChart(give,receive){
-  add('h3','Минимальная цена за 30 дней');
+  add('h3','Минимальная цена за ${HISTORY_DAYS} дней');
   const sets=(give?[give,receive]:[receive]).map((d,i)=>({
     d,color:i?'#e98d38':'#5a9df8',
     points:d.history.filter(r=>r.floor_last>0).map(r=>[Date.parse(r.day),r.floor_last])
@@ -373,7 +374,7 @@ function historyChart(give,receive){
   const max=Math.max(...points.map(p=>p[1]))*1.05;
   const day=86400e3;
   const end=Math.floor(Date.now()/day)*day;
-  const start=end-30*day;
+  const start=end-${HISTORY_DAYS}*day;
   const updates=[];
   const dateLabel=new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',timeZone:'UTC'});
   const dates=[...new Set(points.map(([time])=>time))].sort((a,b)=>a-b);
@@ -394,7 +395,7 @@ function historyChart(give,receive){
       g.fillText(tick.format(value),4,y(value)+5);
       g.beginPath();g.moveTo(left,y(value));g.lineTo(right,y(value));g.stroke();
     }
-    g.fillText('−30 дн.',left,225);g.fillText('Сейчас',268,225);
+    g.fillText('−${HISTORY_DAYS} дн.',left,225);g.fillText('Сейчас',268,225);
     g.strokeStyle=g.fillStyle=set.color;g.lineWidth=10;g.lineCap='round';g.lineJoin='round';
     g.beginPath();
     for(const [i,[t,v]] of set.points.entries())i?g.lineTo(x(t),y(v)):g.moveTo(x(t),y(v));
@@ -437,7 +438,7 @@ function historyChart(give,receive){
   }
   slider.oninput=()=>selectDate(Number(slider.value));
   selectDate(dates.length-1);
-  add('small','Нажмите на график или передвиньте ползунок. Цены Portals в GRAM.');
+  add('small','Нажмите на график или передвиньте ползунок. Цены Portals в GRAM. График показывает только дни, за которые есть данные.');
 
 }
 function verdict(give,receive,delta){
