@@ -112,19 +112,31 @@ export function rank(rows, floors, names, thumbs, now, limit = 12, learned = {})
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-// Computed at most every 30 minutes and shared by everyone (about 4k daily rows are read each time).
+// Rank by recorded trading activity, using complete UTC days for the comparison.
 export async function bestList(env, names, now) {
-  const cached = await kvJson(env, "best", null);
+  const cached = await kvJson(env, "best_market_activity", null);
   if (cached && now - cached.at < 30 * 60e3) return cached;
-  const [floors, thumbs] = [(await kvJson(env, "floors", null))?.map ?? {}, await kvJson(env, "thumbs", {})];
-  const rows = (await env.DB.prepare("SELECT day, k, med, sales_n FROM daily WHERE day>=? AND med>0").bind(iso(now - 30 * D)).all()).results;
-  let learned = await kvJson(env, "season_learned", null);
-  if (!learned || now - learned.at > D) {                              // about a year of daily medians, once a day
-    const hist = (await env.DB.prepare("SELECT day, k, med FROM daily WHERE day>=? AND med>0").bind(iso(now - 800 * D)).all()).results;
-    learned = { at: now, stats: learnSeasons(hist, now) };
-    await kvSetJson(env, "season_learned", learned);
+  const [snapshot, thumbs] = await Promise.all([kvJson(env, "floors", null), kvJson(env, "thumbs", {})]);
+  const today = iso(now), cutoff = iso(now - 14 * D), week = iso(now - 7 * D);
+  const rows = (await env.DB.prepare("SELECT day, k, med, sales_n FROM daily WHERE day>=? AND day<? AND med>0 ORDER BY day").bind(iso(now - 30 * D), today).all()).results;
+  const grouped = Map.groupBy(rows, row => row.k);
+  const items = [];
+  for (const name of names) {
+    const k = shortName(name);
+    const list = grouped.get(k) ?? [];
+    const recent = list.filter(row => row.day >= cutoff);
+    const sales14 = recent.reduce((count,row) => count + row.sales_n, 0);
+    if (sales14 < 5) continue;
+    const previous = recent.filter(row => row.day < week);
+    const current = recent.filter(row => row.day >= week);
+    const change = current.length >= 3 && previous.length >= 3
+      ? 100 * (median(current.map(row => row.med)) / median(previous.map(row => row.med)) - 1) : null;
+    const floor = now - snapshot?.at <= 6 * 3600e3 ? Number(snapshot.map?.[k]) || null : null;
+    items.push({ k, name, img: thumbs?.[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`,
+      sales14, floor, change, pts: list.map(row => [Date.parse(row.day + "T12:00:00Z"), row.med]) });
   }
-  const res = { at: now, items: rank(rows, floors, names, thumbs, now, 12, learned.stats) };
-  await kvSetJson(env, "best", res);
-  return res;
+  items.sort((a,b) => b.sales14 - a.sales14 || a.name.localeCompare(b.name));
+  const result = { at: now, items: items.slice(0,12) };
+  await kvSetJson(env, "best_market_activity", result);
+  return result;
 }
