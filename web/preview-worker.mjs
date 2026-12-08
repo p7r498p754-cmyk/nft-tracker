@@ -1,22 +1,51 @@
 import html from './index.html';
 import app from './app.js.txt';
 import snapshot from './market.json';
+import historical from './history-usd.json';
+import images from './art.json';
+import {refreshQuotes,refreshSales} from './live.mjs';
 
-const routes = new Map([
-  ['/', ['text/html', html]],
-  ['/app.js', ['text/javascript', app]],
-  ['/market.json', ['application/json', JSON.stringify(snapshot)]],
+const routes=new Map([
+  ['/', ['text/html',html]],['/app.js',['text/javascript',app]],
+  ['/market.json',['application/json',JSON.stringify(snapshot)]],
+  ['/reference.json',['application/json',JSON.stringify({historical,images})]],
 ]);
+export class PreviewClock {
+  constructor(ctx,env){this.ctx=ctx;this.env=env}
+  async fetch(){
+    await this.ctx.blockConcurrencyWhile(async()=>{
+      if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+1000);
+    });
+    return new Response(null,{status:204});
+  }
+  async alarm(){
+    try{
+      await Promise.allSettled([refreshQuotes(this.env.PUBLIC_CACHE,Date.now()),refreshSales(this.env,Date.now()).catch(async e=>{
+        const msg=String(e?.message||'unavailable');
+        await this.env.PUBLIC_CACHE.put('feed-health',JSON.stringify({at:Date.now(),error:/^Upstream [0-9]{3}$|^Invalid (sale|cursor)$|^Missing credential$/.test(msg)?msg:'Network error'}));
+      })]);
+    }finally{await this.ctx.storage.setAlarm(Date.now()+180000)}
+  }
+}
 export default {
-  fetch(request) {
-    if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
-    const route = routes.get(new URL(request.url).pathname);
-    if (!route) return new Response(null,{status:404});
-    return new Response(request.method==='HEAD'?null:route[1], {headers:{
-      'Content-Type':route[0]+'; charset=utf-8',
-      'Cache-Control':'public, max-age=60',
-      'X-Content-Type-Options':'nosniff',
-      'Referrer-Policy':'no-referrer',
+  async fetch(request,env,ctx){
+    if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+    const url=new URL(request.url);
+    let route=routes.get(url.pathname);
+    if(url.pathname==='/live.json'){
+      const key=new Request(url.origin+'/live.json');
+      const cached=await caches.default.match(key);
+      if(cached)return request.method==='HEAD'?new Response(null,cached):cached;
+      ctx.waitUntil(env.CLOCK.get(env.CLOCK.idFromName('market')).fetch('https://clock/start'));
+      const [sales,quotes]=await Promise.all(['sales','quotes'].map(k=>env.PUBLIC_CACHE.get(k,'json')));
+      const response=Response.json({days:sales?.days||{},updated:sales?.updated||null,through:sales?.cursor||null,gaps:sales?.gaps||[],quotes:quotes||{}},{headers:{'Cache-Control':'public,max-age=60','X-Content-Type-Options':'nosniff'}});
+      ctx.waitUntil(caches.default.put(key,response.clone()));
+      return request.method==='HEAD'?new Response(null,response):response;
+    }
+    if(!route)return new Response(null,{status:404});
+    return new Response(request.method==='HEAD'?null:route[1],{headers:{
+      'Content-Type':route[0]+'; charset=utf-8','Cache-Control':url.pathname==='/'?'no-cache':'public,max-age=120',
+      'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
       'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src https://cdn.changes.tg https://nft.fragment.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     }});
   }

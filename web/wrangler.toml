@@ -8,3 +8,15 @@ command = "cp app.js app.js.txt"
 type = "Text"
 globs = ["**/*.html", "**/*.txt"]
 fallthrough = true
+
+[[kv_namespaces]]
+binding = "PUBLIC_CACHE"
+id = "c3117b3761364e4d8f40930b84687d67"
+
+[[durable_objects.bindings]]
+name = "CLOCK"
+class_name = "PreviewClock"
+
+[[migrations]]
+tag = "preview-clock-v1"
+new_sqlite_classes = ["PreviewClock"]
