@@ -1,0 +1,10 @@
+name = "nft-tracker-web-preview"
+main = "preview-worker.mjs"
+compatibility_date = "2026-07-01"
+workers_dev = true
+[build]
+command = "cp app.js app.js.txt"
+[[rules]]
+type = "Text"
+globs = ["**/*.html", "**/*.txt"]
+fallthrough = true
