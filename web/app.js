@@ -27,11 +27,13 @@ function art(name){
   return model?'https://cdn.changes.tg/gifts/models/'+encodeURIComponent(name.replaceAll('’',"'"))+'/png/'+encodeURIComponent(model)+'.png':'https://nft.fragment.com/gift/'+slug(name)+'-1.medium.jpg';
 }
 function star(name){return '<button class="star" data-save="'+esc(name)+'" aria-label="Избранное · '+esc(name)+'" aria-pressed="'+favorites.has(name)+'">'+(favorites.has(name)?'★':'☆')+'</button>'}
+let cardLimit=24;
 function cards(){
   const q=el('search').value.toLowerCase().trim(),sort=el('sort').value;
   const list=names.filter(n=>n.toLowerCase().includes(q)&&(!onlySaved||favorites.has(n))).sort((a,b)=>sort==='name'?a.localeCompare(b):market[b][sort]-market[a][sort]);
   el('count').textContent=list.length?'Коллекций: '+list.length:'По этим условиям коллекций нет.';
-  el('catalog').innerHTML=list.map(n=>'<article class="card"><a href="#gift/'+encodeURIComponent(n)+'"><div class="art"><img loading="lazy" alt="" src="'+esc(art(n))+'"></div><strong>'+esc(n)+'</strong><small>'+fmt(market[n].sales)+' продаж</small><div class="price">'+money(market[n].volume/market[n].sales)+'</div><small>Средняя цена продажи</small><small class="equiv">'+units.filter(u=>u!==currency).map(u=>money(market[n].volume/market[n].sales,u)).join(' · ')+'</small><small>Объём '+money(market[n].volume)+'</small></a>'+star(n)+'</article>').join('');
+  el('more').hidden=list.length<=cardLimit;
+  el('catalog').innerHTML=list.slice(0,cardLimit).map(n=>'<article class="card"><a href="#gift/'+encodeURIComponent(n)+'"><div class="art"><img decoding="async" loading="lazy" alt="" src="'+esc(art(n))+'"></div><strong>'+esc(n)+'</strong><small>'+fmt(market[n].sales)+' продаж</small><div class="price">'+money(market[n].volume/market[n].sales)+'</div><small>Средняя цена продажи</small><small class="equiv">'+units.filter(u=>u!==currency).map(u=>money(market[n].volume/market[n].sales,u)).join(' · ')+'</small><small>Объём '+money(market[n].volume)+'</small></a>'+star(n)+'</article>').join('');
 }
 const colors=['#bba5ff','#59c5ff','#ffb984'];
 function chart(series){
@@ -64,6 +66,11 @@ function chart(series){
 function route(){
   let name;try{name=decodeURIComponent(location.hash.slice(6))}catch{}
   const compare=location.hash==='#compare';
+  el('syncStatus').hidden=!(compare||location.hash.startsWith('#gift/'));
+  const stale=!live.updated||Date.now()-Date.parse(live.through)>900000;
+  el('syncStatus').className=stale?'source warning':'source';
+  el('syncStatus').textContent=(stale?'Данные продаж устарели · ':'')+'Синхронизация Portals: '+time(live.updated);
+  document.querySelector('nav a').setAttribute('aria-current',compare?'page':'false');
   el('compare').hidden=!compare;
   if(compare){el('home').hidden=true;el('detail').hidden=true;el('detail').replaceChildren();comparison();return}
   el('compare').replaceChildren();
@@ -76,7 +83,7 @@ function route(){
   const traits=[['model','Модели'],['backdrop','Фоны'],['symbol','Узоры']].map(([key,title])=>'<section class="panel"><h3>'+title+'</h3><ul>'+(data[key]||[]).map(([v,n])=>'<li>'+esc(v)+'<span>'+fmt(n)+(key==='model'&&data.rarity?.[v]!=null?' · '+fmt(data.rarity[v])+'%':'')+'</span></li>').join('')+'</ul></section>').join('');
   el('detail').innerHTML=link+'<div class="hero"><span class="kicker">КОЛЛЕКЦИЯ</span><h1>'+esc(name)+'</h1><img alt="" src="'+esc(art(name))+'">'+star(name)+'</div><div class="stats">'+panel('Продаж',fmt(data.sales))+panel('Объём',money(data.volume))+panel('Средняя цена',money(data.volume/data.sales))+'</div><section class="panel graph"><div class="row"><h2>Средняя цена продажи</h2><select id="period" aria-label="Период"><option value="0">Весь архив</option><option value="7">7 дней</option><option value="3">3 дня</option></select></div><p id="readout"></p><svg class="chart" id="plot" viewBox="0 0 300 155" preserveAspectRatio="none" aria-label="Средняя цена по дням"></svg><div id="axis" class="axis"></div><input class="slider" type="range" min="0" id="pick" aria-label="Выбрать день графика"></section><h2>Характеристики проданных подарков</h2><p class="muted">По архивному снимку до 8 декабря 2026 года. До пяти самых частых вариантов по числу продаж. Процент рядом с моделью — её редкость по справочнику Changes.</p><div class="traits">'+traits+'</div><div class="source">'+source(data.days.flatMap(r=>[r[3]]))+' · <a href="https://api.changes.tg/models/'+encodeURIComponent(name)+'">Редкость моделей ↗</a></div>';
   const floor=live.quotes?.floors?.[slug(name)];
-  if(floor)el('detail').querySelector('.stats').insertAdjacentHTML('afterend','<p class="source">Минимальная цена предложения на Fragment: '+money(floor)+' · '+esc(live.quotes.floorDate)+' · <a href="https://atlannn.github.io/telegram-gifts-floor-price/">Telegram gifts floor prices, Baltic Assets (CC BY 4.0)</a></p>');
+  if(floor)el('detail').querySelector('.stats').insertAdjacentHTML('afterend','<p class="source">Минимальная цена предложения на Fragment: '+money(floor)+' · '+esc(live.quotes.floorDate)+(Date.now()-Date.parse(live.quotes.floorDate)>2*DAY?' · цена предложения устарела':'')+' · <a href="https://atlannn.github.io/telegram-gifts-floor-price/">Telegram gifts floor prices, Baltic Assets (CC BY 4.0)</a></p>');
   chart([{name,rows:data.days}]);
 }
 function source(times){return 'Источник: <a href="https://portal-market.com/">Portals ↗</a> · Последняя сделка в снимке: '+new Date(Math.max(...times)).toLocaleString('ru-RU',{timeZone:'UTC'})+' UTC'}
@@ -104,13 +111,15 @@ function renderMarket(){
   for(const d of Object.values(market)){d.days.sort((a,b)=>a[0]-b[0]);d.sales=d.days.reduce((a,r)=>a+r[1],0);d.volume=d.days.reduce((a,r)=>a+r[2],0);total+=d.sales;volume+=d.volume;for(const r of d.days){times.push(r[3]);days.push(r[0])}}
   const q=live.quotes||{},now=Date.now();
   spot=q.spot?.at&&now-q.spot.at<86400000?q.spot.usd:null;
-  history={...reference.historical,...q.history};
+  history={...q.history,...reference.historical,...q.daily};
   el('heroImg').src=art('Plush Pepe');el('overview').innerHTML=panel('Коллекций',fmt(names.length))+panel('Учтено продаж',fmt(total))+panel('Объём',money(volume));
   el('stamp').innerHTML=source(times)+'<br>Последняя успешная синхронизация продаж: '+time(live.updated)+' · период '+day(Math.min(...days))+' — '+day(Math.max(...days))+
     (!live.updated||now-Date.parse(live.through)>900000?' <b class="warning">Статистика продаж устарела</b>':'');
   const gaps=live.gaps||[];
-  el('method').innerHTML='<p>Курс GRAM/USD: '+(spot?fmt(spot):'нет свежего курса')+' · '+time(q.spot?.at)+' · '+(q.spot?.source==='CoinPaprika'?'<a href="https://api.coinpaprika.com/v1/tickers/ton-toncoin">CoinPaprika</a>':'<a href="https://www.coingecko.com/en/coins/toncoin">CoinGecko</a>')+'. Карточки используют текущий курс, графики — доступный дневной курс TonAPI из <a href="https://github.com/atlannn/telegram-gifts-floor-price">архива Baltic Assets</a>.</p><p>Stars приблизительно: по справочной ставке вознаграждения за платные публикации 0,013 USD за звезду. Стоимость покупки может отличаться. <a href="https://telegram.org/tos/content-creator-rewards">Условия Telegram</a> · проверено 08.12.2026.</p><p>Полнота исходного архива Portals до 08.12 не подтверждена. Интервал без продаж может означать пропуск сбора. Пропуски после запуска: '+(gaps.length?gaps.map(([a,b])=>time(a)+' — '+time(b)).join(', '):live.updated?'не обнаружены':'сбор ожидает подтверждения')+'.</p>';
+  el('method').innerHTML='<p>Курс GRAM/USD: '+(spot?spot.toLocaleString('ru-RU',{maximumSignificantDigits:6}):'нет свежего курса')+' · '+time(q.spot?.at)+' · '+(q.spot?.source==='CoinPaprika'?'<a href="https://api.coinpaprika.com/v1/tickers/ton-toncoin">CoinPaprika</a>':'<a href="https://www.coingecko.com/en/coins/toncoin">CoinGecko</a>')+'. Карточки используют текущий курс, графики — дневную отметку <a href="https://api.coingecko.com/api/v3/coins/the-open-network/market_chart?vs_currency=usd&amp;days=14&amp;interval=daily">CoinGecko в 00:00 UTC</a>. Для остальных дат используется доступный курс TonAPI из <a href="https://github.com/atlannn/telegram-gifts-floor-price">архива Baltic Assets</a>.</p><p>Stars приблизительно: по справочной ставке вознаграждения за платные публикации 0,013 USD за звезду. Стоимость покупки может отличаться. <a href="https://telegram.org/tos/content-creator-rewards">Условия Telegram</a> · проверено 08.12.2026.</p><p>Полнота исходного архива Portals до 08.12 не подтверждена. Интервал без продаж может означать пропуск сбора. Пропуски после запуска: '+(gaps.length?gaps.map(([a,b])=>time(a)+' — '+time(b)).join(', '):live.updated?'не обнаружены':'сбор ожидает подтверждения')+'.</p>';
+  const period=el('period')?.value,dayIndex=el('pick')?.value;
   route();
+  if(period&&el('period')){el('period').value=period;el('period').onchange();if(dayIndex!=null){el('pick').value=dayIndex;el('pick').oninput()}}
 }
 async function sync(){
   try{live=await json('/live.json');renderMarket()}catch{if(first)renderMarket();el('stamp').insertAdjacentText('beforeend',' · Обновление временно недоступно')}
@@ -120,9 +129,9 @@ async function start(){
   [snapshot,reference]=await Promise.all([json('/market.json'),json('/reference.json')]);
   el('currency').value=currency;el('currency').onchange=()=>{currency=el('currency').value;try{localStorage.setItem('nt-currency',currency)}catch{}renderMarket()};
   renderMarket();await sync();setInterval(()=>{if(!document.hidden)sync()},300000);
-  el('saved').onclick=()=>{onlySaved=!onlySaved;el('saved').setAttribute('aria-pressed',onlySaved);cards()};el('search').oninput=cards;el('sort').onchange=cards;
+  el('saved').onclick=()=>{onlySaved=!onlySaved;el('saved').setAttribute('aria-pressed',onlySaved);cards()};el('search').oninput=()=>{cardLimit=24;cards()};el('sort').onchange=()=>{cardLimit=24;cards()};el('more').onclick=()=>{cardLimit+=24;cards()};
   document.addEventListener('click',e=>{const b=e.target.closest('[data-save]');if(!b)return;const n=b.dataset.save;if(favorites.has(n))favorites.delete(n);else favorites.add(n);try{localStorage.setItem('nt-web-favs',JSON.stringify([...favorites]))}catch{}b.setAttribute('aria-pressed',favorites.has(n));b.textContent=favorites.has(n)?'★':'☆';if(!el('home').hidden&&onlySaved)cards()});
   window.addEventListener('hashchange',()=>{route();window.scrollTo(0,0)});route();
 }
-document.addEventListener('error',e=>{if(e.target instanceof HTMLImageElement)e.target.hidden=true},true);
+document.addEventListener('error',e=>{if(e.target instanceof HTMLImageElement){e.target.hidden=true;const art=e.target.closest('.art');if(art)art.textContent='Изображение недоступно'}},true);
 start().catch(()=>{el('stamp').textContent='Не удалось загрузить рыночный архив. Обновите страницу.'});

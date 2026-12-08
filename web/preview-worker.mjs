@@ -14,7 +14,10 @@ export class PreviewClock {
   constructor(ctx,env){this.ctx=ctx;this.env=env}
   async fetch(){
     await this.ctx.blockConcurrencyWhile(async()=>{
-      if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+1000);
+      const revision='cursor-v2';
+      if(await this.ctx.storage.get('revision')!==revision||await this.ctx.storage.getAlarm()===null){
+        await this.ctx.storage.setAlarm(Date.now()+1000);await this.ctx.storage.put('revision',revision);
+      }
     });
     return new Response(null,{status:204});
   }
@@ -38,7 +41,8 @@ export default {
       if(cached)return request.method==='HEAD'?new Response(null,cached):cached;
       ctx.waitUntil(env.CLOCK.get(env.CLOCK.idFromName('market')).fetch('https://clock/start'));
       const [sales,quotes]=await Promise.all(['sales','quotes'].map(k=>env.PUBLIC_CACHE.get(k,'json')));
-      const response=Response.json({days:sales?.days||{},updated:sales?.updated||null,through:sales?.cursor||null,gaps:sales?.gaps||[],quotes:quotes||{}},{headers:{'Cache-Control':'public,max-age=60','X-Content-Type-Options':'nosniff'}});
+      const publicQuotes=quotes?{spot:quotes.spot,floors:quotes.floors,floorDate:quotes.floorDate,history:quotes.history,daily:quotes.daily}:null;
+      const response=Response.json({days:sales?.days||{},updated:sales?.updated||null,through:sales?.cursor||null,gaps:sales?.gaps||[],quotes:publicQuotes||{}},{headers:{'Cache-Control':'public,max-age=60','X-Content-Type-Options':'nosniff'}});
       ctx.waitUntil(caches.default.put(key,response.clone()));
       return request.method==='HEAD'?new Response(null,response):response;
     }
