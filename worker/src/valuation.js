@@ -1,5 +1,4 @@
 // Market estimate: median of recent, outlier-trimmed sales of the same gift type (port of valuation.py).
-const TIERS = [["exact", 3, 14], ["model", 5, 14]];
 const MAX_AGE = 72 * 3600e3;
 const MAX_SPREAD = 0.6;
 export const HISTORY_DAYS = 14;
@@ -13,33 +12,35 @@ const median = (a) => {
 const percentile = (sorted, q) => sorted[Math.floor((sorted.length - 1) * q)];
 const norm = (s) => String(s ?? "").trim().toLowerCase();
 
-function key(e, tier) {
-  const [n, m, b, s] = [e.name, e.model, e.backdrop, e.symbol].map(norm);
-  if (!n || n === "unknown") return null;
-  if (tier === "exact") return m && b && s ? [n, m, b, s].join("|") : null;
-  return m ? [n, m].join("|") : null;
+function attributes(event) {
+  const values = [event.name, event.model, event.backdrop, event.symbol].map(norm);
+  return values.every(value => value && value !== "unknown") ? JSON.stringify(values) : null;
 }
 
 export function estimate(event, sales, now) {
-  for (const [tier, minSales, days] of TIERS) {
-    const k = key(event, tier);
-    if (k === null) continue;
-    const rows = sales.filter((s) => s.id !== event.id && key(s, tier) === k &&
-                                     event.at - s.at >= 0 && event.at - s.at <= days * DAY);
-    if (rows.length < minSales) continue;
+    const k = attributes(event);
+    if (!k) return null;
+    const minSales = 3;
+    const byGift = new Map();
+    for (const sale of sales) {
+      if (!sale.id || sale.id === event.id || attributes(sale) !== k || !(sale.price > 0) ||
+          !Number.isFinite(sale.price) || sale.at > event.at || sale.at > now ||
+          sale.at < now - HISTORY_DAYS * DAY) continue;
+      if (!byGift.has(sale.id) || sale.at > byGift.get(sale.id).at) byGift.set(sale.id, sale);
+    }
+    const rows = [...byGift.values()];
+    if (rows.length < minSales) return null;
     const med = median(rows.map((r) => r.price));
     const mad = median(rows.map((r) => Math.abs(r.price - med)));
     const limit = mad > 0 ? 3 * 1.4826 * mad : med * 0.25;
     const kept = rows.filter((r) => Math.abs(r.price - med) <= limit);
-    if (kept.length < minSales) continue;
+    if (kept.length < minSales) return null;
     const newest = Math.max(...kept.map((r) => r.at));
-    if (now - newest > MAX_AGE) continue;
+    if (now - newest > MAX_AGE) return null;
     const prices = kept.map((r) => r.price).sort((a, b) => a - b);
     const value = median(prices);
-    if (value <= 0 || (percentile(prices, 0.75) - percentile(prices, 0.25)) / value > MAX_SPREAD) continue;
-    return { value, tier, sales: kept.length, newest };
-  }
-  return null;
+    if (value <= 0 || (percentile(prices, 0.75) - percentile(prices, 0.25)) / value > MAX_SPREAD) return null;
+    return { value, tier: "exact", sales: kept.length, newest };
 }
 
 // Listing is at least `threshold` percent below the estimate (+margin for model-level estimates).
