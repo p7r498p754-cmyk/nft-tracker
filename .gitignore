@@ -11,3 +11,8 @@ __pycache__/
 worker/secrets.json
 worker/deploy.log
 worker/node_modules/
+
+# Private Worker exports
+backup*.json
+restore*.sql
+.nft-backup-*/
