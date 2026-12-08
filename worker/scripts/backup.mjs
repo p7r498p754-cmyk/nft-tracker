@@ -3,13 +3,20 @@
 //   node scripts/backup.mjs --save backup.json    also write the dump to a file (personal data: keep it private, do not commit)
 //   node scripts/backup.mjs --sql restore.sql     also write plain SQL; to restore for real: wrangler d1 execute nft-tracker --file restore.sql
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, mkdtempSync, linkSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKUP_TABLES, restore, fingerprint, toSql } from "../src/backup.js";
 import { SCHEMA } from "../src/schema.js";
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const arg = (n) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] ?? true : null; };
+for (const flag of ["--save", "--sql"]) {
+  const path = arg(flag);
+  if (path !== null && (typeof path !== "string" || !path || path.startsWith("--"))) {
+    throw new Error(flag + " requires a new private output filename");
+  }
+}
 const info = await (await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`)).json();
 const base = String(info.result?.url ?? "").replace(/\/$/, "");
 const headers = { "x-ingest-secret": createHash("sha256").update("ingest:" + token).digest("hex") };
@@ -26,9 +33,7 @@ for (const t of BACKUP_TABLES) {
     after = page.next;
   }
 }
-if (arg("--save")) writeFileSync(arg("--save"), JSON.stringify(dump));
-if (arg("--sql")) writeFileSync(arg("--sql"), BACKUP_TABLES.map((t) => toSql(t, dump[t])).join("\n"));
-if (arg("--verify")) {
+if (arg("--verify") || arg("--save") || arg("--sql")) {
   const raw = new DatabaseSync(":memory:");                       // the separate scratch database
   for (const s of SCHEMA) raw.exec(s);
   const db = { prepare: (sql) => ({ bind: (...a) => ({ run: async () => raw.prepare(sql).run(...a) }) }), batch: async (st) => { for (const s of st) await s.run(); } };
@@ -41,5 +46,19 @@ if (arg("--verify")) {
     console.log(`${same ? "OK " : "!! "} ${t}: источник ${totals[t]}, скачано ${dump[t].length}, восстановлено ${back.length}`);
   }
   console.log(ok ? "ВОССТАНОВЛЕНИЕ ПРОШЛО УСПЕШНО: все таблицы совпали" : "ВОССТАНОВЛЕНИЕ НЕ СОВПАЛО");
-  process.exit(ok ? 0 : 1);
+  if (!ok) process.exit(1);
 }
+
+// Publish only complete private files. An existing backup must survive a retry.
+function savePrivate(path, data) {
+  const dir = mkdtempSync(join(dirname(path), ".nft-backup-"));
+  try {
+    const file = join(dir, "snapshot");
+    writeFileSync(file, data, { mode: 0o600, flag: "wx" });
+    linkSync(file, path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+if (arg("--save")) savePrivate(arg("--save"), JSON.stringify(dump));
+if (arg("--sql")) savePrivate(arg("--sql"), BACKUP_TABLES.map(t => toSql(t, dump[t])).join("\n"));
