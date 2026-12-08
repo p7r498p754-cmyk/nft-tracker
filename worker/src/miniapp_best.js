@@ -1,4 +1,4 @@
-// Client side of the "🏆 Лучшее" tab (PREMIUM). Added to the page by miniapp_page.js.
+// Client side of the "🏆 Активные коллекции" tab (PREMIUM). Added to the page by miniapp_page.js.
 // Rules for this text: no backticks and no dollar-brace anywhere (it lives inside a template string).
 export const BEST_CSS = String.raw`
 .bv h2{margin:4px 0 2px;font-size:20px}.bv .bsub{color:var(--hint);font-size:13px;margin-bottom:10px}
@@ -11,16 +11,22 @@ export const BEST_CSS = String.raw`
 .bnote{color:var(--hint);font-size:12px;line-height:1.4;margin:6px 2px 14px}
 `;
 export const BEST_JS = String.raw`
-/* ---------- "Лучшее" (PREMIUM) ---------- */
+/* ---------- "Активные коллекции" (PREMIUM) ---------- */
 var bData=null;
 function bestTab(){var v=$("bview");
 if(!me){v.innerHTML='<div class="nsk"></div>';api("/api/me").then(function(x){me=x;bestTab()}).catch(function(){});return}
-if(!me.premium){v.innerHTML='<div class="bv"><h2>🏆 Лучшее</h2><div class="bsub">Коллекции по числу зафиксированных продаж на Portals.</div><div class="bc"><b>Доступно в PREMIUM</b><div class="bsub" style="margin:6px 0 10px">Откройте вкладку «Premium», чтобы подключить.</div></div></div>';return}
+if(!me.premium){v.innerHTML='<div class="bv"><h2>🏆 Активные коллекции</h2><div class="bsub">Коллекции по числу зафиксированных продаж на Portals.</div><div class="bc"><b>Доступно в PREMIUM</b><div class="bsub" style="margin:6px 0 10px">Откройте вкладку «Premium», чтобы подключить.</div></div></div>';return}
 v.innerHTML='<div class="nsk"></div><div class="nsk"></div><div class="nsk"></div>';
 api("/api/best").then(function(d){bData=d;bestDraw()}).catch(function(e){v.innerHTML='<div class="empty"><big>⚠️</big>'+nEsc(e.message)+"</div>"})}
-function bestDraw(){var v=$("bview"),d=bData,rt=d.rates||{},h='<div class="bv"><h2>🏆 Лучшее</h2><div class="bsub">Самые активные коллекции за 14 завершённых суток UTC. На графике дневная медиана продаж за 30 дней. Оранжевая точка показывает минимальную цену объявления при наличии свежих данных.</div>';
+function bestDraw(){var v=$("bview"),d=bData,rt=d.rates||{},h='<div class="bv"><h2>🏆 Активные коллекции</h2><div class="bsub">Самые активные коллекции за 14 завершённых суток UTC. На графике дневная медиана продаж за 30 дней. Оранжевая точка показывает минимальную цену объявления при наличии свежих данных.</div>';
 if(!d.items.length)h+='<div class="empty"><big>🕐</big>Пока мало записанных продаж. Данные накапливаются, загляните позже.</div>';
-d.items.forEach(function(x,i){h+='<div class="bc"><div class="bh"><img src="'+nEsc(x.img)+'" onerror="this.style.visibility=\'hidden\'"><div class="bt"><b>'+nEsc(x.name)+'</b><span>'+x.sales14+' продаж за 14 дн</span></div><div class="bp">'+(x.change==null?"—":(x.change>0?"+":"")+x.change.toFixed(1)+"%")+'<small>к прошлой неделе</small></div></div>'
-+'<div class="ncv" style="margin:10px 0 0;padding:4px;background:rgba(255,255,255,.03)"><canvas id="bc'+i+'"></canvas><div class="tip" id="bt'+i+'"></div></div>'+'<div class="bn"><div>Мин. цена объявления<b>'+(x.floor==null?"—":nMoney(x.floor,rt))+'</b></div></div></div>'});
+d.items.forEach(function(x,i){
+var reason='Коллекция на '+(i+1)+' месте в подборке по числу записанных продаж. За 14 суток трекер зафиксировал '+x.sales14+' сделок.';
+if(x.change!=null){
+  var change=x.change.toFixed(1), absolute=Math.abs(Number(change)).toFixed(1);
+  reason+=' Медиана дневных цен '+(Number(change)===0?'почти не изменилась':(x.change>0?'выросла':'снизилась')+' на '+absolute+'%')+' к предыдущей неделе.';
+}
+h+='<div class="bc"><div class="bh"><img src="'+nEsc(x.img)+'" onerror="this.style.visibility=\'hidden\'"><div class="bt"><b>'+nEsc(x.name)+'</b><span>'+x.sales14+' продаж за 14 дн</span></div><div class="bp">'+(x.change==null?"—":(x.change>0?"+":"")+x.change.toFixed(1)+"%")+'<small>к прошлой неделе</small></div></div>'
++'<div class="ncv" style="margin:10px 0 0;padding:4px;background:rgba(255,255,255,.03)"><canvas id="bc'+i+'"></canvas><div class="tip" id="bt'+i+'"></div></div>'+'<div class="bn"><div>Мин. цена объявления<b>'+(x.floor==null?"—":nMoney(x.floor,rt))+'</b></div></div><div class="bnote"><strong>Почему в подборке</strong><br>'+nEsc(reason)+'</div></div>'});
 h+='</div>';v.innerHTML=h;d.items.forEach(function(x,i){nLine($("bc"+i),$("bt"+i),(x.pts||[]).map(function(p){return {t:p[0],v:p[1]}}),x.floor==null?[]:[{t:d.at,v:x.floor}],rt)})}
 `;
