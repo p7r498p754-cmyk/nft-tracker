@@ -1,0 +1,24 @@
+name: Configure preview market feed
+on:
+  push:
+    branches: [web-analytics-preview]
+    paths: ['.github/workflows/web-preview-feed.yml']
+permissions: {}
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Bind existing Portals credential to the isolated collector
+        env:
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PORTALS_KEY: ${{ secrets.PORTALS_API_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          const {CF_ACCOUNT,CF_TOKEN,PORTALS_KEY}=process.env;
+          if (!CF_ACCOUNT || !CF_TOKEN || !PORTALS_KEY) throw Error('Missing configuration');
+          const url='https://api.cloudflare.com/client/v4/accounts/'+CF_ACCOUNT+'/workers/scripts/nft-tracker-web-preview/secrets';
+          const r=await fetch(url,{method:'PUT',redirect:'error',headers:{Authorization:'Bearer '+CF_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({name:'PORTALS_API_KEY',type:'secret_text',text:PORTALS_KEY})});
+          if(!r.ok) throw Error('Cloudflare HTTP '+r.status);
+          JS
