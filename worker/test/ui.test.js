@@ -60,7 +60,9 @@ test("card shows rarity, collection floor, estimate and time", async () => {
   assert.match(c, /Модель: <b>Pepe with Heart<\/b> · 1.5%/);
   assert.match(c, /Узор: <b>Coconut<\/b> · 0.5%/);
   assert.match(c, /Мин\. цена коллекции: 80 GRAM \(−25%\)/);
-  assert.match(c, /Оценка по 3 продажам: 100 GRAM \(−40%\)/);
+  assert.match(c, /Цена объявления: <b>60 GRAM<\/b>/);
+  assert.match(c, /Оценка по продажам: <b>100 GRAM<\/b>/);
+  assert.match(c, /Сделок на Portals: 3 .*цена лота: −40%/);
   assert.match(c, /🏪 Portals · 🕒 5 мин назад/);
 });
 

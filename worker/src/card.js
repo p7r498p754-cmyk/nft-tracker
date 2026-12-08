@@ -49,14 +49,23 @@ const diff = (value, base) => {
 export function cardText(ev, ctx = {}) {
   const base = UNITS[ev.market] ?? "GRAM";
   const unit = base === "GRAM" && ctx.emoji?.gram ? `${gramIcon(ctx.emoji)} GRAM` : base;
-  const st = stars(ev.price, ctx.rates), du = usd(ev.price, ctx.rates, ctx.usd_rub);
-  const approx = [st ? `≈${grouped(st)} ${starIcon(ctx.emoji)}` : null, du ? `💵 ≈${dollars(du)} USD` : null].filter(Boolean).join(" · ");
+  const money = (value) => {
+    const st = base === "GRAM" ? stars(value, ctx.rates) : null;
+    const du = base === "GRAM" ? usd(value, ctx.rates, ctx.usd_rub) : null;
+    const approx = [st > 0 ? `≈${grouped(st)} ${starIcon(ctx.emoji)}` : null,
+      du > 0 ? `💵 ≈${dollars(du)} USD` : null].filter(Boolean).join(" · ");
+    return `<b>${price(value)} ${unit}</b>${approx ? ` (${approx})` : ""}`;
+  };
+  const estimateLine = ctx.estimate?.value > 0 && ev.market === "portals"
+    ? `💡 Оценка по продажам: ${money(ctx.estimate.value)}\nСделок на Portals: ${ctx.estimate.sales} · ${ctx.estimate.tier === "exact" ? "та же модель, фон и узор" : "та же модель"} · цена лота: ${diff(ev.price, ctx.estimate.value)}`
+    : "💡 Оценка по продажам: недостаточно данных";
   const r = ev.rarity ?? {};
   const attr = (icon, label, value, rar) => `${icon} ${label}: <b>${esc(value || "—")}</b>${rar ? ` · ${rar}%` : ""}`;
   const lines = [
     "🎯 <b>Подарок найден</b>",
     `${giftIcon(ctx.emoji, ev.name)} <b>${esc(ev.name)}</b>${ev.number ? ` #${esc(ev.number)}` : ""}`,
-    `<b>${price(ev.price)} ${unit}</b>${approx ? ` (${approx})` : ""}`,
+    ctx.premium ? `🏷 Цена объявления: ${money(ev.price)}` : money(ev.price),
+    ...(ctx.premium ? [estimateLine] : []),
     "",
     attr("🎨", "Фон", ev.backdrop, r.backdrop),
     attr("🧩", "Модель", ev.model, r.model),
@@ -64,7 +73,7 @@ export function cardText(ev, ctx = {}) {
   ];
   const extra = [];
   if (ctx.floor > 0) extra.push(`📊 Мин. цена коллекции: ${price(ctx.floor)} ${unit} (${diff(ev.price, ctx.floor)})`);
-  if (ctx.estimate?.value > 0) extra.push(`💡 Оценка по ${ctx.estimate.sales} продажам: ${price(ctx.estimate.value)} ${unit} (${diff(ev.price, ctx.estimate.value)})`);
+  if (!ctx.premium && ctx.estimate?.value > 0) extra.push(`💡 Оценка по ${ctx.estimate.sales} продажам: ${price(ctx.estimate.value)} ${unit} (${diff(ev.price, ctx.estimate.value)})`);
   if (extra.length) lines.push("", ...extra);
   const when = ctx.now && ev.at && ev.market === "portals" ? ` · 🕒 ${ago(ev.at, ctx.now)}` : "";
   lines.push("", `🏪 ${MARKETS[ev.market] ?? esc(ev.market)}${when}`);
