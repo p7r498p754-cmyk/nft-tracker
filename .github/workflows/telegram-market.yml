@@ -1,0 +1,30 @@
+name: Telegram Market collector
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: telegram-market-collector
+  cancel-in-progress: false
+jobs:
+  scan:
+    if: github.repository == 'p7r498p754-cmyk/nft-tracker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install telethon==1.46.0
+      - name: Fetch and forward market listings
+        env:
+          NFT_MARKET_CONFIG: ${{ secrets.NFT_MARKET_CONFIG }}
+        run: |
+          if [ -z "$NFT_MARKET_CONFIG" ]; then
+            echo "Waiting for NFT_MARKET_CONFIG"
+            exit 0
+          fi
+          python worker/scripts/telegram-market-probe.py --once --auto --publish-url https://nft-tracker.nffv2bg9mw.workers.dev/api/telegram-market
