@@ -87,7 +87,7 @@ export async function sendInvoice(env, chat, now = Date.now()) {
 
 // Must be answered within 10 seconds, so it does no database work except the flag.
 export async function onPreCheckout(env, q) {
-  const ok = (await canBuy(env, q?.from?.id)) && q?.currency === "XTR" && Number(q.total_amount) === (await priceFor(env)) && q.invoice_payload === payloadFor(q.from?.id);
+  const ok = (await canBuy(env, q?.from?.id)) && q?.currency === "XTR" && q.total_amount === (await priceFor(env)) && q.invoice_payload === payloadFor(q.from?.id);
   await tg(env, "answerPreCheckoutQuery", ok ? { pre_checkout_query_id: String(q.id), ok: true }
     : { pre_checkout_query_id: String(q.id), ok: false, error_message: "Оплата сейчас недоступна. Попробуйте позже." });
   return ok;
@@ -96,16 +96,16 @@ export async function onPreCheckout(env, q) {
 // Idempotent: the same telegram_payment_charge_id is recorded once, and PREMIUM is extended only when the row was really inserted
 // (changes() is 0 for an ignored duplicate), in ONE transaction, so a crash cannot leave a payment without activation or the other way round.
 export async function onSuccessfulPayment(env, uid, sp, now = Date.now()) {
-  const charge = String(sp?.telegram_payment_charge_id ?? "");
+  const charge = typeof sp?.telegram_payment_charge_id === "string" ? sp.telegram_payment_charge_id : "";
   const amounts = (await payMode(env)) === "test" && await canBuy(env, uid) ? PAID_AMOUNTS : [PRICE_STARS];   // 1 Star is accepted only during the closed test
-  if (!charge || sp?.currency !== "XTR" || !amounts.includes(Number(sp.total_amount)) || sp.invoice_payload !== payloadFor(uid)) {
-    console.log("payment rejected:", JSON.stringify({ uid, charge, amount: sp?.total_amount, payload: sp?.invoice_payload }));
+  if (!charge.trim() || sp?.currency !== "XTR" || !amounts.includes(sp.total_amount) || sp.invoice_payload !== payloadFor(uid)) {
+    console.warn("payment rejected: invalid receipt");
     if (charge) await send(env, env.OWNER_CHAT_ID, `⚠️ Платёж не распознан (не активирован): пользователь ${uid}, ${sp?.total_amount} ${sp?.currency}, ID <code>${esc(charge)}</code>. Вернуть: <code>/admin refund ${esc(charge)}</code>`).catch(() => {});
     return { ok: false };
   }
   const res = await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO users(uid, status, created_at, data) VALUES (?, 'active', ?, '{}')").bind(uid, now),
-    env.DB.prepare("INSERT OR IGNORE INTO payments(charge_id, uid, stars, days, at, status) VALUES (?,?,?,?,?, 'paid')").bind(charge, uid, Number(sp.total_amount), PERIOD_DAYS, now),
+    env.DB.prepare("INSERT OR IGNORE INTO payments(charge_id, uid, stars, days, at, status) VALUES (?,?,?,?,?, 'paid')").bind(charge, uid, sp.total_amount, PERIOD_DAYS, now),
     extendSql(env, uid, PERIOD_DAYS, now, true),                 // runs only if the payment row above was really inserted
   ]);
   const fresh = Number(res?.[1]?.meta?.changes ?? 0) > 0;
