@@ -14,7 +14,7 @@ body{margin:0;padding:16px 14px 28px;background:var(--bg);color:var(--fg);font:1
 .phead{color:#fff;background:radial-gradient(ellipse at 50% 0%,#6746b0,#2b2148 68%);overflow:hidden}
 .phead h2,.ptrade h3,.pcompare h3{margin:0 0 6px}
 .gem{display:block;width:min(100%,320px);height:188px;margin:auto;touch-action:pan-y;cursor:grab;background:radial-gradient(ellipse at center,#a69eff44,transparent 65%);animation:gem-float 5.2s ease-in-out infinite}.gem:active{cursor:grabbing}
-@keyframes gem-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes gem-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
 .pst{color:#e5dafa}
 .ptrade{text-align:left;position:relative;overflow:hidden;color:#f8f6ff;background:linear-gradient(145deg,#33255c,#202746);animation-delay:.08s}
 .ptrade::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,#d1b8ff24 50%,transparent 65%);transform:translateX(-100%);animation:trade-glint 1.6s ease-out .24s both}
