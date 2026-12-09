@@ -26,6 +26,7 @@ const needsAttrs = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discoun
 // Name, market and price only: decides whether fetching a lot's attributes is worth a request.
 export function matchesBasic(ev, f) {
   if (f.paused || !marketOk(ev, f)) return false;
+  if (ev.market === "telegram" && (f.market !== "telegram" || f.discount)) return false;
   if (f.name && norm(ev.name) !== norm(f.name)) return false;
   return !(f.max && ev.price > Number(f.max));
 }

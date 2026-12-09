@@ -59,7 +59,7 @@ const wanted = (data, market) => {
   let d; try { d = typeof data === "string" ? JSON.parse(data) : data; } catch { return false; }
   if (!d || d.active === "0") return false;
   let f; try { f = JSON.parse(d.watch_filters ?? "[]"); } catch { return false; }
-  return Array.isArray(f) && f.some((x) => !x.paused && (market === "fragment" ? ["fragment", "any"].includes(x.market || "portals") : true));
+  return Array.isArray(f) && f.some((x) => !x.paused && (market === "telegram" ? x.market === "telegram" : market === "fragment" ? ["fragment", "any"].includes(x.market || "portals") : true));
 };
 
 // verify() results are shared by everybody in this cycle: one Portals request per lot, not per person.
@@ -276,12 +276,12 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
 }
 
 // Fragment: separate invocation (own CPU budget), every second minute, only if a filter can match it.
-export async function scanFragment(env, now = Date.now(), listFn = fragment.listings) {
+export async function scanFragment(env, now = Date.now(), listFn = fragment.listings, market = "fragment") {
   await ensureSchema(env);
   await migrateLegacy(env);
-  const users = (await activeUsers(env)).filter((u) => wanted(u.data, "fragment")).slice(0, MAX_USERS_PER_CYCLE);
+  const users = (await activeUsers(env)).filter((u) => wanted(u.data, market)).slice(0, MAX_USERS_PER_CYCLE);
   if (!users.length) { await drain(env, 25, now).catch(() => 0); return { skipped: "no fragment filters" }; }
-  const meta = await kvJson(env, "fragment", {});
+  const meta = await kvJson(env, market, {});
   const rep = { listings: 0, sent: 0, error: null };
   try {
     const events = await listFn(now);
@@ -299,12 +299,12 @@ export async function scanFragment(env, now = Date.now(), listFn = fragment.list
     for (const u of users) {
       const ue = forUser(senv, u.uid, u.data);
       if ((await kvGet(ue, "active", "1")) !== "1") continue;
-      const first = (await kvGet(ue, "fragment_init", "0")) !== "1";
+      const first = (await kvGet(ue, market + "_init", "0")) !== "1";
       const out = await runWatch(ue, null, events, salesFor, now, u.uid, { silent: first });
       rep.sent += out.sent;
       if (first) {      // baseline: everything listed right now counts as already seen, not as news
         for (const ev of events) await markSent(ue, sidOf(ev), now);
-        await kvSet(ue, "fragment_init", "1");
+        await kvSet(ue, market + "_init", "1");
       }
       if (out.error) rep.error = out.error;
     }
@@ -316,10 +316,10 @@ export async function scanFragment(env, now = Date.now(), listFn = fragment.list
   if (rep.error) {
     meta.failures = (meta.failures ?? 0) + 1;
     meta.error = rep.error;
-    if (meta.failures === 10) await notice(env, "fragment_error", `⚠️ Fragment недоступен уже ${meta.failures} проверок подряд: ${rep.error}`, now);
+    if (market === "fragment" && meta.failures === 10) await notice(env, "fragment_error", `⚠️ Fragment недоступен уже ${meta.failures} проверок подряд: ${rep.error}`, now);
   } else {
     Object.assign(meta, { error: null, failures: 0, ok_at: now, listings: rep.listings, sent: rep.sent });
   }
-  await kvSetJson(env, "fragment", meta);
+  await kvSetJson(env, market, meta);
   return rep;
 }
