@@ -267,7 +267,7 @@ export async function editor(env, notice = "") {
     `📉 Скидка: ${d.discount ? `от <b>${d.discount}%</b>` : "<i>не важна</i>"}`,
     `🏪 Маркет: <b>${esc(MARKETS[d.market] ?? "Portals")}</b>`,
     "",
-    "<i>Скидка — к медиане недавних продаж такой же модели на Portals. Цена — в валюте маркета: Portals GRAM, Fragment TON.</i>",
+    "<i>Скидка — к медиане недавних продаж такой же модели на Portals. Цена — в валюте маркета: Portals GRAM, Fragment TON, Telegram Stars. Скидка для Telegram Маркета пока недоступна.</i>",
   ].filter((l, i) => i || l);
   const kb = [
     [{ text: mark(d.name, "🎁 НФТ"), callback_data: "wf:list:nft:0" }, { text: mark(d.model, "🧩 Модель"), callback_data: "wf:list:mdl:0" }],
@@ -325,7 +325,7 @@ const priceScreen = (d) => {
     kb.push(PRICES.slice(i, i + 3).map((p) => ({ text: mark(Number(d.max) === p, `до ${p}`), callback_data: `wf:p:${p}` })));
   }
   kb.push([{ text: mark(!d.max, "Любая"), callback_data: "wf:p:0" }, { text: "✍️ Своя цена", callback_data: "wf:pcustom" }], BACK);
-  return ["💰 Максимальная цена лота (Portals — GRAM, Fragment — TON):", kb];
+  return ["💰 Максимальная цена лота (Portals — GRAM, Fragment — TON, Telegram Маркет — Stars):", kb];
 };
 
 // Returns [text, keyboard] for wf:* buttons, or null.
@@ -374,12 +374,13 @@ export async function onCallback(env, data) {
   }
   if (data === "wf:mkt") {
     const d = await draftOf(env);
-    return ["🏪 Где искать. Telegram Маркет появится позже: он доступен только через личный аккаунт.",
-      [...Object.entries(MARKETS).map(([m, label]) => [{ text: (AVAILABLE.has(m) ? mark(d.market === m, label) : "⏳ " + label), callback_data: "wf:m:" + m }]), BACK]];
+    return ["🏪 Где искать. Telegram Маркет доступен при подключённом сборщике.",
+      [...Object.entries(MARKETS).map(([m, label]) => [{ text: ((AVAILABLE.has(m) || (m === "telegram" && env.TELEGRAM_MARKET_SECRET)) ? mark(d.market === m, label) : "⏳ " + label), callback_data: "wf:m:" + m }]), BACK]];
   }
   if (p.length === 3 && p[1] === "m" && MARKETS[p[2]]) {
-    if (!AVAILABLE.has(p[2])) return editor(env, `⏳ ${MARKETS[p[2]]} пока не подключён.`);
+    if (!AVAILABLE.has(p[2]) && !(p[2] === "telegram" && env.TELEGRAM_MARKET_SECRET)) return editor(env, `⏳ ${MARKETS[p[2]]} пока не подключён.`);
     const d = await draftOf(env);
+    if (p[2] === "telegram" || d.market === "telegram") { delete d.max; delete d.discount; }
     d.market = p[2];
     await saveDraft(env, d);
     return editor(env);

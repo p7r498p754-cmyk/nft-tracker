@@ -5,7 +5,7 @@ import { esc, send, sendPreview } from "./telegram.js";
 import { emojiMap, giftIcon, gramIcon, starIcon } from "./emoji.js";
 
 export const MARKETS = { portals: "Portals", fragment: "Fragment", any: "Все маркеты", telegram: "Telegram Маркет" };
-export const UNITS = { portals: "GRAM", fragment: "TON" };
+export const UNITS = { portals: "GRAM", fragment: "TON", telegram: "⭐ Stars" };
 export const DEFAULT_LINK = "https://t.me/portals/market?startapp=gift_{id}";
 const MARKET_URL = "https://t.me/portals";
 const LINK_HOSTS = new Set(["t.me", "telegram.me", "portal-market.com", "portals.tg"]);
@@ -72,8 +72,8 @@ export function cardText(ev, ctx = {}) {
     attr("🔹", "Узор", ev.symbol, r.symbol),
   ];
   const extra = [];
-  if (ctx.floor > 0) extra.push(`📊 Мин. цена коллекции: ${price(ctx.floor)} ${unit} (${diff(ev.price, ctx.floor)})`);
-  if (!ctx.premium && ctx.estimate?.value > 0) extra.push(`💡 Оценка по ${ctx.estimate.sales} продажам: ${price(ctx.estimate.value)} ${unit} (${diff(ev.price, ctx.estimate.value)})`);
+  if (ev.market !== "telegram" && ctx.floor > 0) extra.push(`📊 Мин. цена коллекции: ${price(ctx.floor)} ${unit} (${diff(ev.price, ctx.floor)})`);
+  if (ev.market !== "telegram" && !ctx.premium && ctx.estimate?.value > 0) extra.push(`💡 Оценка по ${ctx.estimate.sales} продажам: ${price(ctx.estimate.value)} ${unit} (${diff(ev.price, ctx.estimate.value)})`);
   if (extra.length) lines.push("", ...extra);
   const when = ctx.now && ev.at && ev.market === "portals" ? ` · 🕒 ${ago(ev.at, ctx.now)}` : "";
   lines.push("", `🏪 ${MARKETS[ev.market] ?? esc(ev.market)}${when}`);

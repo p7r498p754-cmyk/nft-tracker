@@ -1,3 +1,4 @@
+import { telegramMarketIngest } from "./telegram_market.js";
 import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
 import { answerCallback, send } from "./telegram.js";
@@ -37,6 +38,7 @@ export default {
       if (page) return page;
     }
     if (request.method === "POST" && new URL(request.url).pathname.startsWith("/api/nft/")) return (await miniApp(request, env).catch(() => new Response("error", { status: 500 }))) ?? new Response("not found", { status: 404 });   // Mini App writes (own signature check inside)
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/telegram-market") return telegramMarketIngest(request, env);
     if (request.method === "POST" && new URL(request.url).pathname === "/api/ingest") return ingest(request, env);
     if (request.method !== "POST") return new Response("NFT Tracker worker is running");
     if (!env.WEBHOOK_SECRET || request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
