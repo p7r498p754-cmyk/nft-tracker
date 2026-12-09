@@ -362,6 +362,7 @@ export async function onCallback(env, data) {
   }
   if (data === "wf:disc") {
     const d = await draftOf(env);
+    if (d.market === "telegram") return editor(env, "Для Telegram Маркета задайте максимальную цену в Stars.");
     const kb = [[{ text: mark(!d.discount, "Не важна"), callback_data: "wf:d:0" }],
       ...[0, 3].map((i) => DISCOUNTS.slice(i, i + 3).map((v) => ({ text: mark(d.discount === v, `от ${v}%`), callback_data: `wf:d:${v}` }))), BACK];
     return ["📉 Минимальная скидка к рыночной оценке (медиана недавних продаж такой же модели):", kb];
