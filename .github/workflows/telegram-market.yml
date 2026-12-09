@@ -1,6 +1,11 @@
 name: Telegram Market collector
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - worker/scripts/telegram-market-probe.py
+      - .github/workflows/telegram-market.yml
   schedule:
     - cron: '3,13,23,33,43,53 * * * *'
 permissions:

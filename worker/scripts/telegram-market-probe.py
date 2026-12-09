@@ -114,6 +114,7 @@ async def publish_collection(client, gift, url, secret):
 def post(url, secret, payload):
     request = Request(url, data=json.dumps(payload).encode(), headers={
         "Authorization": "Bearer " + secret, "Content-Type": "application/json",
+        "User-Agent": "NFT-Tracker-Collector/1.0",
     })
     with urlopen(request, timeout=30) as reply:
         return json.load(reply)
