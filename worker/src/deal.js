@@ -142,14 +142,15 @@ summary .photo{display:inline-grid;width:42px;height:42px;vertical-align:middle;
 .collection-list .photo{width:88px;max-width:100%;height:88px}
 .collection-list img{width:100%;height:100%}
 [hidden]{display:none!important}
-</style></head><body><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
+</style></head><body><p id="entry" role="status">Проверяем подписку…</p><main hidden><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
 <form><label>Что оцениваем<select name="mode"><option value="buy">Покупку за GRAM</option><option value="trade">Обмен NFT ↔ NFT</option></select></label>
 <div id="sides"></div>
 <label id="price">Цена продавца · 💎 GRAM<input required inputmode="decimal" name="price" placeholder="Например, 12,5"></label>
 <button>Оценить</button></form><article aria-live="polite"></article>
 <template id="gift"><fieldset><legend></legend></fieldset></template>
-<script>
+</main><script>
+(async()=>{
 const tg=window.Telegram?.WebApp, form=document.querySelector('form'), out=document.querySelector('article'), btn=form.querySelector('button');
 tg?.ready();tg?.expand();
 const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:9});
@@ -176,7 +177,19 @@ function photo(parent,slug,num,large){
   return box;
 }
 const headers={'x-init-data':tg?.initData||''};
-const catalog= tg?.initData ? fetch('/api/deal/options',{headers}).then(r=>r.ok?r.json():null).catch(()=>null) : Promise.resolve(null);
+const entry=document.getElementById('entry');
+if(!tg?.initData){entry.textContent='Откройте оценку из меню Telegram-бота.';return}
+let catalog;
+try{
+  const response=await fetch('/api/deal/options',{headers,cache:'no-store'});
+  if(response.status===403){location.replace('/tariff'+location.hash);return}
+  if(!response.ok)throw Error();
+  catalog=Promise.resolve(await response.json());
+}catch{
+  entry.textContent='Не удалось проверить подписку. ';
+  const retry=add('button','Повторить',entry);retry.onclick=()=>location.reload();return
+}
+entry.remove();document.querySelector('main').hidden=false;
 function traitPicture(parent,name,key,value,sample){
   const box=add('div','',parent);box.className='photo';
   if(key==='backdrop' && sample?.c?.length>=2){
@@ -565,4 +578,5 @@ form.onsubmit=async event=>{
   }catch{out.textContent='Не удалось получить оценку. Повторите попытку.'}
   finally{btn.disabled=false;btn.textContent='Оценить'}
 };
+})();
 </script></body></html>`;
