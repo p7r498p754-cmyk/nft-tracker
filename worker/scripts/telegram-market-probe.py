@@ -2,6 +2,8 @@
 import argparse
 import asyncio
 import json
+import os
+from telethon.sessions import StringSession
 from urllib.request import Request, urlopen
 from getpass import getpass
 from pathlib import Path
@@ -23,7 +25,8 @@ def listing(gift):
 
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("slug", nargs="+")
+    parser.add_argument("slug", nargs="*")
+    parser.add_argument("--once", action="store_true", help="Run one cloud scan")
     parser.add_argument("--auto", action="store_true", help="Follow named Telegram Market filters from the Worker")
     parser.add_argument("--more-collections", action="store_true", help="Ask for extra gift links")
     parser.add_argument("--publish-url", help="HTTPS Worker endpoint /api/telegram-market")
@@ -32,6 +35,22 @@ async def main():
         parser.error("--auto requires --publish-url")
     if args.publish_url and not args.publish_url.startswith("https://"):
         parser.error("--publish-url must use HTTPS")
+    if args.once:
+        if not args.auto:
+            parser.error("--once requires --auto")
+        config = json.loads(os.environ["NFT_MARKET_CONFIG"])
+        client = TelegramClient(StringSession(config["session"]), int(config["api_id"]),
+                                config["api_hash"], flood_sleep_threshold=0)
+        await client.connect()
+        try:
+            if not await client.is_user_authorized():
+                raise SystemExit("Telegram session expired")
+            await follow_filters(client, args.publish_url, config["secret"], once=True)
+        finally:
+            await client.disconnect()
+        return
+    if not args.auto and not args.slug:
+        parser.error("Provide a gift slug or use --auto")
     secret = getpass("Worker Telegram Market secret: ") if args.publish_url else None
     api_id = int(input("Telegram API ID: ").strip())
     api_hash = getpass("Telegram API hash: ")
@@ -100,7 +119,7 @@ def post(url, secret, payload):
         return json.load(reply)
 
 
-async def follow_filters(client, url, secret):
+async def follow_filters(client, url, secret, once=False):
     catalog = {}
     refresh_at = 0
     loop = asyncio.get_running_loop()
@@ -114,20 +133,28 @@ async def follow_filters(client, url, secret):
             names = post(url, secret, {"action": "collections"})["collections"]
             if not names:
                 print("No active Telegram Market filters. Checking again in 90 seconds.", flush=True)
+                if once:
+                    return
                 await asyncio.sleep(90)
                 continue
             for name in names:
                 gift = catalog.get(name.casefold())
                 if gift:
                     await publish_collection(client, gift, url, secret)
-                    await asyncio.sleep(max(3, 90 / len(names)))
+                    await asyncio.sleep(3 if once else max(3, 90 / len(names)))
                 else:
                     print(f"Collection not found in Telegram catalog: {name}", flush=True)
+            if once:
+                return
             if not any(name.casefold() in catalog for name in names):
                 await asyncio.sleep(90)
         except errors.FloodWaitError as error:
+            if once:
+                raise SystemExit(f"Telegram requested a pause of {error.seconds} seconds") from None
             await asyncio.sleep(max(3, error.seconds))
         except (URLError, TimeoutError) as error:
+            if once:
+                raise SystemExit(f"Worker connection: {error}") from None
             print(f"Worker connection: {error}. Retrying in 90 seconds.", flush=True)
             await asyncio.sleep(90)
 
