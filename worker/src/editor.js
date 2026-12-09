@@ -267,7 +267,7 @@ export async function editor(env, notice = "") {
     `📉 Скидка: ${d.discount ? `от <b>${d.discount}%</b>` : "<i>не важна</i>"}`,
     `🏪 Маркет: <b>${esc(MARKETS[d.market] ?? "Portals")}</b>`,
     "",
-    "<i>Скидка — к медиане недавних продаж такой же модели на Portals. Цена — в валюте маркета: Portals GRAM, Fragment TON, Telegram Stars. Скидка для Telegram Маркета пока недоступна.</i>",
+    "<i>Скидка — к медиане недавних продаж такой же модели на Portals. Цена — в валюте маркета: Portals GRAM, Fragment TON, Telegram Stars. В «Все маркеты» Telegram Маркет ищет по выбранной коллекции без лимита цены и скидки. Для лимита в Stars выберите Telegram Маркет отдельно.</i>",
   ].filter((l, i) => i || l);
   const kb = [
     [{ text: mark(d.name, "🎁 НФТ"), callback_data: "wf:list:nft:0" }, { text: mark(d.model, "🧩 Модель"), callback_data: "wf:list:mdl:0" }],

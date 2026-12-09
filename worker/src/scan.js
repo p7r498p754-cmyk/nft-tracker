@@ -6,7 +6,7 @@ import { drain } from "./outbox.js";
 import { shortName } from "./card.js";
 import { recordFloors, recordSales } from "./history.js";
 import { Portals } from "./portals.js";
-import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused } from "./watch.js";
+import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused, telegramFilter } from "./watch.js";
 import { remember, salesByModel } from "./deals.js";
 import { flushNight, isQuiet } from "./prefs.js";
 import { checkAlerts } from "./pricealerts.js";
@@ -59,7 +59,7 @@ const wanted = (data, market) => {
   let d; try { d = typeof data === "string" ? JSON.parse(data) : data; } catch { return false; }
   if (!d || d.active === "0") return false;
   let f; try { f = JSON.parse(d.watch_filters ?? "[]"); } catch { return false; }
-  return Array.isArray(f) && f.some((x) => !x.paused && (market === "telegram" ? x.market === "telegram" : market === "fragment" ? ["fragment", "any"].includes(x.market || "portals") : true));
+  return Array.isArray(f) && f.some((x) => !x.paused && (market === "telegram" ? telegramFilter(x) : market === "fragment" ? ["fragment", "any"].includes(x.market || "portals") : true));
 };
 
 // verify() results are shared by everybody in this cycle: one Portals request per lot, not per person.
@@ -280,7 +280,7 @@ export async function scanFragment(env, now = Date.now(), listFn = fragment.list
   await ensureSchema(env);
   await migrateLegacy(env);
   const users = (await activeUsers(env)).filter((u) => wanted(u.data, market)).slice(0, MAX_USERS_PER_CYCLE);
-  if (!users.length) { await drain(env, 25, now).catch(() => 0); return { skipped: "no fragment filters" }; }
+  if (!users.length) { await drain(env, 25, now).catch(() => 0); return { skipped: `no ${market} filters` }; }
   const meta = await kvJson(env, market, {});
   const rep = { listings: 0, sent: 0, error: null };
   try {

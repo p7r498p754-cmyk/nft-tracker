@@ -1,5 +1,5 @@
 import { activeUsers, ensureSchema, forUser, migrateLegacy } from "./db.js";
-import { filters } from "./watch.js";
+import { filters, telegramFilter } from "./watch.js";
 import { scanFragment } from "./scan.js";
 
 export async function telegramMarketIngest(request, env, now = Date.now()) {
@@ -18,7 +18,7 @@ export async function telegramMarketIngest(request, env, now = Date.now()) {
       const collections = new Set();
       for (const user of await activeUsers(env)) {
         for (const filter of await filters(forUser(env, user.uid, user.data))) {
-          if (filter.market === "telegram" && !filter.paused && !filter.discount && filter.name) {
+          if (telegramFilter(filter)) {
             collections.add(filter.name);
           }
         }

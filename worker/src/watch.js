@@ -24,9 +24,12 @@ const marketOk = (ev, f) => (f.market || "portals") === "any" || (f.market || "p
 const needsAttrs = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discount);
 
 // Name, market and price only: decides whether fetching a lot's attributes is worth a request.
+export const telegramFilter = (f) => Boolean(f.name && !f.paused && !f.discount &&
+  (f.market === "telegram" || (f.market === "any" && !f.max)));
+
 export function matchesBasic(ev, f) {
   if (f.paused || !marketOk(ev, f)) return false;
-  if (ev.market === "telegram" && (f.market !== "telegram" || f.discount)) return false;
+  if (ev.market === "telegram" && !telegramFilter(f)) return false;
   if (f.name && norm(ev.name) !== norm(f.name)) return false;
   return !(f.max && ev.price > Number(f.max));
 }
