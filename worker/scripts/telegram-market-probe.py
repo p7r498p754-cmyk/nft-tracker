@@ -24,9 +24,12 @@ def listing(gift):
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("slug", nargs="+")
+    parser.add_argument("--auto", action="store_true", help="Follow named Telegram Market filters from the Worker")
     parser.add_argument("--more-collections", action="store_true", help="Ask for extra gift links")
     parser.add_argument("--publish-url", help="HTTPS Worker endpoint /api/telegram-market")
     args = parser.parse_args()
+    if args.auto and not args.publish_url:
+        parser.error("--auto requires --publish-url")
     if args.publish_url and not args.publish_url.startswith("https://"):
         parser.error("--publish-url must use HTTPS")
     secret = getpass("Worker Telegram Market secret: ") if args.publish_url else None
@@ -35,6 +38,9 @@ async def main():
     session_dir = Path.home() / ".nft-tracker"
     session_dir.mkdir(mode=0o700, exist_ok=True)
     async with TelegramClient(str(session_dir / "market-probe"), api_id, api_hash) as client:
+        if args.auto:
+            await follow_filters(client, args.publish_url, secret)
+            return
         slugs = args.slug
         if args.more_collections:
             slugs += input("Extra gift links or slugs (space-separated, Enter to skip): ").split()
@@ -66,7 +72,7 @@ async def main():
 
 async def publish_collection(client, gift, url, secret):
     result = await client(functions.payments.GetResaleStarGiftsRequest(
-        gift_id=gift.gift_id, offset="", limit=50, stars_only=True,
+        gift_id=gift.id if isinstance(gift, types.StarGift) else gift.gift_id, offset="", limit=50, stars_only=True,
     ))
     rows = []
     for item in result.gifts:
@@ -83,11 +89,48 @@ async def publish_collection(client, gift, url, secret):
                 if isinstance(trait, cls):
                     data[key] = trait.name
         rows.append(data)
-    request = Request(url, data=json.dumps(rows).encode(), headers={
+    print(json.dumps(post(url, secret, rows)), flush=True)
+
+
+def post(url, secret, payload):
+    request = Request(url, data=json.dumps(payload).encode(), headers={
         "Authorization": "Bearer " + secret, "Content-Type": "application/json",
     })
     with urlopen(request, timeout=30) as reply:
-        print(reply.read().decode(), flush=True)
+        return json.load(reply)
+
+
+async def follow_filters(client, url, secret):
+    catalog = {}
+    refresh_at = 0
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            if loop.time() >= refresh_at:
+                result = await client(functions.payments.GetStarGiftsRequest(hash=0))
+                catalog = {gift.title.casefold(): gift for gift in result.gifts
+                           if isinstance(gift, types.StarGift) and gift.title}
+                refresh_at = loop.time() + 3600
+            names = post(url, secret, {"action": "collections"})["collections"]
+            if not names:
+                print("No active Telegram Market filters. Checking again in 90 seconds.", flush=True)
+                await asyncio.sleep(90)
+                continue
+            for name in names:
+                gift = catalog.get(name.casefold())
+                if gift:
+                    await publish_collection(client, gift, url, secret)
+                    await asyncio.sleep(max(3, 90 / len(names)))
+                else:
+                    print(f"Collection not found in Telegram catalog: {name}", flush=True)
+            if not any(name.casefold() in catalog for name in names):
+                await asyncio.sleep(90)
+        except errors.FloodWaitError as error:
+            await asyncio.sleep(max(3, error.seconds))
+        except (URLError, TimeoutError) as error:
+            print(f"Worker connection: {error}. Retrying in 90 seconds.", flush=True)
+            await asyncio.sleep(90)
+
 
 if __name__ == "__main__":
     asyncio.run(main())
