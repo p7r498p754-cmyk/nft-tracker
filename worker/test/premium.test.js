@@ -379,3 +379,12 @@ test("public sales enforce FREE history even after account removal", async () =>
     assert.equal((await call(env,uid,"/api/series?k=toybear&p=all"))[1].limited,true);
   }
 });
+
+test("malformed Stars receipts cannot grant PREMIUM through coercion", async () => {
+  const { env } = await ready(555);
+  for (const extra of [{total_amount:"150"}, {total_amount:[150]},
+    {telegram_payment_charge_id:{}}, {telegram_payment_charge_id:"   "}]) {
+    assert.equal((await onSuccessfulPayment(env,555,sp(555,"invalid",extra),NOW)).ok,false);
+  }
+  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM payments").first()).n,0);
+});
