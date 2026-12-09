@@ -1,3 +1,5 @@
+import { activeUsers, ensureSchema, forUser, migrateLegacy } from "./db.js";
+import { filters } from "./watch.js";
 import { scanFragment } from "./scan.js";
 
 export async function telegramMarketIngest(request, env, now = Date.now()) {
@@ -10,6 +12,19 @@ export async function telegramMarketIngest(request, env, now = Date.now()) {
     const body = await request.text();
     if (body.length > 65536) return new Response("Batch too large", { status: 413 });
     rows = JSON.parse(body);
+    if (rows?.action === "collections") {
+      await ensureSchema(env);
+      await migrateLegacy(env);
+      const collections = new Set();
+      for (const user of await activeUsers(env)) {
+        for (const filter of await filters(forUser(env, user.uid, user.data))) {
+          if (filter.market === "telegram" && !filter.paused && !filter.discount && filter.name) {
+            collections.add(filter.name);
+          }
+        }
+      }
+      return Response.json({ collections: [...collections].sort() });
+    }
     if (!Array.isArray(rows) || rows.length > 100) throw new Error();
   } catch {
     return new Response("Invalid batch", { status: 400 });
