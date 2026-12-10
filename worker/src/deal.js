@@ -1,3 +1,4 @@
+import { theme, brand } from "./ui.js";
 const HISTORY_DAYS = 90;
 import { kvJson } from "./db.js";
 import { parseInput, lookupGift, modelRows, collRows, appraise } from "./portfolio.js";
@@ -142,7 +143,16 @@ summary .photo{display:inline-grid;width:42px;height:42px;vertical-align:middle;
 .collection-list .photo{width:88px;max-width:100%;height:88px}
 .collection-list img{width:100%;height:100%}
 [hidden]{display:none!important}
-</style></head><body><p id="entry" role="status">Проверяем подписку…</p><main hidden><header>NFT TRACKER · PREMIUM</header><h1>Оценка сделки</h1>
+${theme}
+form,article{background:var(--card);border:1px solid var(--line);padding:16px}
+input,select{background:var(--bg);color:var(--fg);border:1px solid #ffffff25;min-height:46px}
+button{background:var(--accent);color:var(--on)}
+small,p{color:var(--hint)}
+.cover{background:linear-gradient(140deg,#343762,#1e243b)}
+section,details{border-color:var(--line)}
+.collection-list button{border-radius:14px;background:var(--inset)}
+strong{color:#d1d8ff;background:#9dacf518}
+</style></head><body><p id="entry" role="status">Проверяем подписку…</p><main hidden>${brand}<h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
 <form><label>Что оцениваем<select name="mode"><option value="buy">Покупку за GRAM</option><option value="trade">Обмен NFT ↔ NFT</option></select></label>
 <div id="sides"></div>
@@ -580,3 +590,4 @@ form.onsubmit=async event=>{
 };
 })();
 </script></body></html>`;
+

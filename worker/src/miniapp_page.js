@@ -1,14 +1,11 @@
+import { theme, brand } from "./ui.js";
 import { NFT_CSS, NFT_JS } from "./miniapp_nft.js";
 import { BEST_CSS, BEST_JS } from "./miniapp_best.js";
 export const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>NFT Tracker · Аналитика</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
 <style>
-:root{--bg:var(--tg-theme-bg-color,#0e0f14);--fg:var(--tg-theme-text-color,#f3f4f8);--hint:var(--tg-theme-hint-color,#8b8fa3);--card:var(--tg-theme-secondary-bg-color,#1a1c25);--accent:var(--tg-theme-button-color,#5b8cff);--on:var(--tg-theme-button-text-color,#fff);--up:#35c76f;--down:#ff5c6c}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,system-ui,sans-serif;padding:0 16px 32px;overflow-x:hidden}
-.hero{margin:0 -16px 14px;padding:20px 16px 14px;background:linear-gradient(120deg,#5b8cff,#9b5bff,#ff5bb0,#5b8cff);background-size:300% 300%;animation:flow 9s ease infinite;color:#fff;position:relative;overflow:hidden}
-.badge[hidden]{display:none}.badge{display:inline-block;margin-left:8px;vertical-align:middle;position:relative;background:#ffffff33;border:1px solid #ffffff55;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;backdrop-filter:blur(4px)}.hero h1{margin:0;font-size:22px;display:inline-block;vertical-align:middle}.hero p{margin:4px 0 0;opacity:.88;font-size:13px}
-.hero i{position:absolute;font-style:normal;font-size:34px;opacity:.28;animation:float 5s ease-in-out infinite}.hero i:nth-child(1){right:18px;top:12px}.hero i:nth-child(2){right:70px;top:34px;animation-delay:-1.6s;font-size:24px}.hero i:nth-child(3){right:36px;top:58px;animation-delay:-3s;font-size:20px}
-@keyframes flow{50%{background-position:100% 50%}}@keyframes float{50%{transform:translateY(-10px) rotate(12deg)}}@keyframes in{from{opacity:0;transform:translateY(8px)}}@keyframes sh{to{background-position:-200% 0}}
+${theme}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}@keyframes sh{to{background-position:-200% 0}}
 input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transparent;background:var(--card);color:var(--fg);font-size:16px;outline:0;transition:border .2s}input:focus{border-color:var(--accent)}
 .chips{display:flex;gap:6px;margin:10px 0 2px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chips button,.tabs button{flex:none;white-space:nowrap;border:0;border-radius:18px;padding:8px 14px;background:var(--card);color:var(--hint);font-size:14px;transition:all .2s}.chips .on,.tabs .on{background:var(--accent);color:var(--on)}
@@ -33,28 +30,163 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .cv .top{display:flex;align-items:center;justify-content:space-between;gap:10px}.cv .big{width:64px;height:64px;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:#fff;font-weight:700;font-size:20px;position:relative}.cv .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cv h2{margin:12px 0 2px;font-size:20px}.cv .px{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:2px 0 8px}.cv .chg{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-bottom:10px}.cv .pill{border-radius:10px;padding:4px 9px}.cv .pill.up{background:#2fbf7122}.cv .pill.down{background:#e5484d22}
 .cv canvas{height:260px}.pers{display:flex;background:var(--card);border-radius:16px;padding:3px;margin:10px 0;overflow-x:auto;scrollbar-width:none}.pers button{flex:1 0 auto;padding-left:12px!important;padding-right:12px!important;border:0;background:none;color:var(--hint);padding:9px 0;border-radius:13px;font-size:14px;font-weight:600}.pers .on{background:#ffffff1f;color:var(--fg)}#gmode,#cmode{width:max-content;margin-left:auto}#gmode button,#cmode button{display:grid;place-items:center;padding:10px 20px;flex:0 0 auto}
-${NFT_CSS}${BEST_CSS}#converter{background:var(--card);padding:18px;border-radius:20px}
-#converter :is(input,select,button){background:var(--bg);color:var(--fg);padding:14px;border:0;border-radius:14px;font-size:16px;min-width:0}
-#converter input{width:100%;margin:8px 0 14px;font-size:24px}
-.pairFx{display:grid;grid-template-columns:1fr auto 1fr;gap:8px}
-#converter button{background:var(--accent);color:var(--on)}
-#resultFx{display:block;font-size:26px;font-weight:700;margin:20px 0;overflow-wrap:anywhere}
+${NFT_CSS}${BEST_CSS}body{padding-bottom:calc(108px + env(safe-area-inset-bottom))}
+.hero{display:flex;align-items:center;gap:10px;margin:0 0 16px}
+.hero h1{margin:0;overflow-wrap:anywhere}
+#count{background:var(--inset);padding:3px 9px;color:var(--hint);border-radius:9px;font-size:13px;font-weight:600}
+#backTop{color:var(--accent);background:var(--card);border:0;border-radius:14px;height:40px;padding:0 14px;font-weight:600}
+#mode{
+  position:fixed;z-index:7;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,680px);
+  padding:8px 6px calc(9px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(5,1fr);
+  border-top:1px solid var(--line);background:#10131ff5;backdrop-filter:blur(22px)
+}
+#mode button{position:relative;display:grid;justify-items:center;align-content:center;gap:5px;
+  font-size:clamp(10px,2.68vw,12px);font-weight:550;min-width:0;height:58px;
+  border:0;border-radius:16px;background:none;color:var(--hint);padding:0}
+#mode .on{color:#bec7ff;background:#9ca9ff19}
+#mode svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#mode .lock{width:11px;height:11px;position:absolute;top:6px;left:calc(50% + 13px)}
+.tools{display:flex;gap:8px;margin-bottom:16px}
+.tools input,.sortBox{background:var(--card);height:46px;border:1px solid var(--line);border-radius:14px;min-width:0}
+.searchBox{position:relative;flex:1;min-width:0}
+.tools svg{width:19px;position:absolute;top:13px;left:13px;pointer-events:none;stroke:var(--hint);fill:none;stroke-width:1.8;stroke-linecap:round}
+.tools input{padding-left:40px}
+input::placeholder{color:var(--hint)}
+.sortBox{position:relative;display:flex;align-items:center;max-width:44%}
+#sorts{appearance:none;min-width:0;background:none;border:0;font-size:13px;color:var(--fg);padding:0 12px 0 37px;height:100%;width:100%}
+#sorts option{background:var(--card)}
+#list,.coin,.chart,.ngraph,.stats div,.bc,.ncard,.nest,.nlock,.nform,.nadd,.sale,#converter{border:1px solid var(--line)}
+#list{overflow:hidden;border-radius:20px;background:var(--card)}
+.row,.coin{gap:11px;padding:13px;margin:0;border-radius:0;cursor:pointer}
+.row+.row{border-top:1px solid var(--line)}
+.row .t b,.coin .t b{font-size:15px;letter-spacing:-.25px}
+.row .p,.coin .p{font-size:14px;letter-spacing:-.2px;max-width:44%;overflow-wrap:anywhere}
+.row .p small,.coin .p small{margin-top:3px}
+.lots{font-size:11px;line-height:1.4}
+.coin{border-radius:16px;margin-bottom:7px}
+.coin .t{min-width:0;overflow-wrap:anywhere}
+.sec{margin:20px 0 9px;color:var(--fg);font-size:16px}
+.sec:first-child{margin-top:0}
+.empty,.nlock{text-align:center;padding:32px 16px;color:var(--hint)}
+.empty big{display:block;margin-bottom:12px}
+#home,#crypto,#converter,#view,#nview,#bview,#cview{animation:in .22s ease-out}
+#view .head,#cview .top{margin-top:12px}
+#view .head .nm b{font-size:22px}
+.stats div{min-width:0;overflow-wrap:anywhere}
+.stats b{font-size:17px}
+.chart{padding:10px;border-radius:20px}
+.legend{flex-wrap:wrap;gap:6px 12px}
+.sheet>div{max-width:680px;margin:auto auto 0;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.nsum{background:linear-gradient(115deg,#292f58,#24203c);border:1px solid #a39cff30}
+.ncard,.bc,.nlock,.nform,.nest{border-radius:19px}
+.nv .nback,.nv .nsmall:not(.red){color:var(--accent)}
+.nv .nlock big{display:none}
+.nv .nlock h2{color:var(--fg)}
+#converter{padding:14px;border-radius:24px}
+#converter .fxField{padding:14px;background:var(--bg);border-radius:16px;color:var(--hint);font-size:13px}
+.fxLine{display:flex;align-items:center;gap:6px;margin-top:5px}
+#converter input,#resultFx{font-size:clamp(21px,6vw,32px);font-weight:600;color:var(--fg);margin:0;padding:0;letter-spacing:-.04em;min-width:0;flex:1;overflow-wrap:anywhere}
+#converter select{max-width:46%;font-size:15px;font-weight:650;padding:10px 6px;background:var(--inset)}
+#converter #swapFx{display:block;margin:-5px auto;position:relative;border:4px solid var(--card);border-radius:50%;width:52px;height:52px;padding:0;font-size:24px}
+#fxUnit{display:block;font-weight:550;text-align:center;margin:18px 0 8px}
+#infoFx{text-align:center;margin:6px auto}
+@media(max-width:370px){.row,.coin{gap:8px;padding:12px 9px}.av{width:38px;height:38px}.lots{font-size:10px}.row .p{font-size:12px}.tools input{font-size:16px}.tools svg{left:10px}.tools input{padding-left:34px}}
+#converter{background:var(--card)}
+#converter input{background:transparent;border-radius:0}
+#converter select,#converter button,.nv .buy{border:0;border-radius:12px;color:var(--fg)}
+#converter #swapFx,.nv .buy,.nv .nadd{background:var(--accent);color:var(--on)}
+.nv .buy{font-size:15px;padding:12px 20px;margin-top:14px;font-weight:600}
+.nv .nform{padding:15px}
+.nrow>*{min-width:0}
+.nv .nlock .pp{font-size:17px;color:var(--fg)}
+.bv h2,.nv>.nv>h2{font-size:26px;margin:0 0 8px}
+.head .nm span{display:block}
+.tabs{flex-wrap:wrap}
+.tabs button{padding:8px 12px}
+.row:focus-visible,.coin:focus-visible{outline-offset:-3px}
+.row .p small,.coin .p small{white-space:nowrap}
+@media(hover:hover){.row:hover,.coin:hover{background:var(--inset)}}
 </style></head><body>
-<div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><span id="badge" class="badge" hidden>💎 PREMIUM</span><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
-<div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
+${brand}
+<header class="hero">
+  <button id="backTop" hidden>‹ Назад</button>
+  <h1 id="title">Коллекции</h1><span id="count" hidden></span>
+</header>
+<nav id="mode" aria-label="Разделы аналитики"></nav>
+<div id="home">
+  <div class="tools">
+    <label class="searchBox">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg>
+      <input type="search" id="q" aria-label="Поиск коллекций" placeholder="Поиск" autocomplete="off">
+    </label>
+    <label class="sortBox">
+      <svg viewBox="0 0 24 24"><path d="M3 6h18 M3 12h12 M3 18h6"/></svg>
+      <select id="sorts" aria-label="Сортировка"></select>
+    </label>
+  </div>
+  <div class="list" id="list"></div></div>
 <section hidden id="converter"></section><div id="crypto" hidden></div><div id="nview" class="nv" hidden></div><div id="bview" class="bv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="pers" id="gmode"></div><div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
-const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("secondary_bg_color")}catch(e){}
+const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("#0b0d15")}catch(e){}
 const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols=[],cur=null,per="all",cur_="GRAM",rate=null,sortBy="name",lotsAt=null,hover=-1,last_d=null,pts=[],fls=[],prog=1,anim=0;
 let tab="cols";const FLAG={USD:"💵"};
-function showTab(k){
-  tab=k;modeChips();
-  for(const [id,key] of [["home","cols"],["converter","converter"],["crypto","crypto"],["nview","nft"],["bview","best"]])$(id).hidden=k!==key;
-  if(k==="nft")nftTab();if(k==="best")bestTab();if(k==="crypto")loadCrypto();if(k==="converter")loadConverter();
+const sections=[
+  ["cols","Коллекции","M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"],
+  ["crypto","Курсы","M3 4v16h18 M6 15l5-6 4 3 6-8 M16 4h5v5"],
+  ["converter","Конвертер","M3 8h17l-4-4 M21 16H4l4 4"],
+  ["best","Активность","M3 13h5L11 4l4 16 3-7h3"],
+  ["nft","Мои NFT","M3 7v12a2 2 0 0 0 2 2h16V7H5a2 2 0 0 1 0-4h13v4 M21 12h-5a2 2 0 0 0 0 4h5"]
+];
+function modeChips(){
+  const nav=$("mode");
+  nav.replaceChildren();
+  for(const [key,label,path] of sections){
+    const button=document.createElement("button");
+    const locked=me&&!me.premium&&(key==="best"||key==="nft");
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>'+label;
+    if(locked){
+      button.innerHTML+='<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>';
+      button.setAttribute("aria-label",label+", Premium");
+    }
+    if(key===tab){
+      button.className="on";
+      button.setAttribute("aria-current","page");
+    }
+    button.onclick=()=>{haptic();showTab(key)};
+    nav.append(button);
+  }
 }
-function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["converter","⇄ Конвертер"],["best",me&&!me.premium?"🔒 Активные коллекции":"🏆 Активные коллекции"],["nft",me&&!me.premium?"🔒 Мои NFT":"💎 Мои NFT"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();showTab(k)};m.append(b)})}
+function showTab(k){
+  tab=k;
+  modeChips();
+  $("title").textContent=sections.find(item=>item[0]===k)[1];
+  $("title").hidden=k==="nft"||k==="best";
+  $("count").hidden=k!=="cols"||!cols.length;
+  window.scrollTo(0,0);
+  for(const [id,key] of [["home","cols"],["converter","converter"],["crypto","crypto"],["nview","nft"],["bview","best"]]){
+    $(id).hidden=k!==key;
+  }
+  if(k==="nft")nftTab();
+  if(k==="best")bestTab();
+  if(k==="crypto")loadCrypto();
+  if(k==="converter")loadConverter();
+}
+let listScroll=0;
+function detailHeader(open){
+  $("mode").hidden=open;
+  $("title").hidden=open;
+  $("count").hidden=open||tab!=="cols";
+  $("backTop").hidden=!open;
+  if(open){
+    listScroll=window.scrollY;
+    $("backTop").onclick=tab==="crypto"?coinBack:back;
+    window.scrollTo(0,0);
+  }else{
+    window.scrollTo(0,listScroll);
+  }
+}
 function convertAmount(amount,from,to){
   return amount*from/to;
 }
@@ -73,7 +205,13 @@ async function loadConverter(){
     for(const row of data.fiat||[]) add(row.code,row.rub);
     for(const row of data.rows||[]) add(row.sym,row.rub);
     if(rates.size<2) throw Error("Нет курсов");
-    panel.innerHTML='<label>Сумма<input id="amountFx" inputmode="decimal" value="1"></label><div class="pairFx"><select aria-label="Из валюты" id="fromFx"></select><button aria-label="Поменять валюты местами" id="swapFx">⇄</button><select aria-label="В валюту" id="toFx"></select></div><output id="resultFx" aria-live="polite"></output><div class="note" id="infoFx"></div>';
+    panel.innerHTML=
+      '<div class="fxField"><label for="amountFx">Сумма</label><div class="fxLine">'+
+      '<input id="amountFx" inputmode="decimal" value="1"><select aria-label="Из валюты" id="fromFx"></select></div></div>'+
+      '<button aria-label="Поменять валюты местами" id="swapFx">⇅</button>'+
+      '<div class="fxField">Результат<div class="fxLine"><output id="resultFx" aria-live="polite"></output>'+
+      '<select aria-label="В валюту" id="toFx"></select></div></div>'+
+      '<span id="fxUnit"></span><div class="note" id="infoFx"></div>';
     const from=$("fromFx"),to=$("toFx"),input=$("amountFx");
     for(const code of rates.keys()){
       from.add(new Option(code,code));
@@ -86,7 +224,9 @@ async function loadConverter(){
       const amount=Number(value);
       const result=convertAmount(amount,rates.get(from.value),rates.get(to.value));
       const valid=/^[0-9]*[.]?[0-9]+$/.test(value)&&Number.isFinite(result);
-      $("resultFx").textContent=valid?result.toLocaleString("ru-RU",{maximumSignificantDigits:12})+" "+to.value:"Введите сумму";
+      $("resultFx").textContent=valid?result.toLocaleString("ru-RU",{maximumSignificantDigits:12}):"—";
+      const unit=convertAmount(1,rates.get(from.value),rates.get(to.value));
+      $("fxUnit").textContent="1 "+from.value+" ≈ "+unit.toLocaleString("ru-RU",{maximumSignificantDigits:7})+" "+to.value;
     }
     input.oninput=from.onchange=to.onchange=calculate;
     $("swapFx").onclick=()=>{
@@ -102,12 +242,12 @@ async function loadConverter(){
 }
 async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
 try{const d=await api("/api/crypto");el.innerHTML="";
-const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
-const ch=r.chg==null?"":'<small class="'+(r.chg>=0?"up":"down")+'">'+(r.chg>=0?"▲ +":"▼ ")+r.chg+"%</small>";
+const row=(r,i)=>{const x=document.createElement("div");x.className="coin";makeClickable(x);x.style.animationDelay=Math.min(i,10)*25+"ms";
+const ch=changeLabel(r.chg);
 const ic=r.emo?'<div class="ic" style="background:var(--card);font-size:24px">'+r.emo+"</div>":r.img?'<div class="ic" style="background:var(--card)"><img src="'+r.img+'" alt="" onerror="this.remove()"></div>':'<div class="ic" style="background:hsl('+hue(r.sym)+',65%,50%)">'+r.sym.slice(0,4)+"</div>";
 x.style.cursor="pointer";x.onclick=()=>{haptic();openCoin(r)};x.innerHTML=ic+'<div class="t"><b>'+r.sym+'</b><span>'+r.name+'</span></div><div class="p">'+(r.usd?"$"+fmt(r.usd)+"<small>":"")+(r.rub?"₽ "+fmt(r.rub):"")+(r.usd?"</small>":"")+ch+"</div>";el.append(x)};
 const h=t=>{const e=document.createElement("h4");e.className="sec";e.textContent=t;el.append(e)};
-if(d.fiat?.length){h("Доллар к рублю (ЦБ РФ)");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg,emo:FLAG[r.code]||"💱"},i))}
+if(d.fiat?.length){h("Валюты к рублю");d.fiat.forEach((r,i)=>row({sym:r.code,name:r.name,rub:r.rub,chg:r.chg,emo:FLAG[r.code]||"💱"},i))}
 const own=[];if(d.gram_rub)own.push({sym:"GRAM",name:"Gram (бывший TON)",rub:d.gram_rub,emo:"💎"});if(d.star_rub)own.push({sym:"STARS",name:"Telegram Stars",rub:d.star_rub,emo:"⭐"});
 if(own.length){h("Валюты Telegram");own.forEach(row)}
 if(d.rows?.length){h("Криптовалюты");d.rows.forEach(row)}
@@ -115,7 +255,7 @@ if(!d.fiat?.length&&!d.rows?.length&&!own.length){el.innerHTML='<div class="empt
 const n=document.createElement("div");n.className="note";n.textContent="Источники: биржи OKX, KuCoin, Gate.io, MEXC, Bybit (крипта), Банк России (доллар), StarPrice (GRAM и Stars)"+(d.at?". Обновлено "+new Date(d.at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"}):"")+".";el.append(n)}
 catch(e){el.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить курсы ('+e.message+')</div>'}}
 const L={all:"Всё время","24h":"24 ч","7d":"7 дн","14d":"14 дн","30d":"30 дн","90d":"90 дн","1y":"Год"};
-const SORTS={name:"А–Я",fl:"💰 Дороже",up:"🔥 Растут",down:"📉 Падают",lots:"📦 Больше лотов"};
+const SORTS={name:"А–Я",fl:"Дороже",up:"Растут",down:"Падают",lots:"Лоты"};
 let cp="t15",cm=(function(){try{return localStorage.getItem("cm")||"candle"}catch(e){return"candle"}})(),cd=null,cpts=[],craw=[],cch=-1;
 const rnum=(v,d)=>v.toLocaleString("ru",{minimumFractionDigits:d,maximumFractionDigits:d});
 const dec=v=>Math.abs(v)>=100?2:Math.abs(v)>=1?2:Math.abs(v)>=0.01?4:6;
@@ -123,7 +263,7 @@ const rub=v=>rnum(v,dec(v))+" ₽";
 const axis=v=>Math.abs(v)>=1e6?(v/1e6).toFixed(2)+"M":Math.abs(v)>=1e4?(v/1e3).toFixed(2)+"K":Math.abs(v)>=1?v.toFixed(2):v.toFixed(4);
 const dstr=t=>new Date(t).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).replace(" в ",", ");
 const PL={t1:"1 мин",t5:"5 мин",t15:"15 мин",t60:"1 час",t240:"4 часа",t1440:"1 день","1d":"Сегодня","7d":"За 7 дней","1m":"За месяц","1y":"За год",all:"Всё время"};
-function openCoin(r){cd=r;cp="t15";cpts=[];cch=-1;$("mode").style.display="none";$("crypto").hidden=true;const v=$("cview");v.hidden=false;
+function openCoin(r){cd=r;cp="t15";cpts=[];cch=-1;detailHeader(true);$("crypto").hidden=true;const v=$("cview");v.hidden=false;
 const ic=r.emo?r.emo:r.img?'<img src="'+r.img+'" alt="" onerror="this.remove()">':r.sym.slice(0,4);
 v.innerHTML='<div class="top"><div class="big" style="background:hsl('+hue(r.sym)+',65%,50%)">'+ic+'</div></div><h2>'+r.name+' <small style="color:var(--hint);font-weight:500">'+r.sym+'</small></h2><div class="px" id="cpx">'+(r.rub?rub(r.rub):"—")+'</div><div class="chg" id="cchg"></div><div class="pers" id="cmode"></div><div class="chart"><canvas id="cc"></canvas></div><div class="pers" id="cper"></div><div class="note" id="cnote"></div>';
 const per=$("cper");[["t1","1м"],["t5","5м"],["t15","15м"],["t60","1ч"],["t240","4ч"],["t1440","1д"],["7d","7Д"],["1m","1М"],["1y","1Г"],["all","Все"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===cp?"on":"";b.onclick=()=>{haptic();cp=k;[...per.children].forEach(x=>x.className=x===b?"on":"");loadCoin()};per.append(b)});const cmode=$("cmode");[["line","Линия"],["candle","Свечи"]].forEach(([k,t])=>{const b=document.createElement("button");b.innerHTML=ICO[k];b.setAttribute("aria-label",t);b.className=k===cm?"on":"";b.onclick=()=>{haptic();cm=k;try{localStorage.setItem("cm",k)}catch(e){}[...cmode.children].forEach(x=>x.className=x===b?"on":"");drawCoin()};cmode.append(b)});
@@ -131,7 +271,7 @@ try{tg.BackButton.show();tg.BackButton.onClick(coinBack)}catch(e){}
 const c=$("cc");const mv=e=>{if(!cpts.length)return;const t=e.touches?e.touches[0]:e;const bx=c.getBoundingClientRect();const f=Math.min(1,Math.max(0,(t.clientX-bx.left-6)/(bx.width-62)));cch=Math.round(f*(cpts.length-1));drawCoin()};
 c.addEventListener("touchstart",mv,{passive:true});c.addEventListener("touchmove",mv,{passive:true});c.addEventListener("mousemove",mv);c.addEventListener("mouseleave",()=>{cch=-1;drawCoin()});c.addEventListener("touchend",()=>{cch=-1;drawCoin()});
 loadCoin()}
-function coinBack(){try{tg.BackButton.offClick(coinBack);tg.BackButton.hide()}catch(e){}$("cview").hidden=true;$("cview").innerHTML="";cd=null;$("mode").style.display="";$("crypto").hidden=false}
+function coinBack(){try{tg.BackButton.offClick(coinBack);tg.BackButton.hide()}catch(e){}$("cview").hidden=true;$("cview").innerHTML="";cd=null;$("crypto").hidden=false;detailHeader(false)}
 async function loadCoin(){const my=cd;const want=cp;$("cnote").textContent="";
 try{const d=await api("/api/coinchart?s="+encodeURIComponent(my.sym)+"&p="+want);if(cd!==my||cp!==want)return;craw=d.pts;cpts=craw;cch=-1;drawCoin();$("cnote").textContent=d.est?"Для Stars нет биржи: форма графика повторяет цену TON, масштаб по текущему курсу Stars.":my.sym==="USD"?"ЦБ РФ публикует курс один раз в рабочий день.":""}
 catch(e){if(cd!==my||cp!==want)return;cpts=[];drawCoin();$("cnote").textContent="График недоступен: "+e.message.replace(/^[0-9]+: /,"")}}
@@ -163,19 +303,44 @@ const cnt=a=>a?a[0]+(a[1]?"+":""):"—";
 const lotsLine=c=>c.lots&&(c.lots.portals||c.lots.fragment)?"Portals "+cnt(c.lots.portals)+" · Fragment "+cnt(c.lots.fragment):"";
 async function api(p){const r=await fetch(p,{headers:{"x-init-data":tg?.initData||""}});let b=null;try{b=await r.json()}catch(e){}
 if(!r.ok)throw new Error(r.status+(b?.error?": "+b.error:""));return b}
-function sortChips(){$("sorts").innerHTML="";Object.keys(SORTS).forEach(k=>{const b=document.createElement("button");b.textContent=SORTS[k];b.className=k===sortBy?"on":"";b.onclick=()=>{haptic();sortBy=k;sortChips();list()};$("sorts").append(b)})}
+function sortChips(){
+  const select=$("sorts");
+  for(const [key,label] of Object.entries(SORTS))select.add(new Option(label,key));
+  select.onchange=()=>{sortBy=select.value;haptic();list()};
+}
+function changeLabel(value){
+  if(value==null||!Number.isFinite(Number(value)))return "";
+  const percent=Number(value).toLocaleString("ru-RU",{maximumFractionDigits:2,signDisplay:"exceptZero"});
+  const state=value>0?"up":value<0?"down":"lots";
+  return '<small class="'+state+'">'+percent+'%</small>';
+}
+function makeClickable(element){
+  element.tabIndex=0;
+  element.setAttribute("role","button");
+  element.onkeydown=e=>{
+    if(e.key==="Enter"||e.key===" "){e.preventDefault();element.click()}
+  };
+}
 function list(){const s=$("q").value.trim().toLowerCase();let rows=cols.filter(c=>c.name.toLowerCase().includes(s));
 const lot=c=>(c.lots?.portals?.[0]||0)+(c.lots?.fragment?.[0]||0);
 if(sortBy==="fl")rows.sort((a,b)=>(b.floor||0)-(a.floor||0));else if(sortBy==="up")rows=rows.filter(c=>c.chg>0).sort((a,b)=>b.chg-a.chg);
 else if(sortBy==="down")rows=rows.filter(c=>c.chg<0).sort((a,b)=>a.chg-b.chg);else if(sortBy==="lots")rows.sort((a,b)=>lot(b)-lot(a));
-rows=rows.slice(0,100);$("list").innerHTML="";
+$("count").textContent=rows.length;$("count").hidden=tab!=="cols"||!$("view").hidden;$("list").innerHTML="";
 if(!rows.length){$("list").innerHTML='<div class="empty"><big>🔎</big>'+(sortBy==="up"||sortBy==="down"?"Изменения за сутки появятся, когда накопится история цен":"Ничего не нашлось")+'</div>';return}
-rows.forEach((c,i)=>{const d=document.createElement("div");d.className="row";d.style.animationDelay=Math.min(i,12)*25+"ms";
-const ch=c.chg==null?"":'<small class="'+(c.chg>=0?"up":"down")+'">'+(c.chg>=0?"▲ +":"▼ ")+c.chg+"%</small>";
+rows.forEach((c,i)=>{const d=document.createElement("div");d.className="row";makeClickable(d);d.style.animationDelay=Math.min(i,12)*25+"ms";
+const ch=changeLabel(c.chg);
 d.innerHTML=av(c)+'<div class="t"><b>'+c.name+'</b><span class="lots">'+lotsLine(c)+'</span></div><div class="p">'+(c.floor?money(c.floor):"")+ch+'</div>';
 d.onclick=()=>{haptic();pick(c)};$("list").append(d)})}
-function show(v){$("mode").style.display=v?"none":"";$("crypto").hidden=v||tab!=="crypto";$("home").hidden=v||tab!=="cols";$("view").hidden=!v;$("title").textContent=v?cur.name:"Аналитика цен";$("sub").textContent=v?"Цены в "+(cur_==="STARS"?"Stars":"GRAM")+" · история копится ежедневно":"Цены подарков Telegram: Portals и Fragment";
-try{if(v){tg.BackButton.show();tg.BackButton.onClick(back)}else tg.BackButton.hide()}catch(e){}}
+function show(v){
+  $("home").hidden=v||tab!=="cols";
+  $("view").hidden=!v;
+  detailHeader(v);
+  try{
+    tg.BackButton.offClick(back);
+    if(v){tg.BackButton.show();tg.BackButton.onClick(back)}
+    else tg.BackButton.hide();
+  }catch(e){}
+}
 function back(){show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML="";$("acap").textContent=""}}
 function curs(){$("cur").innerHTML="";["GRAM","STARS"].forEach(x=>{const b=document.createElement("button");b.textContent=x==="GRAM"?"GRAM":"⭐ Stars";b.className=x===cur_?"on":"";b.disabled=x==="STARS"&&!rate;b.onclick=()=>{haptic();cur_=x;curs();redraw()};$("cur").append(b)})}
 function pick(c){cur=c;flt={m:"",b:"",s:""};attrs=null;api("/api/attrs?k="+encodeURIComponent(c.k)).then(a=>{attrs=a;filters();preview()}).catch(()=>{});show(true);filters();$("bigav").innerHTML=av(c,true);$("nm").textContent=c.name;$("fl").textContent=c.floor?"Сейчас от "+money(c.floor):"";
@@ -193,7 +358,7 @@ const base="https://nft.fragment.com/gift/"+cur.k+"-"+num;
 const fallback=()=>{el.innerHTML='<img src="'+base+'.medium.jpg" alt="" onerror="this.remove()">'};
 if(!window.lottie){fallback();return}
 try{anim_=lottie.loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path:base+".lottie.json"});anim_.addEventListener("data_failed",fallback)}catch(e){fallback()}}
-const FL={m:["🎭 Модель","models"],b:["🎨 Фон","backdrops"],s:["✨ Узор","symbols"]};
+const FL={m:["Модель","models"],b:["Фон","backdrops"],s:["Узор","symbols"]};
 function filters(){const f=$("filt");f.innerHTML="";Object.keys(FL).forEach(k=>{const b=document.createElement("button");b.className=flt[k]?"set":"";b.textContent=flt[k]||FL[k][0];b.onclick=()=>{haptic();openSheet(k)};f.append(b)});
 if(flt.m||flt.b||flt.s){const x=document.createElement("button");x.className="x";x.textContent="✕ Сбросить";x.onclick=()=>{flt={m:"",b:"",s:""};filters();load();preview()};f.append(x)}}
 function openSheet(k){const list=(attrs&&attrs[FL[k][1]])||[];const imgOf=n=>n&&n.num?"https://nft.fragment.com/gift/"+cur.k+"-"+n.num+".medium.jpg":"";const CDN="https://cdn.changes.tg/gifts/";const cdnOf=v=>!v||k==="b"?"":CDN+(k==="m"?"models/":"patterns/")+encodeURIComponent(cur.name)+"/png/"+encodeURIComponent(v)+".png";const sh=$("sheet");
@@ -249,8 +414,9 @@ const t=pts[0].t+(x-8)/(b.width-16)*(pts[pts.length-1].t-pts[0].t);let bi=0;pts.
 ["touchstart","touchmove","mousemove"].forEach(ev=>$("c").addEventListener(ev,touch,{passive:true}));
 $("c").addEventListener("touchend",()=>{hover=-1;draw()});$("c").addEventListener("mouseleave",()=>{hover=-1;draw()});
 var me=null;
-api("/api/me").then(x=>{me=x;modeChips();if(me.limits&&!me.premium&&per==="all")per="30d";if($("tabs").children.length)tabs();if(me.premium)$("badge").hidden=false;}).catch(()=>{});
+api("/api/me").then(x=>{me=x;modeChips();if(me.limits&&!me.premium&&per==="all")per="30d";if($("tabs").children.length)tabs();if(me.premium)document.querySelector(".plan").textContent="✓ Premium";}).catch(()=>{});
 $("q").oninput=list;sortChips();showTab(tab);
 api("/api/collections").then(d=>{cols=d.collections;rate=d.rate;lotsAt=d.lots_at;list()}).catch(e=>{$("list").innerHTML='<div class="empty"><big>🔒</big>Откройте приложение из бота в Telegram.<br><small>'+e.message+'</small></div>'});
 ${NFT_JS}${BEST_JS}
 </script></body></html>`;
+

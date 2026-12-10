@@ -60,7 +60,7 @@ api("/api/nft/status").then(function(s){if(s.count>0){$("nmine").innerHTML='<div
 function nList(){var v=$("nview");v.innerHTML='<div class="nsk"></div><div class="nsk"></div><div class="nsk"></div>';
 api("/api/nft/list").then(function(d){nData=d;nRender()}).catch(function(e){if(/premium/.test(e.message)){me.premium=false;nLocked();return}v.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить портфель ('+nEsc(e.message)+')<br><button class="nsmall" onclick="nList()">Повторить</button></div>'})}
 function nRender(){var d=nData,v=$("nview"),s=d.summary,rt=d.rates;
-var h='<div class="nv"><h2>💎 Мои NFT</h2><div class="nsub">Личный портфель. Подарки добавлены вами и не подтверждают право собственности.</div>';
+var h='<div class="nv"><h2>Мои NFT</h2><div class="nsub">Личный портфель. Подарки добавлены вами и не подтверждают право собственности.</div>';
 if(!d.gifts.length){h+='<div class="empty"><big>🎁</big>Портфель пуст. Добавьте первый подарок по ссылке Telegram или по названию и номеру.</div><button class="nadd" id="nadd">＋ Добавить NFT</button>';v.innerHTML=h+"</div>";$("nadd").onclick=nAddSheet;return}
 h+='<div class="nsum"><small>Оценочная стоимость портфеля · '+s.valued+" из "+s.count+' оценены</small><div class="big">'+(s.valued?nMoney(s.value,rt):"нет оценки")+"</div>"
 +(s.pnl_pct!=null?nPill(s.pnl_pct)+' <small>'+(s.pnl>=0?"прибыль ":"убыток ")+nMoney(Math.abs(s.pnl),rt)+" (оценка против цены покупки)</small>":'<small>Прибыль и убыток считаются, когда указаны цена покупки и есть оценка.</small>')
@@ -169,3 +169,4 @@ function nBindAlerts(g){$("asv").onclick=function(){var up=Number($("aup").value
 var al={similar:$("asm").checked,cheaper:$("ach").checked};if(up>0)al.up=up;if(dn>0)al.down=dn;if(tp>0)al.target={price:tp,dir:$("atd").value};
 nPost("/api/nft/alerts",{gid:g.gid,alerts:al}).then(function(){$("amsg").textContent="✅ Сохранено."}).catch(function(e){$("amsg").textContent="Ошибка: "+e.message})}}
 `;
+

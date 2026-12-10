@@ -1,40 +1,53 @@
+import { theme, brand } from "./ui.js";
 export const TARIFF_PAGE = `<!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>NFT Tracker · Тариф</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-:root{--bg:var(--tg-theme-bg-color,#0e0f14);--fg:var(--tg-theme-text-color,#f3f4f8);--hint:var(--tg-theme-hint-color,#a0a4b8);--card:var(--tg-theme-secondary-bg-color,#1a1c25)}
-*{box-sizing:border-box}
-body{margin:0;padding:16px 14px 28px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
-@keyframes in{from{opacity:0;transform:translateY(8px)}}
-.note{color:var(--hint);font-size:13px;margin-top:12px}
-.pcard{max-width:560px;margin:0 auto;text-align:center}
-.phead,.ptrade,.pcompare,.pcheckout{border-radius:20px;margin-bottom:12px;padding:18px;background:var(--card);animation:in .42s ease-out both}
-.phead{color:#fff;background:radial-gradient(ellipse at 50% 0%,#6746b0,#2b2148 68%);overflow:hidden}
-.phead h2,.ptrade h3,.pcompare h3{margin:0 0 6px}
-.gem{display:block;width:min(100%,320px);height:188px;margin:auto;touch-action:pan-y;cursor:grab;background:radial-gradient(ellipse at center,#a69eff44,transparent 65%);animation:gem-float 5.2s ease-in-out infinite}.gem:active{cursor:grabbing}
-@keyframes gem-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
-.pst{color:#e5dafa}
-.ptrade{text-align:left;position:relative;overflow:hidden;color:#f8f6ff;background:linear-gradient(145deg,#33255c,#202746);animation-delay:.08s}
-.ptrade::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,#d1b8ff24 50%,transparent 65%);transform:translateX(-100%);animation:trade-glint 1.6s ease-out .24s both}
-@keyframes trade-glint{to{transform:translateX(100%)}}
-.ptrade .pnew{display:inline-block;font-size:12px;font-weight:700;color:#e5d3ff;margin:0 0 6px}
-.ptrade p{margin:0;color:#e5e0f2}.ptrade ul{padding-left:19px;margin:12px 0}.ptrade li+li{margin-top:7px}
-.ptrade a{display:inline-block;color:#fff;text-decoration:underline;text-underline-offset:3px;padding:5px 0;font-weight:700}
-.pcompare{animation-delay:.15s}.pcompare h3{text-align:left}
+${theme}
+.pcard{max-width:570px;margin:auto}
+.phead{text-align:center;position:relative;isolation:isolate;padding:0 0 24px}
+.phead::before{content:"";position:absolute;inset:-54px -16px 0;z-index:-1;background:radial-gradient(ellipse 52% 58% at 50% 46%,#5256d05e,transparent)}
+.gemStage{position:relative;pointer-events:none;user-select:none}
+.gemStage::after{content:"";position:absolute;width:112px;height:10px;bottom:3px;left:calc(50% - 56px);border-radius:50%;background:#777dff66;filter:blur(7px);animation:shadow 4.6s ease-in-out infinite}
+.gem{width:min(100%,320px);height:202px;display:block;margin:auto;pointer-events:none;animation:levitate 4.6s ease-in-out infinite}
+@keyframes levitate{0%,100%{transform:translateY(4px)}50%{transform:translateY(-8px)}}
+@keyframes shadow{50%{transform:scaleX(.73);opacity:.42}}
+.phead h1{font-size:36px;margin:16px 0 6px;letter-spacing:-1.4px}
+.pst{font-size:14px;color:var(--hint)}
+.ptrade,.pcompare,.pcheckout{padding:18px;border:1px solid var(--line);background:var(--card);border-radius:22px;margin-bottom:14px}
+.pcard h2{font-size:20px;margin:0 0 12px}
+.ptrade p{margin:0;color:#c3c9de;font-size:14px;line-height:1.55}
+.ptrade a{display:inline-block;color:var(--accent);text-decoration:none;font-weight:600;margin-top:12px}
+.ptrade details{font-size:14px;color:var(--hint);margin-top:12px}
+summary{cursor:pointer;color:var(--accent);font-weight:550;padding:4px 0}
+.ptrade ul{padding-left:18px;margin:8px 0}
+.ptrade li+li{margin-top:8px}
+.pcompare{padding:18px 14px 6px}
 .pr{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;text-align:left}
-.pr th,.pr td{vertical-align:top;padding:9px 5px;border-bottom:1px solid #8884;overflow-wrap:break-word}
-.pr thead th{color:var(--hint);font-size:12px}.pr th:first-child{width:40%;padding-left:0}.pr tbody th{font-weight:500}.pr .g{font-weight:700}
-.pcheckout{animation-delay:.21s}.pp{font-size:21px;margin-bottom:10px}
-.buy{width:100%;border:0;border-radius:14px;padding:14px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#6944be,#315ab7);transition:transform .15s}.buy:active{transform:scale(.98)}.buy:disabled{opacity:.55}
-@media(prefers-reduced-motion:reduce){.pcard *,.pcard *::before,.pcard *::after{animation:none;transition:none}.diamond,.buy:active{transform:none}}
-
+.pr th,.pr td{vertical-align:middle;padding:12px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.pr thead th{font-size:12px;color:var(--hint)}
+.pr th:first-child{width:38%;padding-left:0}
+.pr th:nth-child(2){width:26%}
+.pr tbody th{font-weight:500}
+.pr tr:last-child td,.pr tbody tr:last-child th{border-bottom:0}
+.pr tbody td{color:var(--hint)}
+.pr tr .g,.pr thead th:last-child{font-weight:600;color:#c0caff;padding-right:0}
+.pcheckout{text-align:center}
+.pp{font-size:15px;color:var(--hint);margin-bottom:14px}
+.pp b{font-size:24px;color:var(--fg)}
+.buy{width:100%;font-size:16px;font-weight:650;border:0;border-radius:15px;min-height:52px;padding:13px;color:var(--on);background:var(--accent)}
+.buy:disabled{opacity:.5;cursor:default}
+@media(max-width:360px){.pr{font-size:12px}.pr th,.pr td{padding:10px 4px}.pcompare{padding:14px 10px}}
 </style></head>
-<body><main id="pview" aria-label="Тариф NFT Tracker"></main>
+<body>${brand}<main id="pview" aria-label="Тариф NFT Tracker"></main>
 <script>
+const planLink=document.querySelector(".plan");
+planLink.href="/app";
+planLink.textContent="Аналитика";
 const tg=window.Telegram?.WebApp;
-try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("secondary_bg_color")}catch(e){}
+try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("#0b0d15")}catch(e){}
 const $=id=>document.getElementById(id);
 let me=null;
 async function api(path){
@@ -48,100 +61,100 @@ function showLoadError(){
 function mountGem(canvas){
   const ctx=canvas.getContext("2d");
   if(!ctx)return;
-  const faces=[];
-  const ring=(radius,y,offset)=>Array.from({length:12},(_,i)=>{
-    const angle=(i+offset)*Math.PI/6;
-    return [radius*Math.cos(angle),y,radius*Math.sin(angle)];
-  });
-  const table=ring(.56,.48,.5), waist=ring(1,.08,0), edge=ring(.995,.035,0);
-  faces.push(table);
-  for(let i=0;i<12;i++){
-    const j=(i+1)%12;
-    faces.push([waist[i],table[i],waist[j]],[table[i],table[j],waist[j]],
-      [waist[i],waist[j],edge[j],edge[i]],[edge[i],edge[j],[0,-.94,0]]);
+  // Fixed cut, with the upper table visible and a 16 degree tilt.
+  const table=[[-62,-48],[-34,-61],[28,-61],[61,-48],[35,-34],[-32,-34]];
+  const rim=[[-103,-12],[-76,-44],[-28,-53],[37,-53],[76,-43],[103,-12],[62,4],[0,10],[-59,4]];
+  const tip=[0,86];
+  const colors=["#effaff","#98c4ff","#5961c9","#c0a9ff","#333891","#8f8bfe","#e0f3ff","#526fe0","#c6d5ff","#6654d3"];
+  function facet(points,index){
+    const [a,b,c]=points;
+    const gradient=ctx.createLinearGradient(...a,(b[0]+c[0])/2,(b[1]+c[1])/2);
+    gradient.addColorStop(0,colors[index%10]);
+    gradient.addColorStop(1,colors[(index+3)%10]);
+    ctx.beginPath();
+    ctx.moveTo(...a);
+    for(const point of points.slice(1))ctx.lineTo(...point);
+    ctx.closePath();
+    ctx.fillStyle=gradient;
+    ctx.fill();
+    ctx.strokeStyle="rgba(233,247,255,.42)";
+    ctx.lineWidth=.48;
+    ctx.stroke();
   }
-  const restYaw=.3,restPitch=.29,maxTilt=Math.PI/24;
-  let yaw=restYaw,pitch=restPitch;
+  function sparkle(x,y,size){
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(.28);
+    ctx.fillStyle="white";
+    ctx.shadowColor="#c2dfff";
+    ctx.shadowBlur=10;
+    ctx.beginPath();
+    ctx.moveTo(0,-size);
+    for(let n=0;n<4;n++){
+      ctx.quadraticCurveTo(0,0,size,0);
+      ctx.rotate(Math.PI/2);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
   function draw(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w||!h)return;
     const d=Math.min(devicePixelRatio||1,3);
-    if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
-      canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);
+    canvas.width=Math.round(w*d);
+    canvas.height=Math.round(h*d);
+    const scale=d*Math.min(w/268,h/198);
+    ctx.setTransform(scale,0,0,scale,w*d/2,h*d*.46);
+    ctx.rotate(-.28);
+    const [left,l1,l2,r2,r1,right,frontR,front,frontL]=rim;
+    const [a,b,c,e,f,g]=table;
+    facet([left,l1,a],6);
+    facet([a,l1,b],1);
+    facet([b,l2,r2,c],8);
+    facet([e,c,r1],6);
+    facet([right,r1,e],3);
+    const girdle=[left,frontL,front,frontR,right];
+    for(let i=0;i<4;i++){
+      const p=girdle[i],q=girdle[i+1];
+      const waist=[(p[0]+q[0])*.30,30+(i%2)*5];
+      const split=[(p[0]+q[0])*.5,(p[1]+q[1])*.5];
+      facet([p,waist,tip],[4,1,9,5][i]);
+      facet([q,tip,waist],[7,4,0,2][i]);
+      facet([split,waist,p],[0,2,5,1][i]);
+      facet([q,split,waist],[9,6,7,4][i]);
+      facet([p,q,[q[0],q[1]+3],[p[0],p[1]+3]],i*2);
     }
-    ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
-    const scale=Math.min(w*.39,h*.49);
-    const rotate=([x,y,z])=>{
-      const depth=z*Math.cos(yaw)-x*Math.sin(yaw);
-      return [x*Math.cos(yaw)+z*Math.sin(yaw),y*Math.cos(pitch)-depth*Math.sin(pitch),y*Math.sin(pitch)+depth*Math.cos(pitch)];
-    };
-    const polygons=faces.map(face=>face.map(rotate));
-    const depth=points=>points.reduce((sum,p)=>sum+p[2],0)/points.length;
-    polygons.sort((a,b)=>depth(a)-depth(b));
-    for(const points of polygons){
-      const [a,b,c]=points;
-      const u=b.map((v,i)=>v-a[i]),v=c.map((n,i)=>n-a[i]);
-      const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-      const length=Math.hypot(...n);
-      const light=Math.abs((-.48*n[0]+.72*n[1]+.5*n[2])/length);
-      const shine=Math.pow(light,5);
-      const xy=points.map(([x,y,z])=>[w/2+x*scale/(1-z*.12),h*.46-y*scale/(1-z*.12)]);
-      const grad=ctx.createLinearGradient(...xy[0],...xy[2]);
-      const hue=218+34*Math.abs(n[0]/length);
-      const reflection=Math.pow(Math.max(0,1-Math.abs(light-.63)*4),3);
-      grad.addColorStop(0,"hsl("+hue+" 21% "+(43+47*light)+"%)");
-      grad.addColorStop(.38,"hsl("+hue+" "+(18+24*reflection)+"% "+(37+40*light+18*reflection)+"%)");
-      grad.addColorStop(.74,"hsl("+hue+" 28% "+(50+36*light+12*shine)+"%)");
-      grad.addColorStop(1,"hsl(220 20% "+(63+33*light)+"%)");
-      ctx.beginPath();xy.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
-      ctx.fillStyle=grad;ctx.fill();
+    const crown=[left,a,g,f,e,right];
+    for(let i=0;i<4;i++){
+      facet([girdle[i],crown[i+1],girdle[i+1]],[7,0,5,8][i]);
+      if(i<3)facet([crown[i+1],crown[i+2],girdle[i+1]],[1,3,2][i]);
     }
+    for(let i=0;i<table.length;i++)facet([[4,-47],table[i],table[(i+1)%6]],[8,1,6,5,0,3][i]);
+    sparkle(-60,-47,12);
+    sparkle(62,4,9);
+    sparkle(26,-61,5);
   }
-  let last=null, idleTimer=0, frame=0;
-  function scheduleReturn(){
-    clearTimeout(idleTimer);
-    cancelAnimationFrame(frame);
-    idleTimer=setTimeout(()=>{
-      if(!canvas.isConnected)return;
-      const start=performance.now(),delta=pitch-restPitch;
-      const angle=Math.atan2(Math.sin(yaw-restYaw),Math.cos(yaw-restYaw));
-      function settle(now){
-        if(!canvas.isConnected)return;
-        const t=Math.min(1,Math.max(0,(now-start)/650));
-        const weight=1-t*t*(3-2*t);
-        yaw=restYaw+angle*weight;
-        pitch=restPitch+delta*weight;
-        draw();
-        if(t<1)frame=requestAnimationFrame(settle);
-      }
-      frame=requestAnimationFrame(settle);
-    },1500);
-  }
-  canvas.onpointerdown=e=>{last=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
-  canvas.onpointermove=e=>{
-    if(last){
-      yaw+=(e.clientX-last[0])*.012;
-      pitch=Math.max(restPitch-maxTilt,Math.min(restPitch+maxTilt,pitch+(e.clientY-last[1])*.003));
-      draw();scheduleReturn();
-    }
-    last=[e.clientX,e.clientY];
-  };
-  canvas.onpointerleave=canvas.onpointerup=canvas.onpointercancel=()=>{last=null};
   draw();
-  const resize=()=>{if(canvas.isConnected)draw();else window.removeEventListener("resize",resize)};
-  window.addEventListener("resize",resize);
+  if(window.ResizeObserver){
+    gemObserver=new ResizeObserver(draw);
+    gemObserver.observe(canvas);
+  }
 }
+let gemObserver;
 function premView(){
 const v=$("pview");const left=me?.until?Math.max(0,Math.ceil((me.until-Date.now())/864e5)):0;
-const status=me?.lifetime?"PREMIUM навсегда":me?.premium?"PREMIUM до "+me.until_text+" (ещё "+left+" дн.)":me?"FREE":"Загрузка тарифа…";
+const status=me?.lifetime?"Premium навсегда":me?.premium?"Premium до "+me.until_text+" (ещё "+left+" дн.)":me?"Free":"Загрузка тарифа…";
 const row=(a,b,c)=>'<tr><th scope="row">'+a+'</th><td>'+b+'</td><td class="g">'+c+'</td></tr>';
-v.innerHTML='<div class="pcard"><header class="phead"><canvas class="gem" id="gem" aria-label="Вращающийся бриллиант"></canvas><h2>PREMIUM</h2><div class="pst" id="planStatus"></div></header>'+
-'<section class="ptrade"><span class="pnew">Новое в PREMIUM</span><h3>Оценка трейдов</h3><p>Сравните подарок, который отдаёте, с тем, который получаете. Если есть данные по обоим подаркам, трекер покажет ориентир по стоимости и разницу в GRAM.</p>'+
-'<ul><li>Вставьте ссылку на подарок или укажите коллекцию, модель, фон и узор вручную.</li>'+
-'<li>Сопоставьте два графика за 30 дней и цены на выбранную дату.</li>'+
-'<li>Проверьте минимальные цены коллекций, редкость атрибутов и примеры продаж, если они доступны.</li></ul>'+
+gemObserver?.disconnect();
+v.innerHTML='<div class="pcard"><header class="phead">'+
+'<div class="gemStage"><canvas class="gem" id="gem" aria-label="Парящий бриллиант" role="img"></canvas></div>'+
+'<h1>Premium</h1><div class="pst" id="planStatus"></div></header>'+
+'<section class="ptrade"><h2>Оценка трейдов</h2><p>Сравнение двух подарков, их графиков за 30 дней и разницы в GRAM, если по обоим доступны данные.</p>'+
+'<details><summary>Что входит в оценку</summary><ul>'+
+'<li>Выбор по ссылке или по коллекции, модели, фону и узору.</li>'+
+'<li>История цен на выбранную дату.</li>'+
+'<li>Минимальные цены, редкость атрибутов и примеры продаж при наличии данных.</li></ul></details>'+
 (me?.premium?'<a href="/deal">Открыть оценку трейдов →</a>':'')+'</section>'+
-'<section class="pcompare"><h3>Возможности тарифов</h3><table class="pr"><thead><tr><th scope="col">Возможность</th><th scope="col">FREE</th><th scope="col">PREMIUM</th></tr></thead><tbody>'+
+'<section class="pcompare"><h2>Сравнение тарифов</h2><table class="pr"><thead><tr><th scope="col">Возможность</th><th scope="col">Free</th><th scope="col">Premium</th></tr></thead><tbody>'+
 row("Коллекции Portals и Fragment","До 2","Все")+row("Уведомления в сутки","5","Без лимита")+row("Доставка уведомлений","Раз в 5 ч","Без ожидания, с приоритетом")+row("Фильтры","Коллекция и цена","Модель, фон, узор, скидка к рынку")+row("Алерты на изменение цены","—","Есть")+row("История продаж и аналитика","30 дней","Полная")+row("Лучшие предложения и «Мои NFT»","—","Есть")+row("Оценка трейдов и цен","—","Есть")+row("Значок PREMIUM","—","Есть")+'</tbody></table></section>'+
 '<section class="pcheckout"><div class="pp"><b>'+Number(me?.pay?me.price:150)+' ⭐</b> / '+Number(me?.days??30)+' дней</div>'+
 (me&&!me.lifetime?'<button class="buy" id="buy" '+(me.pay?"":"disabled")+'>'+("Оформить подписку с автопродлением")+'</button>':'')+
@@ -152,3 +165,4 @@ const b=$("buy");if(b)b.onclick=async()=>{if(!(me&&me.pay))return;b.disabled=tru
 premView();
 api("/api/me").then(x=>{me=x;premView()}).catch(showLoadError);
 </script></body></html>`;
+
