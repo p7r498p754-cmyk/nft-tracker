@@ -33,10 +33,16 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .cv .top{display:flex;align-items:center;justify-content:space-between;gap:10px}.cv .big{width:64px;height:64px;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:#fff;font-weight:700;font-size:20px;position:relative}.cv .big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cv h2{margin:12px 0 2px;font-size:20px}.cv .px{font-size:34px;font-weight:800;letter-spacing:-.5px;margin:2px 0 8px}.cv .chg{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-bottom:10px}.cv .pill{border-radius:10px;padding:4px 9px}.cv .pill.up{background:#2fbf7122}.cv .pill.down{background:#e5484d22}
 .cv canvas{height:260px}.pers{display:flex;background:var(--card);border-radius:16px;padding:3px;margin:10px 0;overflow-x:auto;scrollbar-width:none}.pers button{flex:1 0 auto;padding-left:12px!important;padding-right:12px!important;border:0;background:none;color:var(--hint);padding:9px 0;border-radius:13px;font-size:14px;font-weight:600}.pers .on{background:#ffffff1f;color:var(--fg)}#gmode,#cmode{width:max-content;margin-left:auto}#gmode button,#cmode button{display:grid;place-items:center;padding:10px 20px;flex:0 0 auto}
-${NFT_CSS}${BEST_CSS}</style></head><body>
+${NFT_CSS}${BEST_CSS}#converter{background:var(--card);padding:18px;border-radius:20px}
+#converter :is(input,select,button){background:var(--bg);color:var(--fg);padding:14px;border:0;border-radius:14px;font-size:16px;min-width:0}
+#converter input{width:100%;margin:8px 0 14px;font-size:24px}
+.pairFx{display:grid;grid-template-columns:1fr auto 1fr;gap:8px}
+#converter button{background:var(--accent);color:var(--on)}
+#resultFx{display:block;font-size:26px;font-weight:700;margin:20px 0;overflow-wrap:anywhere}
+</style></head><body>
 <div class="hero"><i>🎁</i><i>💎</i><i>📈</i><h1 id="title">Аналитика цен</h1><span id="badge" class="badge" hidden>💎 PREMIUM</span><p id="sub">Цены подарков Telegram: Portals и Fragment</p></div>
 <div class="chips" id="mode" style="margin:0 0 12px"></div><div id="home"><input id="q" placeholder="🔍 Найти коллекцию, например Plush Pepe" autocomplete="off"><div class="chips" id="sorts"></div><div class="list" id="list"></div></div>
-<div id="crypto" hidden></div><div id="nview" class="nv" hidden></div><div id="bview" class="bv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
+<section hidden id="converter"></section><div id="crypto" hidden></div><div id="nview" class="nv" hidden></div><div id="bview" class="bv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="pers" id="gmode"></div><div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
 <script>
@@ -45,10 +51,55 @@ const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols
 let tab="cols";const FLAG={USD:"💵"};
 function showTab(k){
   tab=k;modeChips();
-  for(const [id,key] of [["home","cols"],["crypto","crypto"],["nview","nft"],["bview","best"]])$(id).hidden=k!==key;
-  if(k==="nft")nftTab();if(k==="best")bestTab();if(k==="crypto")loadCrypto();
+  for(const [id,key] of [["home","cols"],["converter","converter"],["crypto","crypto"],["nview","nft"],["bview","best"]])$(id).hidden=k!==key;
+  if(k==="nft")nftTab();if(k==="best")bestTab();if(k==="crypto")loadCrypto();if(k==="converter")loadConverter();
 }
-function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["best",me&&!me.premium?"🔒 Активные коллекции":"🏆 Активные коллекции"],["nft",me&&!me.premium?"🔒 Мои NFT":"💎 Мои NFT"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();showTab(k)};m.append(b)})}
+function modeChips(){const m=$("mode");m.innerHTML="";[["cols","🎁 Коллекции"],["crypto","💱 Курсы"],["converter","⇄ Конвертер"],["best",me&&!me.premium?"🔒 Активные коллекции":"🏆 Активные коллекции"],["nft",me&&!me.premium?"🔒 Мои NFT":"💎 Мои NFT"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===tab?"on":"";b.onclick=()=>{haptic();showTab(k)};m.append(b)})}
+function convertAmount(amount,from,to){
+  return amount*from/to;
+}
+async function loadConverter(){
+  const panel=$("converter");
+  panel.textContent="Загружаем курсы…";
+  try{
+    const data=await api("/api/crypto");
+    const rates=new Map([["RUB",1]]);
+    function add(code,rate){
+      if(code && Number.isFinite(Number(rate)) && rate>0 && !rates.has(code)) rates.set(code,Number(rate));
+    }
+    add("USD",data.usd_rub);
+    add("GRAM",data.gram_rub);
+    add("STARS",data.star_rub);
+    for(const row of data.fiat||[]) add(row.code,row.rub);
+    for(const row of data.rows||[]) add(row.sym,row.rub);
+    if(rates.size<2) throw Error("Нет курсов");
+    panel.innerHTML='<label>Сумма<input id="amountFx" inputmode="decimal" value="1"></label><div class="pairFx"><select aria-label="Из валюты" id="fromFx"></select><button aria-label="Поменять валюты местами" id="swapFx">⇄</button><select aria-label="В валюту" id="toFx"></select></div><output id="resultFx" aria-live="polite"></output><div class="note" id="infoFx"></div>';
+    const from=$("fromFx"),to=$("toFx"),input=$("amountFx");
+    for(const code of rates.keys()){
+      from.add(new Option(code,code));
+      to.add(new Option(code,code));
+    }
+    from.value=rates.has("USD")?"USD":from.options[1].value;
+    to.value="RUB";
+    function calculate(){
+      const value=input.value.trim().replaceAll(" ","").replace(",",".");
+      const amount=Number(value);
+      const result=convertAmount(amount,rates.get(from.value),rates.get(to.value));
+      const valid=/^[0-9]*[.]?[0-9]+$/.test(value)&&Number.isFinite(result);
+      $("resultFx").textContent=valid?result.toLocaleString("ru-RU",{maximumSignificantDigits:12})+" "+to.value:"Введите сумму";
+    }
+    input.oninput=from.onchange=to.onchange=calculate;
+    $("swapFx").onclick=()=>{
+      [from.value,to.value]=[to.value,from.value];
+      calculate();
+    };
+    $("infoFx").textContent="Справочный расчёт по доступным курсам. "+(data.at?"Сводка от "+new Date(data.at).toLocaleString("ru-RU"):"Время обновления неизвестно.");
+    calculate();
+  }catch{
+    panel.innerHTML='<button>Курсы недоступны. Повторить</button>';
+    panel.querySelector("button").onclick=loadConverter;
+  }
+}
 async function loadCrypto(){const el=$("crypto");el.innerHTML='<div class="sk" style="height:120px"></div>';
 try{const d=await api("/api/crypto");el.innerHTML="";
 const row=(r,i)=>{const x=document.createElement("div");x.className="coin";x.style.animationDelay=Math.min(i,10)*25+"ms";
