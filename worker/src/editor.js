@@ -201,11 +201,13 @@ export async function limitNote(env, items, item) {
 export async function listScreen(env, notice = "") {
   const items = await filters(env);
   const locked = await lockedOf(env, items);
+  const icons = items.length ? await emojiMap(env).catch(() => null) : null;
+  const iconFor = f => f.name ? giftIconId(icons, f.name) : null;
   const lines = [];
   if (notice) lines.push(notice, "");
   if (items.length) {
     lines.push(`🎯 <b>Мои фильтры</b> · ${items.length}/${MAX_FILTERS}`, "");
-    items.forEach((f, i) => lines.push(`${f.paused ? "⏸" : locked.has(f) ? "🔒" : "▶️"} <b>${i + 1}.</b> ${describe(f)}${f.paused ? " — <i>на паузе</i>" : ""}${locked.has(f) ? " — <i>только в PREMIUM</i>" : ""}`));
+    items.forEach((f, i) => lines.push(`${f.paused ? "⏸" : locked.has(f) ? "🔒" : "▶️"} <b>${i + 1}.</b> ${iconFor(f) ? `<tg-emoji emoji-id="${iconFor(f)}">🎁</tg-emoji> ` : ""}${describe(f)}${f.paused ? " — <i>на паузе</i>" : ""}${locked.has(f) ? " — <i>только в PREMIUM</i>" : ""}`));
     if (locked.size) lines.push("", "🔒 Тариф FREE: до 2 коллекций, базовые фильтры. Подробнее: /premium");
   } else {
     lines.push("🎯 <b>Фильтров пока нет</b>", "",
@@ -213,7 +215,8 @@ export async function listScreen(env, notice = "") {
       "Проще всего начать с «⚡ Шаблонов»: готовые фильтры в одно касание. Или нажмите «➕ Новый фильтр».");
   }
   const kb = items.flatMap((f, i) => [
-    [{ text: `${i + 1}. ${f.name || "Любая коллекция"}`, callback_data: "f:edit:" + f.id }],
+    [{ text: `${i + 1}. ${f.name || "Любая коллекция"}`, callback_data: "f:edit:" + f.id,
+       ...(iconFor(f) ? { icon_custom_emoji_id: iconFor(f) } : {}) }],
     [
       { text: "✏️ Изменить", callback_data: "f:edit:" + f.id },
       { text: f.paused ? "▶️ Включить" : "⏸ Пауза", callback_data: "f:pause:" + f.id },
