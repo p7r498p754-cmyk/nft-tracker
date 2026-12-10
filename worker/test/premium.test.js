@@ -388,3 +388,38 @@ test("malformed Stars receipts cannot grant PREMIUM through coercion", async () 
   }
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM payments").first()).n,0);
 });
+
+test("HTTP webhook: isolated checkout, replay, refund and late receipt after handler reload", async () => {
+  const worker = (await import("../src/index.js")).default;
+  const env = makeEnv({ CATALOG: CAT });
+  const net = mockNetwork({});
+  const uid = 555;
+  const post = async (id, update, secret = env.WEBHOOK_SECRET, handler = worker) =>
+    (await handler.fetch(new Request("https://isolated.invalid/hook", {
+      method:"POST", headers:{"x-telegram-bot-api-secret-token":secret},
+      body:JSON.stringify({...update, update_id:id})
+    }), env)).status;
+  const plan = async () => planOf(forUser(env, uid, (await getUser(env,uid)).data), Date.now());
+  assert.equal(await post(100,message("/start",uid)),200);
+  await kvSet(env,"pay","1");
+  assert.equal(await post(101,callback("p:buy",uid)),200);
+  const invoice = net.tgCalls.find(c=>c.method==="createInvoiceLink").payload;
+  const fields = {invoice_payload:invoice.payload,currency:invoice.currency,total_amount:invoice.prices[0].amount};
+  assert.equal(fields.total_amount,150);
+  assert.equal(await post(102,preCheckout(uid,fields)),200);
+  assert.equal(net.tgCalls.find(c=>c.method==="answerPreCheckoutQuery").payload.ok,true);
+  const paid = payMsg(uid,"isolated-charge",fields);
+  assert.equal(await post(103,paid,"wrong"),403);
+  assert.equal((await plan()).premium,false);
+  assert.equal(await post(103,paid),200);
+  const active = await plan();
+  assert.equal(active.premium,true);
+  const fresh = (await import("../src/index.js?reload")).default;
+  for (const id of [103,104]) assert.equal(await post(id,paid,undefined,fresh),200);
+  assert.equal((await plan()).until,active.until);
+  const refund = {message:{chat:{id:uid,type:"private"},refunded_payment:paid.message.successful_payment}};
+  for (const id of [105,106]) assert.equal(await post(id,refund),200);
+  assert.equal(await post(107,paid),200);
+  assert.equal((await plan()).premium,false);
+  assert.deepEqual((await env.DB.prepare("SELECT status FROM payments").all()).results.map(r=>r.status),["refunded"]);
+});
