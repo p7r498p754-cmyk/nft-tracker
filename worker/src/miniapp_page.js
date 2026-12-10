@@ -136,7 +136,7 @@ const sections=[
   ["cols","Коллекции","M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"],
   ["crypto","Курсы","M3 4v16h18 M6 15l5-6 4 3 6-8 M16 4h5v5"],
   ["converter","Конвертер","M3 8h17l-4-4 M21 16H4l4 4"],
-  ["best","Активность","M3 13h5L11 4l4 16 3-7h3"],
+  ["best","Топ продаж","M3 20V11H9V20H3ZM9 20V4H15V20H9ZM15 20V14H21V20H15Z"],
   ["nft","Мои NFT","M3 7v12a2 2 0 0 0 2 2h16V7H5a2 2 0 0 1 0-4h13v4 M21 12h-5a2 2 0 0 0 0 4h5"]
 ];
 function modeChips(){
