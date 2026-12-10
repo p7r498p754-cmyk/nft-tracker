@@ -207,18 +207,20 @@ export async function listScreen(env, notice = "") {
     lines.push(`🎯 <b>Мои фильтры</b> · ${items.length}/${MAX_FILTERS}`, "");
     items.forEach((f, i) => lines.push(`${f.paused ? "⏸" : locked.has(f) ? "🔒" : "▶️"} <b>${i + 1}.</b> ${describe(f)}${f.paused ? " — <i>на паузе</i>" : ""}${locked.has(f) ? " — <i>только в PREMIUM</i>" : ""}`));
     if (locked.size) lines.push("", "🔒 Тариф FREE: до 2 коллекций, базовые фильтры. Подробнее: /premium");
-    lines.push("", "✏️ изменить · ⏸ приостановить · 🗑 удалить");
   } else {
     lines.push("🎯 <b>Фильтров пока нет</b>", "",
       "Фильтр говорит боту, какие подарки вам присылать: коллекция, модель, фон, узор, цена, скидка и маркет.",
       "Проще всего начать с «⚡ Шаблонов»: готовые фильтры в одно касание. Или нажмите «➕ Новый фильтр».");
   }
-  const kb = items.map((f, i) => [
-    { text: `✏️ ${i + 1}`, callback_data: "f:edit:" + f.id },
-    { text: `${f.paused ? "▶️" : "⏸"} ${i + 1}`, callback_data: "f:pause:" + f.id },
-    { text: `🗑 ${i + 1}`, callback_data: "f:del:" + f.id },
+  const kb = items.flatMap((f, i) => [
+    [{ text: `${i + 1}. ${f.name || "Любая коллекция"}`, callback_data: "f:edit:" + f.id }],
+    [
+      { text: "✏️ Изменить", callback_data: "f:edit:" + f.id },
+      { text: f.paused ? "▶️ Включить" : "⏸ Пауза", callback_data: "f:pause:" + f.id },
+      { text: "🗑 Удалить", callback_data: "f:del:" + f.id },
+    ],
   ]);
-  kb.unshift([{ text: "➕ Новый фильтр", callback_data: "wf:new" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
+  kb.push([{ text: "➕ Новый фильтр", callback_data: "wf:new" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
     [{ text: "🧪 Пример", callback_data: "watch:example" }, { text: "🔥 Лучшие предложения", callback_data: "m:deals" }]);
   kb.push([{ text: "🏠 Меню", callback_data: "m:home" }]);
   return [lines.join("\n"), kb];
