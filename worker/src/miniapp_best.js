@@ -26,7 +26,7 @@ if(x.change!=null){
   var change=x.change.toFixed(1), absolute=Math.abs(Number(change)).toFixed(1);
   reason+=' Медиана дневных цен '+(Number(change)===0?'почти не изменилась':(x.change>0?'выросла':'снизилась')+' на '+absolute+'%')+' к предыдущей неделе.';
 }
-h+='<div class="bc"><div class="bh"><span class="rank">\x23'+(i+1)+'</span><img src="'+nEsc(x.img)+'" onerror="this.style.visibility=\'hidden\'"><div class="bt"><b>'+nEsc(x.name)+'</b><span>'+x.sales14+' продаж за 14 дн</span></div><div class="bp">'+(x.change==null?"—":(x.change>0?"+":"")+x.change.toFixed(1)+"%")+'<small>к прошлой неделе</small></div></div>'
+h+='<div class="bc"><div class="bh"><span class="rank">\x23'+(i+1)+'</span><img src="'+baseGiftImage(x.k)+'" onerror="this.style.visibility=\'hidden\'"><div class="bt"><b>'+nEsc(x.name)+'</b><span>'+x.sales14+' продаж за 14 дн</span></div><div class="bp">'+(x.change==null?"—":(x.change>0?"+":"")+x.change.toFixed(1)+"%")+'<small>к прошлой неделе</small></div></div>'
 +'<div class="ncv" style="margin:10px 0 0;padding:4px;background:rgba(255,255,255,.03)"><canvas id="bc'+i+'"></canvas><div class="tip" id="bt'+i+'"></div></div>'+'<div class="bn"><div>Мин. цена объявления<b>'+(x.floor==null?"—":nMoney(x.floor,rt))+'</b></div></div><div class="bnote"><strong>Почему в подборке</strong><br>'+nEsc(reason)+'</div></div>'});
 h+='</div>';v.innerHTML=h;d.items.forEach(function(x,i){nLine($("bc"+i),$("bt"+i),(x.pts||[]).map(function(p){return {t:p[0],v:p[1]}}),x.floor==null?[]:[{t:d.at,v:x.floor}],rt)})}
 `;

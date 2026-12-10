@@ -10,7 +10,7 @@ input{width:100%;padding:12px 14px;border-radius:14px;border:1px solid transpare
 .chips{display:flex;gap:6px;margin:10px 0 2px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chips button,.tabs button{flex:none;white-space:nowrap;border:0;border-radius:18px;padding:8px 14px;background:var(--card);color:var(--hint);font-size:14px;transition:all .2s}.chips .on,.tabs .on{background:var(--accent);color:var(--on)}
 .list{margin-top:10px}.row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--card);margin-bottom:8px;animation:in .35s both;transition:transform .12s}.row:active{transform:scale(.97)}
-.av{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-weight:700;color:#fff;flex:none;position:relative;overflow:hidden}.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--card)}.av.big{width:64px;height:64px;border-radius:18px;font-size:26px}
+.av{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-weight:700;color:#fff;flex:none;position:relative;overflow:hidden}.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:transparent}.av.big{width:64px;height:64px;border-radius:18px;font-size:26px}
 .row .t{flex:1;min-width:0}.row b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lots{display:block;color:var(--hint);font-weight:400;font-size:12px;margin-top:2px}.row .p{text-align:right;font-size:14px;font-weight:600}.row .p small{display:block;font-size:12px;font-weight:600}
 .head{display:flex;align-items:center;gap:14px;margin-bottom:12px}.head .nm{flex:1;min-width:0}.head .nm b{font-size:19px;display:block}.head .nm span{color:var(--hint);font-size:13px}
 .cur{display:inline-flex;background:var(--card);border-radius:18px;padding:3px;margin-top:6px}.cur button{border:0;background:none;color:var(--hint);padding:5px 12px;border-radius:16px;font-size:13px}.cur .on{background:var(--accent);color:var(--on)}
@@ -106,6 +106,9 @@ input::placeholder{color:var(--hint)}
 .row:focus-visible,.coin:focus-visible{outline-offset:-3px}
 .row .p small,.coin .p small{white-space:nowrap}
 @media(hover:hover){.row:hover,.coin:hover{background:var(--inset)}}
+.nimg,.bc .bh img,.av{background:transparent}
+.nimg img,.bc .bh img{object-fit:contain}
+.bc .rank{z-index:1}
 </style></head><body>
 ${brand}
 <header class="hero">
@@ -296,7 +299,13 @@ const haptic=()=>{try{tg?.HapticFeedback?.selectionChanged()}catch(e){}};
 const ICO={line:'<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 8-9"/></svg>',candle:'<svg width="46" height="46" viewBox="3 1.5 18 20"><g stroke-width="2" stroke-linecap="round"><path d="M7 3v18" stroke="#e5484d"/><rect x="4.5" y="7" width="5" height="9" rx="1.2" fill="#e5484d" stroke="none"/><path d="M17 2v19" stroke="#2fbf71"/><rect x="14.5" y="5" width="5" height="11" rx="1.2" fill="#2fbf71" stroke="none"/></g></svg>'};
 let gm="line";
 function gmBuild(){const el=$("gmode");if(!el)return;el.innerHTML="";el.style.display="none";return;[["line","Линия"],["candle","Свечи"]].forEach(([k,t])=>{const b=document.createElement("button");b.innerHTML=ICO[k];b.setAttribute("aria-label",t);b.className=k===gm?"on":"";b.onclick=()=>{haptic();gm=k;try{localStorage.setItem("gm",k)}catch(e){}gmBuild();draw()};el.append(b)})}gmBuild();
-const av=(c,big)=>'<div class="av'+(big?" big":"")+'" style="background:linear-gradient(135deg,hsl('+hue(c.name)+',75%,58%),hsl('+(hue(c.name)+40)+',75%,45%))">'+c.name[0]+(c.img?'<img src="'+c.img+'" alt="" onerror="this.remove()">':"")+'</div>';
+function baseGiftImage(key){
+  const slug=String(key).toLowerCase().replace(/[^a-z0-9]/g,"");
+  return "https://fragment.com/file/gifts/"+slug+"/thumb.webp";
+}
+function av(c,big){
+  return '<div class="av'+(big?" big":"")+'"><img loading="lazy" src="'+baseGiftImage(c.k)+'" alt="" onerror="this.parentElement.textContent=&quot;◇&quot;"></div>';
+}
 const fmt=n=>n==null?"—":(Math.abs(n)>=100?Math.round(n).toLocaleString("ru"):String(Math.round(n*100)/100));
 const val=v=>cur_==="STARS"&&rate?v*rate:v;const money=v=>v==null?"—":cur_==="STARS"&&rate?fmt(v*rate)+" ⭐":fmt(v)+" GRAM";
 const cnt=a=>a?a[0]+(a[1]?"+":""):"—";
@@ -343,13 +352,14 @@ function show(v){
 }
 function back(){show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML="";$("acap").textContent=""}}
 function curs(){$("cur").innerHTML="";["GRAM","STARS"].forEach(x=>{const b=document.createElement("button");b.textContent=x==="GRAM"?"GRAM":"⭐ Stars";b.className=x===cur_?"on":"";b.disabled=x==="STARS"&&!rate;b.onclick=()=>{haptic();cur_=x;curs();redraw()};$("cur").append(b)})}
-function pick(c){cur=c;flt={m:"",b:"",s:""};attrs=null;api("/api/attrs?k="+encodeURIComponent(c.k)).then(a=>{attrs=a;filters();preview()}).catch(()=>{});show(true);filters();$("bigav").innerHTML=av(c,true);$("nm").textContent=c.name;$("fl").textContent=c.floor?"Сейчас от "+money(c.floor):"";
+function pick(c){cur=c;flt={m:"",b:"",s:""};attrs=null;preview();api("/api/attrs?k="+encodeURIComponent(c.k)).then(a=>{if(cur!==c)return;attrs=a;filters();preview()}).catch(()=>{});show(true);filters();$("bigav").innerHTML=av(c,true);$("nm").textContent=c.name;$("fl").textContent=c.floor?"Сейчас от "+money(c.floor):"";
 $("lotsbox").innerHTML=c.lots&&(c.lots.portals||c.lots.fragment)?"<div><small>Лотов на Portals</small><b>"+cnt(c.lots.portals)+"</b></div><div><small>Лотов на Fragment</small><b>"+cnt(c.lots.fragment)+"</b></div>":"";curs();tabs();load()}
 let anim_=null,shown=0;
 function bestSample(){const cs=(attrs&&attrs.combos)||[];const want=[flt.m,flt.b,flt.s];let best=null,bs=-1;
 for(const c of cs){let n=0,bad=0;want.forEach((w,i)=>{if(w){if(c[i+1]===w)n++;else bad++}});const sc=bad?n-10:n;if(sc>bs){bs=sc;best=c}}
 return best}
 function preview(){const sel=[flt.m,flt.b,flt.s].filter(Boolean).length;const c=bestSample();const cap=$("acap");
+if(!sel){play(null);cap.textContent="";return}
 if(!c){const f=attrs&&[...attrs.models,...attrs.backdrops,...attrs.symbols].find(y=>y.num);play(f?f.num:null);if(cap)cap.textContent="";return}
 play(c[0]);const exact=[[flt.m,c[1]],[flt.b,c[2]],[flt.s,c[3]]].every(([w,v])=>!w||w===v);
 if(cap)cap.innerHTML=(sel&&!exact?"⚠️ Подарка с такой комбинацией сейчас нет в продаже. Показан похожий: ":"")+[c[1],c[2],c[3]].filter(Boolean).join(" · ")}

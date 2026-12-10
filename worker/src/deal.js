@@ -152,6 +152,8 @@ small,p{color:var(--hint)}
 section,details{border-color:var(--line)}
 .collection-list button{border-radius:14px;background:var(--inset)}
 strong{color:#d1d8ff;background:#9dacf518}
+.collection-list .photo,.collection-preview .photo{background:transparent}
+.photo img{object-fit:contain}
 </style></head><body><p id="entry" role="status">Проверяем подписку…</p><main hidden>${brand}<h1>Оценка сделки</h1>
 <p>Сравните цену подарка с недавними продажами на Portals.</p>
 <form><label>Что оцениваем<select name="mode"><option value="buy">Покупку за GRAM</option><option value="trade">Обмен NFT ↔ NFT</option></select></label>
@@ -168,10 +170,11 @@ function add(tag,text,parent=out){const el=document.createElement(tag);el.textCo
 function row(k,v){const line=add('section','');add('span',k,line);add('b',v,line)}
 function photo(parent,slug,num,large){
   const box=add(num?'a':'div','',parent);box.className='photo';
-  add('span','🎁',box);
+  const placeholder=add('span','◇',box);
   if(!num){
     if(slug){
       const img=add('img','',box);img.alt='';img.loading='lazy';
+      img.onload=()=>placeholder.remove();
       img.onerror=()=>img.remove();
       img.src='https://fragment.com/file/gifts/'+slug+'/thumb.webp';
     }
@@ -182,6 +185,7 @@ function photo(parent,slug,num,large){
   box.onclick=event=>{if(tg?.openTelegramLink){event.preventDefault();tg.openTelegramLink(box.href)}};
   const img=add('img','',box);img.alt='';
   const base='https://nft.fragment.com/gift/'+slug+'-'+num;
+  img.onload=()=>placeholder.remove();
   img.onerror=()=>{if(img.src.endsWith('.large.jpg'))img.src=base+'.medium.jpg';else img.remove()};
   img.src=base+(large?'.large.jpg':'.medium.jpg');
   return box;

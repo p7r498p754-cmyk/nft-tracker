@@ -43,7 +43,10 @@ function nPill(p,na){if(p==null)return '<span class="npill na">'+(na||"нет д
 function nDate(t){return t?new Date(t).toLocaleDateString("ru",{day:"numeric",month:"short",year:"numeric"}):"—"}
 function nDT(t){return new Date(t).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}
 var NCONF={high:["высокая","h"],medium:["средняя","m"],low:["низкая","l"]};
-function nImg(g,big){var u=g.media||"";return '<div class="nimg">💎<img src="'+nEsc(u)+(big?".large.jpg":".medium.jpg")+'" alt="" onerror="this.remove()"></div>'}
+function nImg(g){
+  var slug=(g.media||"").split("/").pop().split("-")[0]||g.name;
+  return '<div class="nimg"><img loading="lazy" src="'+baseGiftImage(slug)+'" alt="" onerror="this.parentElement.textContent=&quot;◇&quot;"></div>';
+}
 function nCurBar(on){return '<div class="ncur" id="ncur">'+["GRAM","STARS","RUB","USD"].map(function(c){return '<button data-c="'+c+'" class="'+(c===nCur?"on":"")+'">'+({GRAM:"GRAM",STARS:"⭐ Stars",RUB:"₽",USD:"$"})[c]+"</button>"}).join("")+"</div>"}
 function nBindCur(rerender){var b=$("ncur");if(!b)return;Array.prototype.forEach.call(b.children,function(x){x.onclick=function(){haptic();nCur=x.dataset.c;try{localStorage.setItem("ncur",nCur)}catch(e){}rerender()}})}
 
