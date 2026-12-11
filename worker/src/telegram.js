@@ -23,9 +23,14 @@ export async function tg(env, method, payload = {}) {
 }
 
 async function tgRaw(env, method, payload) {
+  const environment = env.TELEGRAM_API_ENV ?? "production";
+  if (!["production", "test"].includes(environment)) {
+    throw new TgError("Invalid TELEGRAM_API_ENV");
+  }
+  const prefix = environment === "test" ? "test/" : "";
   let res;
   try {
-    res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${prefix}${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
