@@ -371,11 +371,12 @@ test("test payment activation rechecks tester eligibility", async () => {
   assert.equal(result.ok,false);
 });
 
-test("public sales enforce FREE history even after account removal", async () => {
+test("all-time collection history is available even after account removal", async () => {
   const {env}=await ready(555);
   await kvSet(env,"pay","1");
   await kvSet(env,"limits","0");
   for (const uid of [555,999999]) {
-    assert.equal((await call(env,uid,"/api/series?k=toybear&p=all"))[1].limited,true);
+    assert.equal((await call(env,uid,"/api/series?k=toybear&p=all"))[1].limited,false);
+    assert.equal((await call(env,uid,"/api/series?k=toybear&p=1y"))[1].limited,true);
   }
 });
