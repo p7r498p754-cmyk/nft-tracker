@@ -382,11 +382,11 @@ d.onclick=()=>{haptic();flt[k]=val;close();filters();load();preview()};o.append(
 if(!t)add("Все","",null);list.filter(x=>x.n.toLowerCase().includes(t)).forEach(x=>add(x.n,x.n,x));
 if(!list.length)o.innerHTML='<div class="empty">Список появится после обновления каталога</div>'};
 $("sq").oninput=render;render()}
-function tabs(){$("tabs").innerHTML="";Object.keys(L).forEach(p=>{const b=document.createElement("button");const lock=me&&me.limits&&!me.premium&&(p==="all"||p==="90d"||p==="1y");b.textContent=(lock?"🔒 ":"")+L[p];b.className=p===per?"on":"";b.onclick=()=>{if(p===per)return;haptic();per=p;tabs();load()};$("tabs").append(b)})}
+function tabs(){$("tabs").innerHTML="";Object.keys(L).forEach(p=>{const b=document.createElement("button");const lock=me&&me.limits&&!me.premium&&(p==="90d"||p==="1y");b.textContent=(lock?"🔒 ":"")+L[p];b.className=p===per?"on":"";b.onclick=()=>{if(p===per)return;haptic();per=p;tabs();load()};$("tabs").append(b)})}
 async function load(){$("stats").innerHTML="";$("note").textContent="";$("pv").textContent="—";$("pc").textContent="";
 const cv=$("c");cv.style.display="none";let sk=document.querySelector(".sk");if(!sk){sk=document.createElement("div");sk.className="sk";cv.parentNode.insertBefore(sk,cv)}
 try{const fq=(flt.m?"&m="+encodeURIComponent(flt.m):"")+(flt.b?"&b="+encodeURIComponent(flt.b):"")+(flt.s?"&s="+encodeURIComponent(flt.s):"");const d=await api("/api/series?k="+encodeURIComponent(cur.k)+"&p="+per+fq);sk.remove();cv.style.display="block";last_d=d;rate=d.rate||rate;curs();
-pts=d.points.filter(x=>(x.med??x.lo)!=null);fls=(d.floors||[]).filter(x=>x.v>0);stats(d);if(d.limited)$("note").textContent="🔒 На тарифе FREE доступны последние 30 дней. Вся история — в PREMIUM (вкладка 💎).";prog=0;cancelAnimationFrame(anim);const t0=performance.now();
+pts=d.points.filter(x=>(x.med??x.lo)!=null);fls=(d.floors||[]).filter(x=>x.v>0);stats(d);if(d.limited)$("note").textContent="🔒 Для этого периода на тарифе Free показаны последние 30 дней. Полную историю коллекции можно открыть кнопкой «Всё время».";prog=0;cancelAnimationFrame(anim);const t0=performance.now();
 const step=t=>{prog=Math.min(1,(t-t0)/700);draw();if(prog<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
 catch(e){sk.remove();$("note").textContent="⚠️ Не удалось загрузить данные ("+e.message+"). Закройте и откройте приложение заново из бота."}}
 function redraw(){if(last_d){stats(last_d);draw()}}
@@ -424,7 +424,7 @@ const t=pts[0].t+(x-8)/(b.width-16)*(pts[pts.length-1].t-pts[0].t);let bi=0;pts.
 ["touchstart","touchmove","mousemove"].forEach(ev=>$("c").addEventListener(ev,touch,{passive:true}));
 $("c").addEventListener("touchend",()=>{hover=-1;draw()});$("c").addEventListener("mouseleave",()=>{hover=-1;draw()});
 var me=null;
-api("/api/me").then(x=>{me=x;modeChips();if(me.limits&&!me.premium&&per==="all")per="30d";if($("tabs").children.length)tabs();if(me.premium)document.querySelector(".plan").textContent="✓ Premium";}).catch(()=>{});
+api("/api/me").then(x=>{me=x;modeChips();if($("tabs").children.length)tabs();if(me.premium)document.querySelector(".plan").textContent="✓ Premium";}).catch(()=>{});
 $("q").oninput=list;sortChips();showTab(tab);
 api("/api/collections").then(d=>{cols=d.collections;rate=d.rate;lotsAt=d.lots_at;list()}).catch(e=>{$("list").innerHTML='<div class="empty"><big>🔒</big>Откройте приложение из бота в Telegram.<br><small>'+e.message+'</small></div>'});
 ${NFT_JS}${BEST_JS}

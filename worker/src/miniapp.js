@@ -235,7 +235,7 @@ async function api(url, env, now, uid = 0, request = null) {
     if (!k || !Object.hasOwn(PERIODS, period)) return json({ error: "bad request" }, 400);
     const e = await personEnv(env, uid);
     let limited = false;                                // FREE (once limits are on): history is clamped to 30 days instead of an error
-    if (PERIODS[period] > PLANS.free.historyDays && (e ? (await allowance(e, now)).enforced : await limitsOn(env))) { period = "30d"; limited = true; }
+    if (period !== "all" && PERIODS[period] > PLANS.free.historyDays && (e ? (await allowance(e, now)).enforced : await limitsOn(env))) { period = "30d"; limited = true; }
     const f = Object.fromEntries([["model", "m"], ["backdrop", "b"], ["symbol", "s"]].map(([key, q]) => [key, String(url.searchParams.get(q) ?? "").slice(0, 80)]));
     if (f.model || f.backdrop || f.symbol) {
       const name = (catalogOf(env).collections ?? []).find((n) => shortName(n) === k);
