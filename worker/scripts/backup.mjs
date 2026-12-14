@@ -24,14 +24,25 @@ const dump = {}, totals = {};
 for (const t of BACKUP_TABLES) {
   dump[t] = []; let after = 0;
   for (;;) {
-    const res = await fetch(`${base}/api/backup?t=${t}&after=${after}`, { headers });
-    if (!res.ok) throw new Error(`${t}: HTTP ${res.status} ${await res.text()}`);
+    const res = await fetch(`${base}/api/backup?t=${t}&after=${after}`, { headers, redirect: "error" });
+    if (!res.ok) throw new Error(`${t}: HTTP ${res.status}`);
     const page = await res.json();
-    if (page.total !== null) totals[t] = page.total;
+    if (page.table !== t || !Array.isArray(page.rows)) throw new Error(t + ": invalid page");
+    if (after === 0) {
+      if (!Number.isSafeInteger(page.total) || page.total < 0) throw new Error(t + ": missing row count");
+      totals[t] = page.total;
+    }
+    let previous = after;
+    for (const row of page.rows) {
+      if (!Number.isSafeInteger(row._rowid) || row._rowid <= previous) throw new Error(t + ": invalid row order");
+      previous = row._rowid;
+    }
+    if (page.next !== null && (previous === after || page.next !== previous)) throw new Error(t + ": invalid cursor");
     dump[t].push(...page.rows);
     if (page.next === null) break;
     after = page.next;
   }
+  if (dump[t].length !== totals[t]) throw new Error(t + ": row count changed or export incomplete");
 }
 if (arg("--verify") || arg("--save") || arg("--sql")) {
   const raw = new DatabaseSync(":memory:");                       // the separate scratch database
