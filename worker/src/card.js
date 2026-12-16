@@ -130,7 +130,8 @@ export async function context(env, ev, now, salesRows = null) {
 export function nftUrl(ev) {
   // Fragment ids look like "luckylocket-3005". Portals ids are random codes: never read a number out of them.
   const fromId = ev.market === "fragment" ? (String(ev.id ?? "").match(/-(\d+)$/) ?? [])[1] : "";
-  const number = String(ev.number || fromId || "").replace(/\D/g, "");
+  const number = String(ev.number || fromId || "").trim();
+  if (!/^[1-9]\d*$/.test(number)) return null;
   const base = String(ev.name ?? "").replace(/[^A-Za-z0-9]/g, "");
   return number && base ? `https://t.me/nft/${base}-${number}` : null;
 }
