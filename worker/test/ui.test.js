@@ -253,3 +253,8 @@ test("model filters match lots", async () => {
   await kvSetJson(env, "watch_filters", [{ id: "a", name: "Plush Pepe", model: "autumn" }]);
   assert.equal((await runScan(env)).sent, 1);
 });
+
+test("ambiguous gift numbers cannot produce a Telegram preview for another gift", () => {
+  for (const number of ["7-27", "72.7", "-727", "0", "727abc"])
+    assert.equal(nftUrl({ name: "Plush Pepe", number }), null);
+});
