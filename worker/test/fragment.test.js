@@ -132,3 +132,11 @@ test("parseList: newlines and indentation between tags do not break the price", 
   const spaced = REAL_ITEMS.replaceAll("> <", ">\n      <");
   assert.equal(parseList(spaced, NOW).map((e) => e.price).join(), "48,1250.5");
 });
+
+test("Fragment requires an exact gift link on the listing anchor", () => {
+  const item = fragItem("plushpepe", 727, "Plush Pepe", "48");
+  for (const invalid of ['href="/gift/plushpepe-727other"', 'href="/gift/plushpepe-727/archive"',
+    'data-href="/gift/plushpepe-727"', 'href="/gift/plushpepe-0"']) {
+    assert.deepEqual(parseList(item.replace(/href="[^"]+"/, invalid), NOW), []);
+  }
+});
