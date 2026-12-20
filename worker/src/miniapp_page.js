@@ -43,7 +43,14 @@ ${NFT_CSS}${BEST_CSS}body{padding-bottom:calc(108px + env(safe-area-inset-bottom
 #mode button{position:relative;display:grid;justify-items:center;align-content:center;gap:5px;
   font-size:clamp(10px,2.68vw,12px);font-weight:550;min-width:0;height:58px;
   border:0;border-radius:16px;background:none;color:var(--hint);padding:0}
-#mode .on{color:#bec7ff;background:#9ca9ff19}
+#mode .on{color:#cbd2ff}
+#mode .on>svg:first-child{animation:lift .36s ease-out}
+@keyframes lift{45%{transform:translateY(-3px) scale(1.12)}}
+#mode::before{
+  content:"";position:absolute;top:8px;left:6px;height:58px;width:calc((100% - 12px)/5);
+  background:linear-gradient(160deg,#abb7ff29,#878bff12);border-radius:16px;
+  transform:translateX(var(--offset,0%));transition:transform .32s cubic-bezier(.22,1,.36,1)
+}
 #mode svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 #mode .lock{width:11px;height:11px;position:absolute;top:6px;left:calc(50% + 13px)}
 .tools{display:flex;gap:8px;margin-bottom:16px}
@@ -109,14 +116,60 @@ input::placeholder{color:var(--hint)}
 .nimg,.bc .bh img,.av{background:transparent}
 .nimg img,.bc .bh img{object-fit:contain}
 .bc .rank{z-index:1}
+#market{
+  margin-bottom:14px;padding:14px 15px 6px;border:1px solid #b8c2ff26;border-radius:20px;
+  background:linear-gradient(115deg,#183235,#1b2036 48%,#362138);font-size:14px
+}
+#balance{display:flex;gap:3px;height:6px;margin:12px 0 3px;animation:stretch .65s cubic-bezier(.22,1,.36,1);transform-origin:left}
+#balance i{background:currentColor;border-radius:5px}
+@keyframes stretch{from{transform:scaleX(0)}}
+.directions,#columns{display:flex;justify-content:space-between;align-items:center}
+.directions button{min-height:44px;background:transparent;border:0;font-size:14px;padding:0 6px;border-radius:12px}
+.directions button::before{content:"";display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;margin-right:8px;transform:rotate(-45deg) translateY(1px)}
+#falling::before{transform:rotate(135deg) translateY(2px)}
+.directions button[aria-pressed=true]{background:#ffffff14;text-decoration:underline;text-underline-offset:5px}
+#columns{font-size:12px;color:var(--hint);padding:0 8px;gap:6px}
+.tools{margin-bottom:12px}
+.tools input:focus,.sortBox:focus-within,.sheet input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #abb7ff20}
+#list[aria-busy=true]{height:360px;background:linear-gradient(105deg,transparent 35%,#ffffff0d,transparent 65%) 0 0/200% 100%,repeating-linear-gradient(var(--card) 0 71px,var(--inset) 71px 72px);animation:sh 1.6s infinite}
+#list .row{animation:none}
+#list.arrive .row:nth-child(-n+8){animation:in .34s ease-out both}
+.row .p small{width:fit-content;margin-left:auto;border-radius:7px;padding:2px 6px}
+.row small.up{background:#61deb916}
+.row small.down{background:#ff879b16}
+#backTop,.filt button,.tabs button,.cur button,.pers button,.retry{min-height:44px}
+.retry,.dismiss{background:var(--inset);color:var(--accent);border:0;border-radius:12px;padding:10px 14px;font-size:15px}
+.retry{display:block;margin:12px auto 0}
+#sheet{padding:0;border:0;color:inherit;background:none}
+body:has(#sheet[open]){overflow:hidden}
+.sheet .nform{overflow:auto}
+.dismiss{order:1;min-width:44px;height:44px;margin-left:auto}
+.sheet h3{min-height:44px;display:flex;align-items:center}
+.sheet{backdrop-filter:blur(5px)}
+.opt{cursor:pointer;outline-offset:-2px}
+.opts{overscroll-behavior:contain}
+@media(max-width:360px){
+  body{padding-inline:10px}
+  #columns{font-size:11px}
+  .lots{white-space:normal}
+  #mode button{font-size:9.5px}
+}
 </style></head><body>
 ${brand}
 <header class="hero">
   <button id="backTop" hidden>‹ Назад</button>
-  <h1 id="title">Коллекции</h1><span id="count" hidden></span>
+  <h1 id="title">Коллекции</h1><span id="count" aria-live="polite" hidden></span>
 </header>
 <nav id="mode" aria-label="Разделы аналитики"></nav>
 <div id="home">
+  <section id="market" hidden aria-label="Динамика минимальных цен">
+    <strong>Минимальные цены за день</strong>
+    <div id="balance" aria-hidden="true"></div>
+    <div class="directions">
+      <button id="rising" class="up">Растут <b></b></button>
+      <button id="falling" class="down">Падают <b></b></button>
+    </div>
+  </section>
   <div class="tools">
     <label class="searchBox">
       <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg>
@@ -127,11 +180,13 @@ ${brand}
       <select id="sorts" aria-label="Сортировка"></select>
     </label>
   </div>
-  <div class="list" id="list"></div></div>
+  <div id="columns" hidden><span>Лоты по площадкам</span><span>Мин. цена · за день</span></div>
+  <div class="list" id="list" aria-busy="true"></div></div>
 <section hidden id="converter"></section><div id="crypto" hidden></div><div id="nview" class="nv" hidden></div><div id="bview" class="bv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="pers" id="gmode"></div><div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
-<div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><div id="sheet"></div>
+<div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
 <script>
+const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
 const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("#0b0d15")}catch(e){}
 const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols=[],cur=null,per="all",cur_="GRAM",rate=null,sortBy="name",lotsAt=null,hover=-1,last_d=null,pts=[],fls=[],prog=1,anim=0;
 let tab="cols";const FLAG={USD:"💵"};
@@ -144,6 +199,7 @@ const sections=[
 ];
 function modeChips(){
   const nav=$("mode");
+  nav.style.setProperty("--offset",sections.findIndex(([key])=>key===tab)*100+"%");
   nav.replaceChildren();
   for(const [key,label,path] of sections){
     const button=document.createElement("button");
@@ -157,7 +213,12 @@ function modeChips(){
       button.className="on";
       button.setAttribute("aria-current","page");
     }
-    button.onclick=()=>{haptic();showTab(key)};
+    button.onclick=()=>{
+      haptic();
+      if(tab===key){window.scrollTo(0,0);return}
+      showTab(key);
+      nav.querySelector(".on").focus({preventScroll:true});
+    };
     nav.append(button);
   }
 }
@@ -183,7 +244,6 @@ function detailHeader(open){
   $("count").hidden=open||tab!=="cols";
   $("backTop").hidden=!open;
   if(open){
-    listScroll=window.scrollY;
     $("backTop").onclick=tab==="crypto"?coinBack:back;
     window.scrollTo(0,0);
   }else{
@@ -233,6 +293,7 @@ async function loadConverter(){
     }
     input.oninput=from.onchange=to.onchange=calculate;
     $("swapFx").onclick=()=>{
+      if(!reducedMotion.matches)$("swapFx").animate?.([{transform:"rotate(0)"},{transform:"rotate(180deg)"}],{duration:320,easing:"ease-out"});
       [from.value,to.value]=[to.value,from.value];
       calculate();
     };
@@ -256,9 +317,40 @@ if(own.length){h("Валюты Telegram");own.forEach(row)}
 if(d.rows?.length){h("Криптовалюты");d.rows.forEach(row)}
 if(!d.fiat?.length&&!d.rows?.length&&!own.length){el.innerHTML='<div class="empty"><big>💱</big>Курсы ещё не загружены. Загляните через пару минут.</div>';return}
 const n=document.createElement("div");n.className="note";n.textContent="Источники: биржи OKX, KuCoin, Gate.io, MEXC, Bybit (крипта), Банк России (доллар), StarPrice (GRAM и Stars)"+(d.at?". Обновлено "+new Date(d.at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"}):"")+".";el.append(n)}
-catch(e){el.innerHTML='<div class="empty"><big>⚠️</big>Не удалось загрузить курсы ('+e.message+')</div>'}}
+catch(e){
+  el.innerHTML='<div class="empty">Не удалось загрузить курсы.</div>';
+  retryButton(el.firstChild,"Повторить",loadCrypto);
+}}
 const L={all:"Всё время","24h":"24 ч","7d":"7 дн","14d":"14 дн","30d":"30 дн","90d":"90 дн","1y":"Год"};
-const SORTS={name:"А–Я",fl:"Дороже",up:"Растут",down:"Падают",lots:"Лоты"};
+const SORTS={name:"А–Я",cheap:"Дешевле",fl:"Дороже",up:"Растут",down:"Падают",lots:"Больше лотов"};
+function marketSummary(){
+  const rising=cols.filter(c=>c.chg>0).length;
+  const falling=cols.filter(c=>c.chg<0).length;
+  $("market").hidden=!(rising+falling);
+  $("balance").replaceChildren();
+  for(const [id,key,total] of [["rising","up",rising],["falling","down",falling]]){
+    const button=$(id);
+    button.querySelector("b").textContent=total;
+    button.disabled=!total;
+    button.onclick=()=>{
+      $("sorts").value=sortBy===key?"name":key;
+      $("sorts").onchange();
+    };
+    if(total){
+      const segment=document.createElement("i");
+      segment.className=key;
+      segment.style.flexGrow=total;
+      $("balance").append(segment);
+    }
+  }
+}
+function retryButton(container,label,action){
+  const button=document.createElement("button");
+  button.className="retry";
+  button.textContent=label;
+  button.onclick=action;
+  container.append(button);
+}
 let cp="t15",cm=(function(){try{return localStorage.getItem("cm")||"candle"}catch(e){return"candle"}})(),cd=null,cpts=[],craw=[],cch=-1;
 const rnum=(v,d)=>v.toLocaleString("ru",{minimumFractionDigits:d,maximumFractionDigits:d});
 const dec=v=>Math.abs(v)>=100?2:Math.abs(v)>=1?2:Math.abs(v)>=0.01?4:6;
@@ -266,7 +358,7 @@ const rub=v=>rnum(v,dec(v))+" ₽";
 const axis=v=>Math.abs(v)>=1e6?(v/1e6).toFixed(2)+"M":Math.abs(v)>=1e4?(v/1e3).toFixed(2)+"K":Math.abs(v)>=1?v.toFixed(2):v.toFixed(4);
 const dstr=t=>new Date(t).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).replace(" в ",", ");
 const PL={t1:"1 мин",t5:"5 мин",t15:"15 мин",t60:"1 час",t240:"4 часа",t1440:"1 день","1d":"Сегодня","7d":"За 7 дней","1m":"За месяц","1y":"За год",all:"Всё время"};
-function openCoin(r){cd=r;cp="t15";cpts=[];cch=-1;detailHeader(true);$("crypto").hidden=true;const v=$("cview");v.hidden=false;
+function openCoin(r){listScroll=window.scrollY;cd=r;cp="t15";cpts=[];cch=-1;detailHeader(true);$("crypto").hidden=true;const v=$("cview");v.hidden=false;
 const ic=r.emo?r.emo:r.img?'<img src="'+r.img+'" alt="" onerror="this.remove()">':r.sym.slice(0,4);
 v.innerHTML='<div class="top"><div class="big" style="background:hsl('+hue(r.sym)+',65%,50%)">'+ic+'</div></div><h2>'+r.name+' <small style="color:var(--hint);font-weight:500">'+r.sym+'</small></h2><div class="px" id="cpx">'+(r.rub?rub(r.rub):"—")+'</div><div class="chg" id="cchg"></div><div class="pers" id="cmode"></div><div class="chart"><canvas id="cc"></canvas></div><div class="pers" id="cper"></div><div class="note" id="cnote"></div>';
 const per=$("cper");[["t1","1м"],["t5","5м"],["t15","15м"],["t60","1ч"],["t240","4ч"],["t1440","1д"],["7d","7Д"],["1m","1М"],["1y","1Г"],["all","Все"]].forEach(([k,t])=>{const b=document.createElement("button");b.textContent=t;b.className=k===cp?"on":"";b.onclick=()=>{haptic();cp=k;[...per.children].forEach(x=>x.className=x===b?"on":"");loadCoin()};per.append(b)});const cmode=$("cmode");[["line","Линия"],["candle","Свечи"]].forEach(([k,t])=>{const b=document.createElement("button");b.innerHTML=ICO[k];b.setAttribute("aria-label",t);b.className=k===cm?"on":"";b.onclick=()=>{haptic();cm=k;try{localStorage.setItem("cm",k)}catch(e){}[...cmode.children].forEach(x=>x.className=x===b?"on":"");drawCoin()};cmode.append(b)});
@@ -332,15 +424,28 @@ function makeClickable(element){
 }
 function list(){const s=$("q").value.trim().toLowerCase();let rows=cols.filter(c=>c.name.toLowerCase().includes(s));
 const lot=c=>(c.lots?.portals?.[0]||0)+(c.lots?.fragment?.[0]||0);
-if(sortBy==="fl")rows.sort((a,b)=>(b.floor||0)-(a.floor||0));else if(sortBy==="up")rows=rows.filter(c=>c.chg>0).sort((a,b)=>b.chg-a.chg);
+if(sortBy==="cheap")rows.sort((a,b)=>(a.floor??Infinity)-(b.floor??Infinity));
+else if(sortBy==="fl")rows.sort((a,b)=>(b.floor||0)-(a.floor||0));else if(sortBy==="up")rows=rows.filter(c=>c.chg>0).sort((a,b)=>b.chg-a.chg);
 else if(sortBy==="down")rows=rows.filter(c=>c.chg<0).sort((a,b)=>a.chg-b.chg);else if(sortBy==="lots")rows.sort((a,b)=>lot(b)-lot(a));
 $("count").textContent=rows.length;$("count").hidden=tab!=="cols"||!$("view").hidden;$("list").innerHTML="";
-if(!rows.length){$("list").innerHTML='<div class="empty"><big>🔎</big>'+(sortBy==="up"||sortBy==="down"?"Изменения за сутки появятся, когда накопится история цен":"Ничего не нашлось")+'</div>';return}
-rows.forEach((c,i)=>{const d=document.createElement("div");d.className="row";makeClickable(d);d.style.animationDelay=Math.min(i,12)*25+"ms";
+$("columns").hidden=!rows.length;
+$("rising").setAttribute("aria-pressed",sortBy==="up");
+$("falling").setAttribute("aria-pressed",sortBy==="down");
+if(!rows.length){
+  $("list").innerHTML='<div class="empty">Нет подходящих коллекций</div>';
+  if(s||sortBy!=="name")retryButton($("list").firstChild,"Сбросить поиск и сортировку",()=>{
+    $("q").value="";
+    $("sorts").value="name";
+    $("sorts").onchange();
+  });
+  return;
+}
+rows.forEach((c,i)=>{const d=document.createElement("div");d.className="row";makeClickable(d);d.style.animationDelay=Math.min(i,7)*32+"ms";
 const ch=changeLabel(c.chg);
-d.innerHTML=av(c)+'<div class="t"><b>'+c.name+'</b><span class="lots">'+lotsLine(c)+'</span></div><div class="p">'+(c.floor?money(c.floor):"")+ch+'</div>';
+d.innerHTML=av(c)+'<div class="t"><b>'+c.name+'</b><span class="lots">'+lotsLine(c)+'</span></div><div class="p">'+(c.floor?money(c.floor):"—")+ch+'</div>';
 d.onclick=()=>{haptic();pick(c)};$("list").append(d)})}
 function show(v){
+  if(v)listScroll=window.scrollY;
   $("home").hidden=v||tab!=="cols";
   $("view").hidden=!v;
   detailHeader(v);
@@ -350,7 +455,7 @@ function show(v){
     else tg.BackButton.hide();
   }catch(e){}
 }
-function back(){show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML="";$("acap").textContent=""}}
+function back(){seriesRequest++;cancelAnimationFrame(anim);cur=null;show(false);if(anim_){try{anim_.destroy()}catch(e){}anim_=null;$("anim").innerHTML="";$("acap").textContent=""}}
 function curs(){$("cur").innerHTML="";["GRAM","STARS"].forEach(x=>{const b=document.createElement("button");b.textContent=x==="GRAM"?"GRAM":"⭐ Stars";b.className=x===cur_?"on":"";b.disabled=x==="STARS"&&!rate;b.onclick=()=>{haptic();cur_=x;curs();redraw()};$("cur").append(b)})}
 function pick(c){cur=c;flt={m:"",b:"",s:""};attrs=null;preview();api("/api/attrs?k="+encodeURIComponent(c.k)).then(a=>{if(cur!==c)return;attrs=a;filters();preview()}).catch(()=>{});show(true);filters();$("bigav").innerHTML=av(c,true);$("nm").textContent=c.name;$("fl").textContent=c.floor?"Сейчас от "+money(c.floor):"";
 $("lotsbox").innerHTML=c.lots&&(c.lots.portals||c.lots.fragment)?"<div><small>Лотов на Portals</small><b>"+cnt(c.lots.portals)+"</b></div><div><small>Лотов на Fragment</small><b>"+cnt(c.lots.fragment)+"</b></div>":"";curs();tabs();load()}
@@ -366,29 +471,64 @@ if(cap)cap.innerHTML=(sel&&!exact?"⚠️ Подарка с такой комб�
 function play(num){const el=$("anim");if(anim_){try{anim_.destroy()}catch(e){}anim_=null}el.innerHTML="";if(!num||!cur)return;
 const base="https://nft.fragment.com/gift/"+cur.k+"-"+num;
 const fallback=()=>{el.innerHTML='<img src="'+base+'.medium.jpg" alt="" onerror="this.remove()">'};
-if(!window.lottie){fallback();return}
+if(reducedMotion.matches||!window.lottie){fallback();return}
 try{anim_=lottie.loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path:base+".lottie.json"});anim_.addEventListener("data_failed",fallback)}catch(e){fallback()}}
 const FL={m:["Модель","models"],b:["Фон","backdrops"],s:["Узор","symbols"]};
 function filters(){const f=$("filt");f.innerHTML="";Object.keys(FL).forEach(k=>{const b=document.createElement("button");b.className=flt[k]?"set":"";b.textContent=flt[k]||FL[k][0];b.onclick=()=>{haptic();openSheet(k)};f.append(b)});
 if(flt.m||flt.b||flt.s){const x=document.createElement("button");x.className="x";x.textContent="✕ Сбросить";x.onclick=()=>{flt={m:"",b:"",s:""};filters();load();preview()};f.append(x)}}
+function presentSheet(){
+  const dialog=$("sheet");
+  const overlay=dialog.firstChild;
+  const heading=overlay.querySelector("h3");
+  heading.id="sheetTitle";
+  const dismiss=document.createElement("button");
+  dismiss.className="dismiss";
+  dismiss.setAttribute("aria-label","Закрыть");
+  dismiss.textContent="✕";
+  heading.prepend(dismiss);
+  const close=()=>{
+    if(dialog.firstChild!==overlay)return;
+    dialog.close();
+    dialog.replaceChildren();
+  };
+  dismiss.onclick=close;
+  overlay.onclick=e=>{if(e.target===overlay)close()};
+  dialog.oncancel=e=>{e.preventDefault();close()};
+  dialog.showModal();
+  return close;
+}
 function openSheet(k){const list=(attrs&&attrs[FL[k][1]])||[];const imgOf=n=>n&&n.num?"https://nft.fragment.com/gift/"+cur.k+"-"+n.num+".medium.jpg":"";const CDN="https://cdn.changes.tg/gifts/";const cdnOf=v=>!v||k==="b"?"":CDN+(k==="m"?"models/":"patterns/")+encodeURIComponent(cur.name)+"/png/"+encodeURIComponent(v)+".png";const sh=$("sheet");
-sh.innerHTML='<div class="sheet"><div><h3>'+FL[k][0]+' · '+cur.name+'</h3><input id="sq" placeholder="Поиск"><div class="opts" id="opts"></div></div></div>';
-const close=()=>{sh.innerHTML=""};sh.firstChild.onclick=e=>{if(e.target===sh.firstChild)close()};
+sh.innerHTML='<div class="sheet"><div><h3>'+FL[k][0]+' · '+cur.name+'</h3><input id="sq" aria-label="Поиск по списку" placeholder="Поиск"><div class="opts" id="opts"></div></div></div>';
+const close=presentSheet();
 const render=()=>{const t=$("sq").value.trim().toLowerCase();const o=$("opts");o.innerHTML="";
 const add=(label,val,n)=>{const d=document.createElement("div");d.className="opt"+(flt[k]===val?" on":"");const im=imgOf(n),cdn=cdnOf(val),bg=k==="b"&&n&&n.c?' style="background:radial-gradient(circle,'+n.c[0]+','+n.c[1]+')"':"";
 const fb=im?' data-fb="'+im+'"':"";const src=cdn||im;
 d.innerHTML='<div class="l"><div class="th"'+bg+'>'+(src?'<img loading="lazy" src="'+src+'"'+fb+' alt="" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}else{this.remove()}">':(bg?"":(val?label[0]:"∗")))+"</div><b>"+label+"</b></div>"+(flt[k]===val?"<span>✓</span>":"");
-d.onclick=()=>{haptic();flt[k]=val;close();filters();load();preview()};o.append(d)};
+makeClickable(d);d.onclick=()=>{haptic();flt[k]=val;close();filters();load();preview()};o.append(d)};
 if(!t)add("Все","",null);list.filter(x=>x.n.toLowerCase().includes(t)).forEach(x=>add(x.n,x.n,x));
-if(!list.length)o.innerHTML='<div class="empty">Список появится после обновления каталога</div>'};
+if(!o.children.length&&t)o.innerHTML='<div class="empty">Ничего не найдено</div>';
+else if(!list.length)o.innerHTML='<div class="empty">Список появится после обновления каталога</div>'};
 $("sq").oninput=render;render()}
 function tabs(){$("tabs").innerHTML="";Object.keys(L).forEach(p=>{const b=document.createElement("button");const lock=me&&me.limits&&!me.premium&&(p==="90d"||p==="1y");b.textContent=(lock?"🔒 ":"")+L[p];b.className=p===per?"on":"";b.onclick=()=>{if(p===per)return;haptic();per=p;tabs();load()};$("tabs").append(b)})}
-async function load(){$("stats").innerHTML="";$("note").textContent="";$("pv").textContent="—";$("pc").textContent="";
-const cv=$("c");cv.style.display="none";let sk=document.querySelector(".sk");if(!sk){sk=document.createElement("div");sk.className="sk";cv.parentNode.insertBefore(sk,cv)}
-try{const fq=(flt.m?"&m="+encodeURIComponent(flt.m):"")+(flt.b?"&b="+encodeURIComponent(flt.b):"")+(flt.s?"&s="+encodeURIComponent(flt.s):"");const d=await api("/api/series?k="+encodeURIComponent(cur.k)+"&p="+per+fq);sk.remove();cv.style.display="block";last_d=d;rate=d.rate||rate;curs();
+let seriesRequest=0;
+async function load(){
+  const request=++seriesRequest;
+  cancelAnimationFrame(anim);
+  last_d=null;
+  pts=[];
+  fls=[];
+  $("sales").replaceChildren();
+  $("stats").innerHTML="";$("note").textContent="";$("pv").textContent="—";$("pc").textContent="";
+const cv=$("c");cv.style.display="none";let sk=cv.parentNode.querySelector(".sk");if(!sk){sk=document.createElement("div");sk.className="sk";cv.parentNode.insertBefore(sk,cv)}
+try{const fq=(flt.m?"&m="+encodeURIComponent(flt.m):"")+(flt.b?"&b="+encodeURIComponent(flt.b):"")+(flt.s?"&s="+encodeURIComponent(flt.s):"");const d=await api("/api/series?k="+encodeURIComponent(cur.k)+"&p="+per+fq);if(request!==seriesRequest)return;sk.remove();cv.style.display="block";last_d=d;rate=d.rate||rate;curs();
 pts=d.points.filter(x=>(x.med??x.lo)!=null);fls=(d.floors||[]).filter(x=>x.v>0);stats(d);if(d.limited)$("note").textContent="🔒 Для этого периода на тарифе Free показаны последние 30 дней. Полную историю коллекции можно открыть кнопкой «Всё время».";prog=0;cancelAnimationFrame(anim);const t0=performance.now();
-const step=t=>{prog=Math.min(1,(t-t0)/700);draw();if(prog<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
-catch(e){sk.remove();$("note").textContent="⚠️ Не удалось загрузить данные ("+e.message+"). Закройте и откройте приложение заново из бота."}}
+const step=t=>{prog=reducedMotion.matches?1:1-Math.pow(1-Math.min(1,(t-t0)/620),3);draw();if(prog<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
+catch(e){
+  if(request!==seriesRequest)return;
+  sk.remove();
+  $("note").textContent="Не удалось загрузить график.";
+  retryButton($("note"),"Повторить",load);
+}}
 function redraw(){if(last_d){stats(last_d);draw()}}
 function sales(d){const el=$("sales");el.innerHTML="";if(!d.recent?.length)return;el.innerHTML="<h4>Последние продажи</h4>";
 d.recent.forEach(r=>{const x=document.createElement("div");x.className="sale";x.innerHTML="<div>"+[r.model,r.backdrop,r.symbol].filter(Boolean).join(" · ")+"<small>"+new Date(r.at).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+"</small></div><b>"+money(r.price)+"</b>";el.append(x)})}
@@ -398,7 +538,7 @@ const base=v.length?v:fls.map(x=>val(x.v));const last=base[base.length-1],ch=bas
 const lo=Math.min(...(fls.length?fls.map(x=>val(x.v)):base)),hi=Math.max(...base);
 $("pv").textContent=money(last/(cur_==="STARS"&&rate?rate:1));$("pc").textContent=base.length>1?(ch>=0?"▲ +":"▼ ")+ch.toFixed(1)+"%":"";$("pc").className=ch>=0?"up":"down";
 $("stats").innerHTML="<div><small>Минимум за период</small><b>"+money(lo/(cur_==="STARS"&&rate?rate:1))+"</b></div><div><small>Максимум (медиана)</small><b>"+money(hi/(cur_==="STARS"&&rate?rate:1))+"</b></div><div><small>Продаж</small><b>"+n+"</b></div><div><small>Точек на графике</small><b>"+base.length+"</b></div>";
-$("note").textContent=(d.filtered?"С выбранными параметрами показаны продажи за последние "+d.days+" дн. (подробная история хранится 14 дней). ":"")+(lotsAt?"Число лотов обновлено "+new Date(lotsAt).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"})+"; «+» — лотов больше, чем удалось сосчитать. ":"")+(d.since_day?"История собирается с "+d.since_day+", поэтому длинные периоды пока короче.":"")}
+$("note").textContent=(d.filtered?"С выбранными параметрами показаны продажи за последние "+d.days+" дн. (подробная история хранится 14 дней). ":"")+(lotsAt?"Число лотов обновлено "+new Date(lotsAt).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+"; «+» — лотов больше, чем удалось сосчитать. ":"")+(d.since_day?"История собирается с "+d.since_day+", поэтому длинные периоды пока короче.":"")}
 function draw(){const c=$("c"),r=devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=W*r;c.height=H*r;const g=c.getContext("2d");g.scale(r,r);g.clearRect(0,0,W,H);
 const cs=getComputedStyle(document.body),acc=cs.getPropertyValue("--accent").trim()||"#5b8cff",fg=cs.color;g.font="11px system-ui";g.fillStyle=fg;
 const cd2=gm==="candle"&&pts.length>1&&pts.every(x=>x.o!=null&&x.c!=null&&x.h!=null&&x.l!=null);const all=[...pts.flatMap(x=>cd2?[{t:x.t,v:val(x.h)},{t:x.t,v:val(x.l)}]:[{t:x.t,v:val(x.med??x.lo)}]),...fls.map(x=>({t:x.t,v:val(x.v)}))];
@@ -426,7 +566,32 @@ $("c").addEventListener("touchend",()=>{hover=-1;draw()});$("c").addEventListene
 var me=null;
 api("/api/me").then(x=>{me=x;modeChips();if($("tabs").children.length)tabs();if(me.premium)document.querySelector(".plan").textContent="✓ Premium";}).catch(()=>{});
 $("q").oninput=list;sortChips();showTab(tab);
-api("/api/collections").then(d=>{cols=d.collections;rate=d.rate;lotsAt=d.lots_at;list()}).catch(e=>{$("list").innerHTML='<div class="empty"><big>🔒</big>Откройте приложение из бота в Telegram.<br><small>'+e.message+'</small></div>'});
+async function loadCollections(){
+  const results=$("list");
+  results.replaceChildren();
+  results.setAttribute("aria-busy","true");
+  $("q").disabled=$("sorts").disabled=true;
+  try{
+    const data=await api("/api/collections");
+    cols=data.collections;
+    rate=data.rate;
+    lotsAt=data.lots_at;
+    marketSummary();
+    results.classList.add("arrive");
+    list();
+    setTimeout(()=>results.classList.remove("arrive"),650);
+    $("q").disabled=$("sorts").disabled=false;
+  }catch(error){
+    const message=document.createElement("div");
+    message.className="empty";
+    message.textContent=/^(401|403)/.test(error.message)?"Откройте приложение из бота в Telegram.":"Не удалось загрузить коллекции.";
+    retryButton(message,"Повторить",loadCollections);
+    results.append(message);
+  }finally{
+    results.setAttribute("aria-busy","false");
+  }
+}
+loadCollections();
 ${NFT_JS}${BEST_JS}
 </script></body></html>`;
 

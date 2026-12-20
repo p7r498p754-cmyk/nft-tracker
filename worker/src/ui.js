@@ -7,14 +7,18 @@ export const theme = `
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{
-  background:var(--bg);color:var(--fg);max-width:680px;margin:auto;
+  background:radial-gradient(ellipse 500px 320px at 85% 0,#7162ef24,transparent) no-repeat var(--bg);
+  color:var(--fg);max-width:680px;margin:auto;
   padding:0 16px calc(30px + env(safe-area-inset-bottom));
   font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased
 }
 button,select,input{font-family:inherit}
 button,select,a{cursor:pointer;touch-action:manipulation}
-button:active{transform:scale(.97)}
+button,.brand a,select{transition:background-color .2s,color .2s,transform .15s}
+.brand svg{filter:drop-shadow(0 3px 9px #728aff66);animation:gemIntro .7s ease-out}
+@keyframes gemIntro{from{transform:translateY(-5px) rotate(-18deg) scale(.8);opacity:0}}
+button:active,.brand a:active{transform:scale(.97)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [hidden]{display:none!important}
 .brand{display:flex;align-items:center;gap:9px;padding:18px 0 22px;font-size:17px;font-weight:700;letter-spacing:-.55px}

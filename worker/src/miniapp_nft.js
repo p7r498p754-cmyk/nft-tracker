@@ -102,10 +102,10 @@ var all=pts.concat(dots||[]),snap=g.getImageData(0,0,cv.width,cv.height);var mov
 function nForm(g){var cur=(g&&g.buy&&g.buy.cur)||"GRAM",pr=(g&&g.buy&&g.buy.price)||"",dt=g&&g.buy&&g.buy.at?new Date(g.buy.at).toISOString().slice(0,10):"";
 return (g?"":'<label>Ссылка Telegram или название и номер</label><input id="fin" placeholder="t.me/nft/PlushPepe-727 или Plush Pepe 727" autocomplete="off">')+'<div class="nrow"><div><label>Цена покупки</label><input id="fpr" type="number" inputmode="decimal" min="0" step="any" placeholder="не обязательно" value="'+nEsc(pr)+'"></div><div><label>Валюта</label><select id="fcu">'+["GRAM","STARS","RUB","USD"].map(function(c){return '<option value="'+c+'"'+(c===cur?" selected":"")+">"+c+"</option>"}).join("")+'</select></div></div><label>Дата покупки</label><input id="fdt" type="date" value="'+dt+'"><div class="nerr" id="ferr"></div>'}
 function nAddSheet(){var sh=$("sheet");sh.innerHTML='<div class="sheet"><div class="nform"><h3>＋ Добавить NFT</h3>'+nForm(null)+'<button class="nadd" id="fok">Добавить</button><div class="nsrc">Бот проверит подарок на публичных страницах Telegram и Fragment. Добавление не подтверждает право собственности.</div></div></div>';
-var close=function(){sh.innerHTML=""};sh.firstChild.onclick=function(e){if(e.target===sh.firstChild)close()};
+var close=presentSheet();
 $("fok").onclick=function(){var b=$("fok");b.disabled=true;$("ferr").textContent="";nPost("/api/nft/add",{input:$("fin").value,price:$("fpr").value,cur:$("fcu").value,date:$("fdt").value}).then(function(r){close();if(r.note)alert(r.note);nOpen(r.gid)}).catch(function(e){b.disabled=false;$("ferr").textContent=e.message})}}
 function nEditSheet(g){var sh=$("sheet");sh.innerHTML='<div class="sheet"><div class="nform"><h3>✏️ '+nEsc(g.name)+" #"+g.number+"</h3>"+nForm(g)+'<button class="nadd" id="fok">Сохранить</button></div></div>';
-var close=function(){sh.innerHTML=""};sh.firstChild.onclick=function(e){if(e.target===sh.firstChild)close()};
+var close=presentSheet();
 $("fok").onclick=function(){nPost("/api/nft/edit",{gid:g.gid,price:$("fpr").value,cur:$("fcu").value,date:$("fdt").value}).then(function(){close();nOpen(g.gid)}).catch(function(e){$("ferr").textContent=e.message})}}
 
 /* ---------- one gift ---------- */
@@ -159,7 +159,7 @@ $("ndel").onclick=function(){if(confirm("Удалить этот подарок 
 nBindAlerts(g)}
 function nPlay(g){var el=$("nanim");if(nAnim){try{nAnim.destroy()}catch(e){}nAnim=null}if(!el)return;var base=g.media;
 var fb=function(){el.innerHTML='<img src="'+nEsc(base)+'.large.jpg" alt="" onerror="this.remove()">'};
-if(!window.lottie){fb();return}try{nAnim=lottie.loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path:base+".lottie.json"});nAnim.addEventListener("data_failed",fb)}catch(e){fb()}}
+if(reducedMotion.matches||!window.lottie){fb();return}try{nAnim=lottie.loadAnimation({container:el,renderer:"svg",loop:true,autoplay:true,path:base+".lottie.json"});nAnim.addEventListener("data_failed",fb)}catch(e){fb()}}
 
 /* ---------- alerts ---------- */
 function nAlertForm(g){var a=g.alerts||{};var t=a.target||{};
