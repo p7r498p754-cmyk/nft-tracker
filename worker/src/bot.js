@@ -1,3 +1,4 @@
+import { newsSettings } from "./news.js";
 // Telegram update handling: screens, commands, buttons and typed input. Open to everyone: each person gets their own filters and settings.
 import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, forUser, getUser, countUsers, setStatus, deleteUser, migrateLegacy } from "./db.js";
 import { premiumScreen, sendInvoice, onPreCheckout, onSuccessfulPayment, onRefundedPayment, historyScreen, refund, grant, revoke, subsSummary, paymentsList } from "./pay.js";
@@ -220,6 +221,7 @@ const PRIVACY = [
 const welcomeText = async (env) => WELCOME_FREE + ((await payOn(env)) ? WELCOME_PREMIUM_LINE : "");
 
 async function adminCommand(env, chat, arg, now) {
+  if (/^news(?: |$)/.test(arg)) return newsSettings(env, chat, arg.slice(4).trim());
   const sw = arg.match(/^(pay|limits)\s+(on|off|test)$/i);
   if (sw && sw[1].toLowerCase() === "limits" && sw[2].toLowerCase() === "off" && await payOn(env)) {
     await send(env, chat, "При открытых продажах лимиты FREE обязательны.");

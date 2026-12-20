@@ -1,3 +1,4 @@
+import { publishNews } from "./news.js";
 import { telegramMarketIngest } from "./telegram_market.js";
 import { handleUpdate } from "./bot.js";
 import { scan, scanFragment } from "./scan.js";
@@ -44,6 +45,8 @@ export default {
     if (!env.WEBHOOK_SECRET || request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
       return new Response("forbidden", { status: 403 });
     }
+    const url = new URL(request.url);
+    if (url.pathname === "/api/news") return publishNews(env, url.searchParams.get("id"));
     let update;
     try {
       update = await request.json();
