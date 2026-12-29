@@ -8,9 +8,9 @@ export const TARIFF_PAGE = `<!doctype html>
 ${theme}
 .pcard{max-width:570px;margin:auto}
 .phead{text-align:center;position:relative;isolation:isolate;padding:0 0 24px}
-.phead::before{content:"";position:absolute;inset:-54px -16px 0;z-index:-1;background:radial-gradient(ellipse 52% 58% at 50% 46%,#5256d05e,transparent)}
+.phead::before{content:"";position:absolute;inset:-54px -16px 0;z-index:-1;background:radial-gradient(ellipse 52% 58% at 50% 46%,#279ff047,transparent)}
 .gemStage{position:relative;pointer-events:none;user-select:none}
-.gemStage::after{content:"";position:absolute;width:112px;height:10px;bottom:3px;left:calc(50% - 56px);border-radius:50%;background:#777dff66;filter:blur(7px);animation:shadow 4.6s ease-in-out infinite}
+.gemStage::after{content:"";position:absolute;width:112px;height:10px;bottom:3px;left:calc(50% - 56px);border-radius:50%;background:#54c3ff55;filter:blur(7px);animation:shadow 4.6s ease-in-out infinite}
 .gem{width:min(100%,320px);height:202px;display:block;margin:auto;pointer-events:none;animation:levitate 4.6s ease-in-out infinite}
 @keyframes levitate{0%,100%{transform:translateY(4px)}50%{transform:translateY(-8px)}}
 @keyframes shadow{50%{transform:scaleX(.73);opacity:.42}}
@@ -33,7 +33,7 @@ summary{cursor:pointer;color:var(--accent);font-weight:550;padding:4px 0}
 .pr tbody th{font-weight:500}
 .pr tr:last-child td,.pr tbody tr:last-child th{border-bottom:0}
 .pr tbody td{color:var(--hint)}
-.pr tr .g,.pr thead th:last-child{font-weight:600;color:#c0caff;padding-right:0}
+.pr tr .g,.pr thead th:last-child{font-weight:600;color:#77ccff;padding-right:0}
 .pcheckout{text-align:center}
 .pp{font-size:15px;color:var(--hint);margin-bottom:14px}
 .pp b{font-size:24px;color:var(--fg)}

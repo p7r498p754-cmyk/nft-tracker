@@ -88,6 +88,8 @@ export async function computeDeals(env, now, { force = false, portals = new Port
 }
 
 export async function dealsScreen(env, now, force = false) {
+  if ((await kvJson(env,"cycle",{})).portalsReason)
+    return ["Portals на паузе. Выберите Telegram Market или Fragment в фильтрах.", [[{text:"Мои фильтры",callback_data:"m:filters"}]]];
   const res = await computeDeals(env, now, { force });
   const muted = await mutedSet(env);
   res.rows = res.rows.filter((r) => !muted.has(r.ev.name.toLowerCase())).slice(0, 8);

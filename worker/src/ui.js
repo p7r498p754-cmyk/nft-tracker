@@ -28,6 +28,25 @@ button:active,.brand a:active{transform:scale(.97)}
 h1,h2,h3{letter-spacing:-.035em;line-height:1.18}
 h1{font-size:clamp(27px,7vw,33px);margin:0 0 18px}
 .note{color:var(--hint);font-size:13px;margin-top:12px}
+:root{--accent:#77ccff;--on:#031e35;--card:#131d2b;--bg:#08111d;--inset:#1c2a3c;--hint:#a3b6ce;--line:#c5e1ff1a}
+body{background:radial-gradient(ellipse 500px 360px at 85% 0,#0067a733,transparent) no-repeat var(--bg)}
+.brand{padding:16px 2px}.brand svg{filter:hue-rotate(-28deg)}.brand .plan{color:#a7dfff;background:#5ab7ff15;border-color:#72c6ff32}
+
+:root{--surface:linear-gradient(147deg,#182a40,#101d2e 80%);--raised:linear-gradient(130deg,#204769,#132941);--action:linear-gradient(115deg,#89e3ff,#60bfff);--radius:20px}
+body{padding-top:var(--tg-content-safe-area-inset-top,0px)}
+body :is(.ptrade,.pcompare,.pcheckout,.nlock,.ncard,.nform,.ngraph,.bc,.nest,.nhero,.chart,.coin,.stats div,.sale,#converter,#list,.tmRule,#tmRows article,main form,main article){
+ background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 6px 20px #0000000c}
+body :is(.nsum,.cover,#market){background:var(--raised);border:1px solid #80d5ff33;border-radius:var(--radius)}
+body :is(.nadd,.buy,main form>button,#tmSave.fill,#tmTrack){background:var(--action);color:var(--on);border:0;border-radius:15px;min-height:48px;font-weight:700}
+body :is(.nsub,.bsub,.note,.tmSub,small){line-height:1.45}
+body :is(.hero h1,.bv h2,.nv h2,main h1,.pcard h1){letter-spacing:-.045em;font-weight:740}
+body :is(.brand .plan,.pr tr .g,.pr thead th:last-child,main strong){color:var(--accent)}
+body .brand{padding-bottom:15px}
+body .brand svg{filter:hue-rotate(-28deg) drop-shadow(0 3px 8px #46baff55)}
+body .brand .plan{border-color:#72c6ff32;background:#5ab7ff15}
+body .hero:has(h1[hidden]):has(#backTop[hidden]){margin:0}
+body :is(.av,.nimg,.bc .bh img){background:radial-gradient(ellipse,#68c7ff18,transparent 72%)}
+body :is(button,input,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }

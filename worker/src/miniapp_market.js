@@ -17,7 +17,7 @@ export const MARKET_HTML = `
     </svg>
     <h1>Telegram Market</h1>
     <button id="tmStatus" aria-label="Обновить лоты"><i></i><span>Загружаем…</span> ↻</button>
-    <button id="tmAdd" class="fill">＋ Отслеживать</button>
+    <button id="tmAdd" class="fill">＋ Создать фильтр</button>
   </div>
   <div id="tmNav"><button>Лоты</button><button>Каталог</button><button>Слежу <b></b></button></div>
   <div class="tools" id="tmTools"><label class="searchBox">
@@ -25,14 +25,12 @@ export const MARKET_HTML = `
     <input id="tmQ" type="search" aria-label="Поиск подарков" placeholder="Название или ссылка t.me/nft" autocomplete="off"></label>
     <button id="tmSort" aria-label="Фильтры лотов"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
   </div>
+  <div id="tmChips" hidden></div>
   <div id="tmNote"></div><div id="tmRows"><div class="sk"></div></div>
 </section>
 <dialog id="tmSheet" aria-labelledby="tmHeading"></dialog><div role="status" id="tmToast" hidden></div>`;
 
 export const MARKET_CSS = `
-:root{--accent:#77ccff;--on:#031e35;--card:#131d2b;--bg:#08111d;--inset:#1c2a3c;--hint:#a3b6ce;--line:#c5e1ff1a}
-body{background:radial-gradient(ellipse 500px 360px at 85% 0,#0067a733,transparent) no-repeat var(--bg)}
-.brand{padding:16px 2px}.brand svg{filter:hue-rotate(-28deg)}.brand .plan{color:#a7dfff;background:#5ab7ff15;border-color:#72c6ff32}
 #mode{bottom:max(8px,env(safe-area-inset-bottom));width:min(calc(100% - 16px),658px);padding:6px;border:1px solid #cae7ff22;border-radius:25px;background:#111e2ff2;box-shadow:0 10px 24px #020d1c88}
 #mode::before{top:6px;background:linear-gradient(160deg,#6bd3ff30,#418aff15);border-radius:19px}
 #mode .on{color:#88dbff}#mode button{font-size:clamp(10px,2.7vw,12px)}
@@ -59,6 +57,16 @@ body{background:radial-gradient(ellipse 500px 360px at 85% 0,#0067a733,transpare
 #tmNav b{color:var(--accent);font-size:12px}
 #tm #tmSort{position:relative;width:46px;background:var(--card);border:1px solid var(--line)}
 #tm #tmSort.on{background:#234e74}#tm #tmSort svg{stroke:var(--accent);top:11px;left:11px;width:22px}
+#tmChips,#tmPresets{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;padding:1px 0 10px}
+#tm #tmChips button,#tmSheet #tmPresets button{flex:none;padding:0 12px;border:1px solid #75ceff35;background:#133453;color:#a6e2ff;font-size:13px;border-radius:18px;min-height:36px}
+#tm #tmChips .save{background:var(--action);color:var(--on)}
+#tmSheet #tmPresets{padding:7px 0 0}
+#tmSheet #tmPresets .picked{background:var(--accent);color:var(--on)}
+#tmSheet .tmRule{background:var(--raised);border-radius:18px}
+#tmSheet #tmPreview{padding:10px 0;font-size:13px;color:#b1e6ff;overflow-wrap:anywhere}
+#tmSheet footer{box-shadow:0 -8px 12px var(--bg)}
+#tm .tmRow button{flex:1}
+#tm .tmRule .tmRow:last-child{border-top:1px solid var(--line);padding-top:10px}
 #tmNote,.tmSub,.tmEmpty{color:var(--hint);font-size:13px;overflow-wrap:anywhere}
 #tmNote{margin:0 1px 12px}.tmEmpty{grid-column:1/-1;text-align:center;padding:28px 12px;background:var(--card);border-radius:18px}
 #tm .tmEmpty button{display:block;color:var(--accent);padding:0 16px;margin:14px auto 0}
@@ -154,6 +162,21 @@ const marketUI = (()=>{
     data.lots=data.lots.filter(l=>age-l.at<1800000);
     data.fresh=data.fresh && age-data.last<1800000;
     const q=search.value.trim().toLowerCase(), ref=link(q);
+    const chips=$("tmChips");
+    const labels={min:"От ",max:"До ",name:"",fromNo:"С №",toNo:"По №",model:"",backdrop:"",symbol:""};
+    const active=Object.keys(labels).filter(k=>sort[k]);
+    chips.hidden=section!==0 || !active.length || !!ref;
+    chips.innerHTML=(sort.name?'<button class="save">＋ Следить</button>':'')+active.map(k=>'<button data-clear="'+k+'">'+labels[k]+esc(sort[k])+(["min","max"].includes(k)?" ★":"")+' ×</button>').join("");
+    chips.onclick=e=>{
+      const key=e.target.dataset.clear;
+      if(key){delete sort[key];render()}
+      else if(e.target.classList.contains("save")){
+        if(!data.advanced && (sort.model || sort.backdrop || sort.symbol)){
+          toast("Для отслеживания по характеристикам нужен PREMIUM.");return;
+        }
+        editor({...sort,market:"telegram"});
+      }
+    };
     const note=$("tmNote"); note.textContent="";
     $("tmNav").querySelector("b").textContent=data.filters.length;
     $("tmSort").classList.toggle("on",Object.values(sort).some(Boolean));
@@ -169,7 +192,7 @@ const marketUI = (()=>{
       note.textContent=!data.active?"Отправьте /start боту, чтобы включить отслеживание.":!data.notifications?"Уведомления приостановлены в боте.": "Фильтры синхронизированы с /watch · "+data.filters.length+" из "+data.limit;
       if(!data.filters.length)return empty("Здесь появятся ваши фильтры.","Выбрать подарок",()=>go(1));
       rows.innerHTML=data.filters.map((f,i)=>{
-        const state=f.locked?"Нужен PREMIUM":f.paused?"Пауза":f.market==="telegram"&&!data.connected?"Сборщик отключён":
+        const state=f.locked?"Нужен PREMIUM":f.paused?"Пауза":!data.portals && (!f.market || f.market==="portals" || f.discount)?"Portals на паузе":f.market==="telegram"&&!data.connected?"Сборщик отключён":
           data.muted.some(n=>n.toLowerCase()===f.name?.toLowerCase())?"Скрыто в боте":"";
         return '<article class="tmRule"'+delay(i)+'><div class="tmRow"><section>'+picture(f.name||"Все")+'</section><div><b>'+esc(f.name||"Любая коллекция")+'</b><div class="tmSub">'+esc(markets[f.market||"portals"])+(state?" · "+state:"")+'</div></div></div><p>'+esc(describe(f))+'</p><div class="tmRow"><button data-edit="'+i+'">Изменить</button><button class="'+(f.paused?"active":"")+'" data-pause="'+i+'">'+(f.paused?"Включить":"Пауза")+'</button><button class="del" data-delete="'+i+'">Удалить</button></div></article>';
       }).join("");return;
@@ -184,7 +207,7 @@ const marketUI = (()=>{
     const lots=data.lots.filter(l=>{
       const n=+l.slug.split("-")[1];
       return !(l.price < +sort.min || l.price > +sort.max || n < +sort.fromNo || n > +sort.toNo) &&
-        (!sort.name || sort.name===l.name) && [l.name,l.model,l.backdrop,l.symbol,l.slug,"#"+n].join(" ").toLowerCase().includes(q);
+        ["name","model","backdrop","symbol"].every(k=>!sort[k]||sort[k]===l[k]) && [l.name,l.model,l.backdrop,l.symbol,l.slug,"#"+n].join(" ").toLowerCase().includes(q);
     });
     lots.sort((a,b)=>sort.order==="high"?b.price-a.price:sort.order==="num"?+a.slug.split("-")[1]-b.slug.split("-")[1]:a.price-b.price);
     note.textContent="Подборка из "+new Set(data.lots.map(l=>l.name)).size+" коллекций · "+lots.length+" лотов";
@@ -257,7 +280,11 @@ const marketUI = (()=>{
   $("tmSort").onclick=()=>{
     if(!data)return;
     const names=[...new Set(data.lots.map(l=>l.name))];
-    panel("Фильтры лотов",'<label>Сортировка<select name="order">'+opts({"":"Сначала дешевле",high:"Сначала дороже",num:"По номеру"},sort.order)+'</select></label><label>Коллекция<select name="name">'+option("","Все")+names.map(n=>option(n,n,sort.name)).join("")+'</select></label><div class="tmSub">Цена в Stars</div>'+ranges(sort)+'<button id="tmReset" type="button">Сбросить</button>',"Показать лоты");
+    const traits=Object.entries({model:"Модель",backdrop:"Фон",symbol:"Узор"}).map(([k,label])=>{
+      const list=[...new Set(data.lots.map(l=>l[k]).filter(Boolean))].sort();
+      return '<label>'+label+'<select name="'+k+'">'+option("","Все")+list.map(v=>option(v,v,sort[k])).join("")+'</select></label>';
+    }).join("");
+    panel("Фильтры лотов",'<label>Сортировка<select name="order">'+opts({"":"Сначала дешевле",high:"Сначала дороже",num:"По номеру"},sort.order)+'</select></label><label>Коллекция<select name="name">'+option("","Все")+names.map(n=>option(n,n,sort.name)).join("")+'</select></label><div class="tmSub">Цена в Stars</div>'+ranges(sort)+traits+'<button id="tmReset" type="button">Сбросить</button>',"Показать лоты");
     $("tmReset").onclick=()=>{sort={};close();go(0)};
     sheet.onsubmit=e=>{
       e.preventDefault();const f=values(e.target);
@@ -270,9 +297,10 @@ const marketUI = (()=>{
   async function editor(f={}){
     if(!data || loading || busy){toast("Дождитесь загрузки маркета.");return}
     if(!f.name){if(f.id){toast("Фильтр на все коллекции можно изменить в /watch.");return}go(1);return}
-    const selected=f.market || (f.id || !data.connected?"portals":"telegram");
+    const selected=f.market || (f.id?"portals":data.connected?"telegram":data.portals?"portals":"fragment");
     const number=f.fromNo && f.fromNo===f.toNo?f.fromNo:"";
     const choices={...markets};if(!data.connected && selected!=="telegram")delete choices.telegram;
+    if(!data.portals && selected!=="portals")delete choices.portals;
     const advanced=data.advanced||!!(f.pattern||f.discount||f.model||f.backdrop||f.symbol);
     const version=panel(f.id?"Изменить фильтр":"Новый фильтр",
       '<div class="tmRule tmRow"><section>'+picture(f.name,number)+'</section><div><b>'+esc(f.name)+'</b><div class="tmSub">'+(number?"Подарок #"+number:"Вся коллекция")+'</div></div></div>'+
@@ -283,7 +311,7 @@ const marketUI = (()=>{
       '<div id="tmTraits" class="tmSub">Загружаем варианты…</div>'+
       '<label id="tmDiscount">Скидка к продажам Portals<select name="discount">'+option("","Любая")+[10,20,30,40,50,60].map(n=>option(n,"От "+n+"%",f.discount)).join("")+'</select></label></details>':
       '<p class="tmSub">Модель, фон, узор и тип номера доступны в PREMIUM.</p>')+
-      '<div class="tmSub" id="tmHint"></div>',f.id?"Сохранить":"Добавить в отслеживание");
+      '<div class="tmSub" id="tmHint"></div><div id="tmPreview"></div>' ,f.id?"Сохранить":"Добавить в отслеживание");
     const form=sheet.querySelector("form"), fields=form.elements;
     let exact=Boolean(number);
     function numberMode(){
@@ -296,17 +324,37 @@ const marketUI = (()=>{
       fields.toNo.placeholder="Любой";
       fields.fromNo.parentElement.style.gridColumn=exact?"1 / -1":"auto";
     }
-    $("tmNumber").onclick=()=>{exact=!exact;numberMode();fields.fromNo.focus()};
+    $("tmNumber").onclick=()=>{exact=!exact;numberMode();preview();fields.fromNo.focus()};
     numberMode();
     function unit(){
       const m=fields.market.value, isTg=m==="telegram";
       $("tmUnit").textContent="Цена в "+units[m]+(m==="any"?" · С ценой или скидкой поиск только на Portals и Fragment.":"");
       for(const k of ["min","max"])fields[k].inputMode=isTg?"numeric":"decimal";
-      if(advanced){$("tmDiscount").hidden=isTg;fields.discount.disabled=isTg}
+      if(advanced){$("tmDiscount").hidden=isTg||!data.portals&&!f.discount;fields.discount.disabled=$("tmDiscount").hidden}
       $("tmHint").textContent=!data.active?"Сначала отправьте /start боту.":isTg?"Сборщик проверяет новые лоты в Stars. Первая проверка коллекции проходит без уведомлений.":"Уведомления придут в чат с ботом.";
     }
-    fields.min.parentElement.parentElement.after($("tmNumber"));
-    unit();fields.market.onchange=()=>{fields.min.value=fields.max.value="";if(advanced)fields.discount.value="";unit()};
+    const prices=fields.min.parentElement.parentElement;
+    prices.after($("tmNumber"));
+    prices.insertAdjacentHTML("afterend",'<div id="tmPresets"></div>');
+    function preview(){
+      const v=values(form);
+      if(exact)v.toNo=v.fromNo;
+      $("tmPreview").textContent=describe(v);
+      for(const b of $("tmPresets").children)b.classList.toggle("picked",b.dataset.max===fields.max.value);
+    }
+    function presets(){
+      const stars=fields.market.value==="telegram";
+      $("tmPresets").innerHTML=(stars?[250,500,1000,2500]:[1,5,10,25]).map(n=>'<button type="button" data-max="'+n+'">До '+n+(stars?" ★":"")+'</button>').join("");
+      preview();
+    }
+    $("tmPresets").onclick=e=>{
+      if(!e.target.dataset.max)return;
+      fields.max.value=fields.max.value===e.target.dataset.max?"":e.target.dataset.max;
+      haptic();preview();
+    };
+    form.oninput=preview;
+    presets();
+    unit();fields.market.onchange=()=>{fields.min.value=fields.max.value="";if(advanced)fields.discount.value="";unit();presets()};
     sheet.onsubmit=e=>{
       e.preventDefault();
       const filter={name:f.name,...values(form)};
@@ -320,10 +368,10 @@ const marketUI = (()=>{
         return '<label>'+label+'<select name="'+k+'">'+option("","Без ограничений")+list.map(v=>option(v,v,f[k])).join("")+'</select></label>';
       }).join("");
     };
-    fill({});
+    fill({});preview();
     try{
       const traits=await api("/api/watch?traits="+encodeURIComponent(f.name));
-      if(version===session && !busy)fill(traits);
+      if(version===session && !busy){fill(traits);preview()}
     }catch{if(version===session)$("tmTraits").insertAdjacentHTML("beforeend","Не удалось загрузить варианты. Закройте фильтр и попробуйте снова.")}
   }
   rows.addEventListener("click",e=>{

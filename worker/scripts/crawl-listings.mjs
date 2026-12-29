@@ -18,7 +18,7 @@ export const countFragment = (html) => {
 async function portals(path) {
   for (let a = 0; a < 6; a++) {
     await sleep(PORTALS_GAP);
-    const r = await fetch(B + path, { headers: { accept: "application/json", authorization: "partners " + portalsKey } });
+    const r = await fetch(B + path, { redirect: "error", headers: { accept: "application/json", authorization: "partners " + portalsKey } });
     if (r.status === 429) { await sleep(10000 * (a + 1)); continue; }
     if (!r.ok) throw new Error(`${path.split("?")[0]}: HTTP ${r.status}`);
     return r.json();
@@ -71,14 +71,20 @@ if (process.argv[1]?.endsWith("crawl-listings.mjs")) {
   const info = await (await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`)).json();
   const base = String(info?.result?.url ?? "").replace(/\/$/, "");
   if (!/^https:\/\/[\w.-]+\.workers\.dev$/.test(base)) { console.log("::warning::адрес Worker не найден"); process.exit(0); }
-  const pv = await portals("/collections/preview");
+  let pv;
+  try { pv = await portals("/collections/preview"); }
+  catch (error) {
+    if (!/HTTP 403/.test(error.message)) throw error;
+    console.log("::warning::Portals недоступен. Пропускаем обновление счётчиков.");
+    process.exit(0);
+  }
   const collections = (pv.collections ?? []).filter((c) => c.id && c.short_name);
   console.log("коллекций:", collections.length);
   const samples = {}, combos = {};
   const [p, f] = await Promise.all([crawlPortals(collections, samples, combos).catch((e) => { console.log("::warning::Portals:", e.message); return {}; }), crawlFragment(collections)]);
   console.log("Portals:", Object.keys(p).length, "коллекций; Fragment:", Object.keys(f).length);
   const secret = createHash("sha256").update("ingest:" + token).digest("hex");
-  const res = await fetch(base + "/api/ingest", { method: "POST", headers: { "content-type": "application/json", "x-ingest-secret": secret }, body: JSON.stringify({ portals: p, fragment: f, samples, combos }) });
+  const res = await fetch(base + "/api/ingest", { redirect: "error", method: "POST", headers: { "content-type": "application/json", "x-ingest-secret": secret }, body: JSON.stringify({ portals: p, fragment: f, samples, combos }) });
   console.log("отправлено:", res.status, await res.text());
   if (!res.ok) process.exit(1);
 }

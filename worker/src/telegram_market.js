@@ -1,5 +1,5 @@
 import { activeUsers, ensureSchema, forUser, migrateLegacy, kvGet, kvSetJson, scanEnv } from "./db.js";
-import { filters, telegramFilter } from "./watch.js";
+import { filters, telegramFilter, learn } from "./watch.js";
 import { allowance, usableFilters } from "./plans.js";
 import { scanFragment } from "./scan.js";
 import { FEATURED, snapshotKey } from "./market_api.js";
@@ -37,7 +37,18 @@ export async function telegramMarketIngest(request, env, now = Date.now()) {
     const body = await request.text();
     if (body.length > 65536) return new Response("Batch too large", { status: 413 });
     rows = JSON.parse(body);
-    if (rows?.action === "collections") return targets(env, now, rows.featured);
+    if (rows?.action === "collections") {
+      // Keep the picker usable when the Portals catalog has never been populated.
+      if (Array.isArray(rows.catalog)) {
+        await ensureSchema(env);
+        const names = [...new Set(rows.catalog.filter(n=>typeof n==="string" && n.length<=80 && shortName(n)))].slice(0,500).sort();
+        if (names.length && await kvGet(env,"tg:catalog") !== JSON.stringify(names)) {
+          await learn(env,names.map(name=>({name})));
+          await kvSetJson(env,"tg:catalog",names);
+        }
+      }
+      return targets(env, now, rows.featured);
+    }
     if (rows?.action === "snapshot") {
       collection = rows.collection;
       if (typeof collection !== "string" || !shortName(collection) || collection.length > 80) throw new Error();
@@ -64,6 +75,7 @@ export async function telegramMarketIngest(request, env, now = Date.now()) {
   }
   if (collection && FEATURED.some(n=>shortName(n)===shortName(collection))) {
     await ensureSchema(env);
+    await learn(env, events);
     await kvSetJson(env,snapshotKey(collection),{at:now,lots:lots.sort((a,b)=>a.price-b.price).slice(0,12)});
   }
   if (!events.length && !collection) return Response.json({ listings:0, sent:0 });

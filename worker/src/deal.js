@@ -148,10 +148,10 @@ form,article{background:var(--card);border:1px solid var(--line);padding:16px}
 input,select{background:var(--bg);color:var(--fg);border:1px solid #ffffff25;min-height:46px}
 button{background:var(--accent);color:var(--on)}
 small,p{color:var(--hint)}
-.cover{background:linear-gradient(140deg,#343762,#1e243b)}
+.cover{background:linear-gradient(140deg,#204769,#132941)}
 section,details{border-color:var(--line)}
 .collection-list button{border-radius:14px;background:var(--inset)}
-strong{color:#d1d8ff;background:#9dacf518}
+strong{color:#92d7ff;background:#9dacf518}
 .collection-list .photo,.collection-preview .photo{background:transparent}
 .photo img{object-fit:contain}
 </style></head><body><p id="entry" role="status">Проверяем подписку…</p><main hidden>${brand}<h1>Оценка сделки</h1>

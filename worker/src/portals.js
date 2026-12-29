@@ -4,7 +4,10 @@ export const PAGE = 20;
 const MAX_OFFSET = 700;
 const KINDS = new Set(["listing", "price_update", "purchase", "buy"]);
 
+export const hasPortals = env => Boolean(env.PORTALS_API_KEY && env.PORTALS_API_KEY !== "disabled");
 export class PortalsError extends Error {}
+
+export class PlanUnavailable extends PortalsError {}
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,13 +73,14 @@ export function parseEvent(action) {
 
 export class Portals {
   constructor(env, { gap = Number(env.PORTALS_GAP ?? 1150) } = {}) {
-    this.key = env.PORTALS_API_KEY;
+    this.key = hasPortals(env) ? env.PORTALS_API_KEY : null;
     this.gap = gap;
     this.last = 0;
     this.truncated = false;
   }
 
   async get(endpoint, query = {}) {
+    if (!this.key) throw new PlanUnavailable("Portals отключён. Ключ API не задан.");
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(query)) for (const x of Array.isArray(v) ? v : [v]) qs.append(k, String(x));
     const url = `${BASE}${endpoint}${qs.size ? "?" + qs : ""}`;
@@ -86,7 +90,7 @@ export class Portals {
       this.last = Date.now();
       let res;
       try {
-        res = await fetch(url, { headers: { accept: "application/json", authorization: "partners " + this.key,
+        res = await fetch(url, { redirect: "error", headers: { accept: "application/json", authorization: "partners " + this.key,
                                             "user-agent": "NFTTracker-Worker/1 (read-only monitor)" } });
       } catch {
         if (attempt === 2) throw new PortalsError("Portals: сеть недоступна");
@@ -100,6 +104,7 @@ export class Portals {
       }
       if (res.status === 403) {
         const body = (await res.text().catch(() => "")).slice(0, 300).toLowerCase();
+        if (body.includes("partner_free_plan_conditions")) throw new PlanUnavailable("Portals недоступен. Проверьте условия бесплатного тарифа в Partner API.");
         if (body.includes("1010") || body.includes("cloudflare")) {
           throw new PortalsError("Portals: Cloudflare блокирует этот сервер (403/1010). Обход не используется; нужно разрешение от Portals");
         }

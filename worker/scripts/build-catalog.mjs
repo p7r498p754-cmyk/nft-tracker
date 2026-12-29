@@ -43,7 +43,7 @@ if (process.argv[1]?.endsWith("build-catalog.mjs")) {
   const get = async (path) => {
     for (let attempt = 1; ; attempt++) {
       await sleep(1300);
-      const res = await fetch(BASE + path, { headers: { accept: "application/json", authorization: "partners " + key } });
+      const res = await fetch(BASE + path, { redirect: "error", headers: { accept: "application/json", authorization: "partners " + key } });
       if (res.ok) return res.json();
       if (res.status !== 429 || attempt >= 8) throw new Error(`${path}: HTTP ${res.status}`);
       console.log(`${path}: лимит запросов, повтор ${attempt}/7 через ${attempt * 10} с`);

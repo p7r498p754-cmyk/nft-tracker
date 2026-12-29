@@ -1,6 +1,7 @@
 import { forUser, getUser, kvJson, kvGet } from "./db.js";
 import { options, filters, MAX_FILTERS, DISCOUNTS } from "./editor.js";
 import { allowance, usableFilters } from "./plans.js";
+import { hasPortals } from "./portals.js";
 import { shortName } from "./card.js";
 
 export const FEATURED = ["Plush Pepe", "Ginger Cookie", "Durov's Cap", "Pet Snake"];
@@ -58,6 +59,8 @@ export async function marketApi(env, uid, request, now) {
   if (!Number.isSafeInteger(uid) || uid < 1) return fail("Откройте приложение в Telegram.",401);
   const u = await getUser(env,uid);
   const e = forUser(env,uid,u?.data ?? "{}");
+  const cycle = await kvJson(env,"cycle",{});
+  const portals = hasPortals(env) && !cycle.portalsReason;
   const a = await allowance(e,now);
   const items = await filters(e);
   const names = await options(env,"nft");
@@ -73,7 +76,7 @@ export async function marketApi(env, uid, request, now) {
   const state = async (rows, saved) => {
     const ok = new Set(usableFilters(rows,a.limits));
     return {filters:rows.map(f=>({...f,locked:!ok.has(f)})), revision:await revision(saved),
-      connected:Boolean(env.TELEGRAM_MARKET_SECRET), advanced:a.limits.advancedFilters, limit:MAX_FILTERS,
+      portals, connected:Boolean(env.TELEGRAM_MARKET_SECRET), advanced:a.limits.advancedFilters, limit:MAX_FILTERS,
       active:u?.status === "active", notifications:await kvGet(e,"active","1")==="1" && Number(await kvGet(e,"pause_until","0"))<=now,
       muted:await kvJson(e,"muted",[])};
   };
@@ -108,6 +111,8 @@ export async function marketApi(env, uid, request, now) {
     if (!edit && items.length >= MAX_FILTERS) return fail("Достигнут лимит фильтров.");
     changed = await parseFilter(env,b.filter,names,edit ? items[i] : null);
     if (typeof changed === "string") return fail(changed);
+    if (!portals && !edit && (changed.market === "portals" || changed.discount))
+      return fail("Portals на паузе. Выберите Telegram Market или Fragment без скидки.");
     if (items.some((f,j)=>(!edit || j!==i) && fingerprint(f) === fingerprint(changed))) return fail("Такой фильтр уже есть.");
     if (edit) next[i]=changed;
     else next.push(changed);

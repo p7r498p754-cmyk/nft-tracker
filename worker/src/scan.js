@@ -5,7 +5,7 @@ import { kvGet, kvSet, kvJson, kvSetJson, ensureSchema, activeUsers, forUser, mi
 import { drain } from "./outbox.js";
 import { shortName } from "./card.js";
 import { recordFloors, recordSales } from "./history.js";
-import { Portals } from "./portals.js";
+import { Portals, PlanUnavailable, hasPortals } from "./portals.js";
 import { learn, run as runWatch, filters as loadFilters, sidOf, pausedUntil as watch_paused, telegramFilter } from "./watch.js";
 import { remember, salesByModel } from "./deals.js";
 import { flushNight, isQuiet } from "./prefs.js";
@@ -203,19 +203,32 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
   const meta = await kvJson(env, "cycle", {});
   const rep = { listings: 0, sent: 0, newSales: 0, error: null };
   try {
-    const sold = await portals.purchases(2);
+    let sold = [], listings = [];
+    const checkpoint = Number(await kvGet(env, "last_listing_at", "0"));
+    const since = Math.max(now - 45 * 60e3, checkpoint);
+    const hold = meta.portalsRetry > now && hasPortals(env);
+    try {
+      if (hold) throw new PlanUnavailable(meta.portalsReason);
+      sold = await portals.purchases(2);
+      listings = await portals.listings(LISTING_PAGES, since);
+      delete meta.portalsRetry;
+      delete meta.portalsReason;
+    } catch (error) {
+      if (!(error instanceof PlanUnavailable)) throw error;
+      // Keep other markets, currency updates and the outgoing queue independent of Portals.
+      meta.portalsReason = error.message;
+      if (!hold) meta.portalsRetry = hasPortals(env) ? now + 15 * 60e3 : 0;
+      rep.portalsPaused = true;
+    }
     await addSales(env, sold, now);
     rep.newSales = sold.length;
-    const checkpoint = Number(await kvGet(env, "last_listing_at", "0"));
-    const maxAge = 45 * 60e3;
-    const since = Math.max(now - maxAge, checkpoint);
-    const listings = await portals.listings(LISTING_PAGES, since);
+
     rep.listings = listings.length;
     await learn(env, [...listings, ...sold]);
-    await remember(env, listings, now);
+    if (!rep.portalsPaused) await remember(env, listings, now);
     await learnThumbs(env, listings);
     await refreshCollections(env, now);
-    await refreshFloors(env, portals, now);
+    if (!rep.portalsPaused) await refreshFloors(env, portals, now);
     await refreshCrypto(env, now);
     await recordSales(env, now).catch(() => {});
     const shared = sharedPortals(portals);
@@ -237,7 +250,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
         const paused = (await watch_paused(ue, now)) || (await isQuiet(ue, now));
         if (!(await watch_paused(ue, now))) await flushNight(ue, shared, now, u.uid).catch(() => {});
         if ((await kvGet(ue, "active", "1")) !== "1") continue;
-        if (!paused) {                                               // alerts and the summary never disturb quiet hours or a pause
+        if (!paused && !rep.portalsPaused) {                                               // alerts and the summary never disturb quiet hours or a pause
           await checkAlerts(ue, now, u.uid).catch(() => {});
           await maybeDigest(ue, shared, now, u.uid).catch(() => {});
         }
@@ -256,7 +269,7 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
     if (!portals.truncated && !failed && newest >= since) await kvSet(env, "last_listing_at", newest);
     await prune(env, now);
     await onMarket(env, { sold, listings }, now).catch(() => {});       // personal NFT alerts (PREMIUM): matches in memory, one kv read
-    await pfHourly(env, now).catch(() => {});
+    if (!rep.portalsPaused) await pfHourly(env, now).catch(() => {});
   } catch (e) {
     rep.error = e?.message ?? String(e);
   } finally {
@@ -269,7 +282,8 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
       await notice(env, "scan_error", `⚠️ Мониторинг недоступен уже ${meta.failures} проверок подряд: ${rep.error}`, now);
     }
   } else {
-    Object.assign(meta, { error: null, failures: 0, ok_at: now, listings: rep.listings, sent: rep.sent });
+    Object.assign(meta, { error: null, failures: 0, listings: rep.listings, sent: rep.sent });
+    if (!rep.portalsPaused) meta.ok_at = now;
   }
   await kvSetJson(env, "cycle", meta);
   return rep;

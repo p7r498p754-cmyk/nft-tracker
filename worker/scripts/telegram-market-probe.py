@@ -166,7 +166,8 @@ async def follow_filters(client, url, secret, once=False):
                 catalog = {key(gift.title): gift for gift in result.gifts
                            if isinstance(gift, types.StarGift) and gift.title}
                 refresh_at = loop.time() + 3600
-            targets = post(url, secret, {"action": "collections", "featured": True})
+            targets = post(url, secret, {"action": "collections", "featured": True,
+                                         "catalog": [gift.title for gift in catalog.values()]})
             featured = targets.get("featured", [])
             names = list(dict.fromkeys(targets["collections"] + featured))
             if once and names:

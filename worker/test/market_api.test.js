@@ -114,3 +114,60 @@ test("a new user and a new collection get independent baselines, including empty
   assert.equal((await collect(env,batch(other.name,4),NOW+9000)).sent,2);
   assert.equal((await collect(env,batch(other.name,4),NOW+10000)).sent,0);
 });
+
+test("Portals free-plan refusal pauses polling without suppressing Telegram or exposing stale floors",async()=>{
+  const {scan}=await import("../src/scan.js");
+  const env=setup();
+  const original=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async (url,init)=>{
+    if(!String(url).startsWith("https://portal-market.com/partners"))return original(url,init);
+    calls++;
+    assert.equal(init.redirect,"error");
+    return Response.json({code:"PARTNER_FREE_PLAN_CONDITIONS"},{status:403});
+  };
+  await kvSetJson(env,"floors",{map:{plushpepe:75}});
+  for(const time of [NOW,NOW+60000]){
+    const result=await scan(env,time);
+    assert.equal(result.portalsPaused,true);
+    assert.equal(result.error,null);
+  }
+  assert.equal(calls,1);
+  const state=await read(env);
+  assert.equal(state.portals,false);
+  const cols=await (await miniApp(request(env,OWNER,undefined,NOW,"/api/collections"),env,NOW)).json();
+  assert.equal(cols.collections.find(c=>c.name===name).floor,null);
+  const add=market=>write(env,OWNER,{action:"add",revision:state.revision,filter:{...base,market}});
+  assert.equal((await add("portals")).status,400);
+  assert.equal((await add("telegram")).status,200);
+  assert.deepEqual((await collect(env,{action:"collections"})).collections,[name]);
+  mockNetwork();
+  assert.equal((await scan(env,NOW+16*60e3)).error,null);
+  assert.equal((await read(env)).portals,true);
+});
+
+test("cold start without a Portals key learns Telegram collections and traits",async()=>{
+  const env=setup();
+  delete env.PORTALS_API_KEY;
+  env.CATALOG={collections:[]};
+  const {scan}=await import("../src/scan.js");
+  assert.equal((await scan(env,NOW)).portalsPaused,true);
+  await collect(env,{action:"collections",catalog:["Toy Bear",name]});
+  assert.ok((await read(env)).names.includes("Toy Bear"));
+  await collect(env,{action:"snapshot",collection:name,rows:[{slug:"PlushPepe-123",collection:name,stars:50,model:"Gold"}]});
+  const traits=await (await miniApp(request(env,OWNER,undefined,NOW,"/api/watch?traits=Plush%20Pepe"),env,NOW)).json();
+  assert.ok(traits.model.includes("Gold"));
+});
+
+test("Mini App pages restrict resource access and unauthenticated writes fail", async()=>{
+  const env=setup();
+  for(const path of ["/app","/tariff","/deal"]){
+    const res=await worker.fetch(new Request("https://example.org"+path),env);
+    assert.match(res.headers.get("content-security-policy"),/object-src 'none'/);
+    assert.equal(res.headers.get("referrer-policy"),"no-referrer");
+  }
+  for(const path of ["/api/watch","/api/nft/add","/api/nft/wipe"]){
+    const res=await worker.fetch(new Request("https://example.org"+path,{method:"POST",body:"{}"}),env);
+    assert.equal(res.status,401);
+  }
+});

@@ -53,7 +53,7 @@ async function health(env, now) {
   return {
     meta, fr, items, usesFragment, tm,
     telegram: !env.TELEGRAM_MARKET_SECRET ? "отключён" : tm?.error ? "⚠️" : !tm?.ok_at ? "⏳" : now - tm.ok_at < 30 * 60e3 ? "✅" : "⚠️",
-    portals: portalsOk ? "✅" : meta.ok_at ? "⚠️" : "⏳",
+    portals: meta.portalsReason ? "⏸" : portalsOk ? "✅" : meta.ok_at ? "⚠️" : "⏳",
     fragment: !usesFragment ? "💤" : fragmentOk ? "✅" : fr ? "⚠️" : "⏳",
   };
 }
@@ -101,6 +101,7 @@ async function statusScreen(env, now) {
   lines.push(`<b>Telegram Market</b> ${h.telegram}`);
   if (h.tm?.ok_at) lines.push(`Последняя партия · ${minutes(now - h.tm.ok_at)} мин назад · лотов ${h.tm.listings ?? 0}`);
   lines.push(`<b>Portals</b> ${h.portals}`);
+  if (h.meta.portalsReason) lines.push(esc(h.meta.portalsReason));
   if (h.meta.ok_at) lines.push(`Проверка ${minutes(now - h.meta.ok_at)} мин назад · объявлений ${h.meta.listings ?? 0} · отправлено ${h.meta.sent ?? 0}`);
   if (h.meta.error) lines.push(`⚠️ ${esc(h.meta.error)} (${h.meta.failures} подряд)`);
   lines.push("", `<b>Fragment</b> ${h.fragment}`);

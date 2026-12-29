@@ -99,7 +99,7 @@ export async function onSuccessfulPayment(env, uid, sp, now = Date.now()) {
   const charge = String(sp?.telegram_payment_charge_id ?? "");
   const amounts = (await payMode(env)) === "test" && await canBuy(env, uid) ? PAID_AMOUNTS : [PRICE_STARS];   // 1 Star is accepted only during the closed test
   if (!charge || sp?.currency !== "XTR" || !amounts.includes(Number(sp.total_amount)) || sp.invoice_payload !== payloadFor(uid)) {
-    console.log("payment rejected:", JSON.stringify({ uid, charge, amount: sp?.total_amount, payload: sp?.invoice_payload }));
+    console.log("payment rejected: invalid receipt");
     if (charge) await send(env, env.OWNER_CHAT_ID, `⚠️ Платёж не распознан (не активирован): пользователь ${uid}, ${sp?.total_amount} ${sp?.currency}, ID <code>${esc(charge)}</code>. Вернуть: <code>/admin refund ${esc(charge)}</code>`).catch(() => {});
     return { ok: false };
   }

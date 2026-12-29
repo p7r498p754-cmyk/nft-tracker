@@ -111,7 +111,9 @@ export async function miniApp(request, env, now = Date.now()) {
   const url = new URL(request.url);
   const tariff = url.pathname === "/tariff" || (url.pathname === "/app" && url.searchParams.get("tab") === "tariff");
   const page = tariff ? TARIFF_PAGE : url.pathname === "/deal" ? DEAL_PAGE : url.pathname === "/app" ? PAGE : null;
-  if (page) return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  if (page) return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy":"no-referrer", "x-content-type-options":"nosniff",
+    "permissions-policy":"camera=(), microphone=(), geolocation=()",
+    "content-security-policy":"base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' https://nft.fragment.com https://*.telegram.org; script-src 'unsafe-inline' https://telegram.org/js/telegram-web-app.js https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js" } });
   if (!url.pathname.startsWith("/api/")) return null;
   if (!(await validInitData(env, request.headers.get("x-init-data"), now))) return json({ error: "auth" }, 401);
   await ensureSchema(env);            // the history table may not exist yet if no scan has run on this deployment
@@ -174,7 +176,8 @@ async function api(url, env, now, uid = 0, request = null) {
     return json({ url: link });
   }
   if (url.pathname === "/api/collections") {
-    const floors = (await kvJson(env, "floors", null))?.map ?? {};
+    const paused = Boolean((await kvJson(env,"cycle",{})).portalsReason);
+    const floors = paused ? {} : (await kvJson(env, "floors", null))?.map ?? {};
     const thumbs = await kvJson(env, "thumbs", {});
     const rates = await kvJson(env, "rates", null);
     const listed = await kvJson(env, "listed", {});
@@ -188,9 +191,9 @@ async function api(url, env, now, uid = 0, request = null) {
       }
       for (const [k, v] of cur) if (prev.get(k) > 0) chg.set(k, Math.round(((v / prev.get(k) - 1) * 100) * 10) / 10);
     }
-    const rows = (catalogOf(env).collections ?? []).map((name) => { const k = shortName(name);
-      return { k, name, floor: floors[k] ?? null, lots: { portals: listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, chg: chg.get(k) ?? null }; });
-    return json({ collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), lots_at: listed.at ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
+    const rows = (await options(env,"nft")).map((name) => { const k = shortName(name);
+      return { k, name, floor: floors[k] ?? null, lots: { portals: paused ? null : listed.portals?.[k] ?? null, fragment: listed.fragment?.[k] ?? null }, img: thumbs[k] ?? `https://fragment.com/file/gifts/${k}/thumb.webp`, chg: chg.get(k) ?? null }; });
+    return json({ paused, collections: rows.sort((a, b) => a.name.localeCompare(b.name)), periods: Object.keys(PERIODS), lots_at: listed.at ?? null, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
   }
   if (url.pathname === "/api/best") {                  // PREMIUM only, checked here on the server
     const e = uid ? await personEnv(env, uid) : null;
@@ -222,14 +225,14 @@ async function api(url, env, now, uid = 0, request = null) {
   if (url.pathname === "/api/attrs") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
     const cat = catalogOf(env);
-    const name = (cat.collections ?? []).find((n) => shortName(n) === k);
+    const name = (await options(env,"nft")).find((n) => shortName(n) === k);
     if (!name) return json({ error: "not found" }, 404);
     let sm = {}; try { sm = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("samples:" + k).first())?.v ?? "{}"); } catch { /* no pictures yet */ }
     const opt = (kind, list) => list.map((n) => ({ n, num: sm[kind]?.[n] ?? null }));
     let combos = []; try { combos = JSON.parse((await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind("combos:" + k).first())?.v ?? "[]"); } catch { /* none */ }
     const colors = await backdropColors(env);
-    const bds = opt("backdrop", cat.backdropsBy?.[name] ?? cat.allBackdrops ?? []).map((o) => (colors[o.n] ? { ...o, c: colors[o.n] } : o));
-    return json({ name, combos, models: opt("model", cat.models?.[name] ?? []), backdrops: bds, symbols: opt("symbol", cat.symbols?.[name] ?? []) });
+    const bds = opt("backdrop", await options(env,"bd",name)).map((o) => (colors[o.n] ? { ...o, c: colors[o.n] } : o));
+    return json({ name, combos, models: opt("model", await options(env,"mdl",name)), backdrops: bds, symbols: opt("symbol", await options(env,"sym",name)) });
   }
   if (url.pathname === "/api/series") {
     const k = String(url.searchParams.get("k") ?? "").slice(0, 80);
@@ -240,7 +243,7 @@ async function api(url, env, now, uid = 0, request = null) {
     if (period !== "all" && PERIODS[period] > PLANS.free.historyDays && (e ? (await allowance(e, now)).enforced : await limitsOn(env))) { period = "30d"; limited = true; }
     const f = Object.fromEntries([["model", "m"], ["backdrop", "b"], ["symbol", "s"]].map(([key, q]) => [key, String(url.searchParams.get(q) ?? "").slice(0, 80)]));
     if (f.model || f.backdrop || f.symbol) {
-      const name = (catalogOf(env).collections ?? []).find((n) => shortName(n) === k);
+      const name = (await options(env,"nft")).find((n) => shortName(n) === k);
       if (!name) return json({ error: "not found" }, 404);
       const rates = await kvJson(env, "rates", null);
       return json({ ...(await seriesFiltered(env, name, period, now, f)), limited, rate: rates?.gram_rub > 0 && rates?.star_rub > 0 ? rates.gram_rub / rates.star_rub : null });
