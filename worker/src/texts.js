@@ -1,12 +1,12 @@
 // Final wording shown to people: bot description, purchase terms, payment support. Kept in one place so the owner can read and approve it.
 export const SUPPORT = "@nishjta";
 
-export const DESCRIPTION_FREE = "Бесплатный бот для коллекционеров подарков Telegram. Следит за Portals и Fragment и присылает карточку, когда появляется лот под ваш фильтр: коллекция, модель, фон, узор, цена, скидка к рынку. Ещё есть лучшие предложения, алерты на цену, курсы криптовалют и мини-приложение с графиками. Вопросы: " + SUPPORT;
-export const SHORT_FREE = "Уведомления о подарках Telegram: Portals и Fragment";
-export const DESCRIPTION_PREMIUM = "Бот для коллекционеров подарков Telegram: следит за Portals и Fragment и присылает карточку, когда появляется лот под ваш фильтр. FREE — 2 коллекции, 5 полных уведомлений в сутки, обновление раз в 5 часов. PREMIUM за 150 ⭐ на 30 дней — все коллекции без лимита, мгновенная доставка, расширенные фильтры, вся история цен и персональные ценовые алерты. Вопросы: " + SUPPORT;
+export const DESCRIPTION_FREE = "Бесплатный бот для коллекционеров подарков Telegram. Следит за Telegram Market, Portals и Fragment и присылает карточку, когда появляется лот под ваш фильтр: коллекция, модель, фон, узор, цена, скидка к рынку. Ещё есть лучшие предложения, алерты на цену, курсы криптовалют и мини-приложение с графиками. Вопросы: " + SUPPORT;
+export const SHORT_FREE = "Уведомления о подарках Telegram на трёх площадках";
+export const DESCRIPTION_PREMIUM = "Бот для коллекционеров подарков Telegram: следит за Telegram Market, Portals и Fragment и присылает карточку, когда появляется лот под ваш фильтр. FREE — 2 коллекции, 5 полных уведомлений в сутки, обновление раз в 5 часов. PREMIUM за 150 ⭐ на 30 дней — все коллекции без лимита, приоритетная доставка, расширенные фильтры, вся история цен и персональные ценовые алерты. Вопросы: " + SUPPORT;
 export const SHORT_PREMIUM = "Уведомления о подарках Telegram · FREE и PREMIUM";
 
-export const WELCOME_FREE = "👋 <b>Добро пожаловать!</b> Бот бесплатно следит за подарками Telegram на Portals и Fragment и пишет, когда появляется лот под ваш фильтр.\n\n" +
+export const WELCOME_FREE = "👋 <b>Добро пожаловать!</b> Бот бесплатно следит за подарками Telegram на Telegram Market, Portals и Fragment и пишет, когда появляется лот под ваш фильтр.\n\n" +
   "Самое быстрое начало: «⚡ Шаблоны» — готовые фильтры в одно касание. Или «🔥 Лучшие предложения» без всяких настроек.";
 export const WELCOME_PREMIUM_LINE = "\n\n💎 Тарифы: FREE бесплатно, PREMIUM — 150 ⭐ на 30 дней. Подробности: /premium";
 

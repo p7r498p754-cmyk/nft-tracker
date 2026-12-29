@@ -38,7 +38,7 @@ export default {
       const page = await miniApp(request, env).catch(() => new Response("error", { status: 500 }));
       if (page) return page;
     }
-    if (request.method === "POST" && new URL(request.url).pathname.startsWith("/api/nft/")) return (await miniApp(request, env).catch(() => new Response("error", { status: 500 }))) ?? new Response("not found", { status: 404 });   // Mini App writes (own signature check inside)
+    if (request.method === "POST" && (new URL(request.url).pathname.startsWith("/api/nft/") || new URL(request.url).pathname === "/api/watch")) return (await miniApp(request, env).catch(() => new Response("error", { status: 500 }))) ?? new Response("not found", { status: 404 });   // Mini App writes (own signature check inside)
     if (request.method === "POST" && new URL(request.url).pathname === "/api/telegram-market") return telegramMarketIngest(request, env);
     if (request.method === "POST" && new URL(request.url).pathname === "/api/ingest") return ingest(request, env);
     if (request.method !== "POST") return new Response("NFT Tracker worker is running");

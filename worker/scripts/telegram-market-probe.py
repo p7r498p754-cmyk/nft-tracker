@@ -3,6 +3,8 @@ import argparse
 import asyncio
 import json
 import os
+import re
+import time
 from telethon.sessions import StringSession
 from urllib.request import Request, urlopen
 from getpass import getpass
@@ -89,26 +91,59 @@ async def main():
             }, ensure_ascii=False, indent=2))
 
 
-async def publish_collection(client, gift, url, secret):
-    result = await client(functions.payments.GetResaleStarGiftsRequest(
-        gift_id=gift.id if isinstance(gift, types.StarGift) else gift.gift_id, offset="", limit=50, stars_only=True,
-    ))
-    rows = []
-    for item in result.gifts:
-        if not isinstance(item, types.StarGiftUnique):
-            continue
-        data = listing(item)
-        if not data["stars"]:
-            continue
-        data["stars"] = data["stars"][0]
-        for trait in item.attributes:
-            for cls, key in [(types.StarGiftAttributeModel, "model"),
-                             (types.StarGiftAttributeBackdrop, "backdrop"),
-                             (types.StarGiftAttributePattern, "symbol")]:
-                if isinstance(trait, cls):
-                    data[key] = trait.name
-        rows.append(data)
-    print(json.dumps(post(url, secret, rows)), flush=True)
+def key(name):
+    return re.sub("[^a-z0-9]", "", name.casefold())
+
+
+def pack(item, name, targeted=False):
+    if not isinstance(item, types.StarGiftUnique):
+        return None
+    data = listing(item)
+    if not data["stars"] or key(item.title) != key(name):
+        return None
+    row = dict(slug=item.slug, collection=name, stars=data["stars"][0], targeted=targeted)
+    for trait in item.attributes:
+        for cls, field in [(types.StarGiftAttributeModel, "model"),
+                           (types.StarGiftAttributeBackdrop, "backdrop"),
+                           (types.StarGiftAttributePattern, "symbol")]:
+            if isinstance(trait, cls):
+                row[field] = trait.name
+    return row
+
+
+async def publish_collection(client, gift, url, secret, name=None, exact=(), featured=False):
+    name = name or gift.title
+    gift_id = gift.id if isinstance(gift, types.StarGift) else gift.gift_id
+    rows = {}
+    # Recently changed listings drive alerts. A second page supplies the public low-price shelf.
+    for cheap in ([False, True] if featured else [False]):
+        result = await client(functions.payments.GetResaleStarGiftsRequest(
+            gift_id=gift_id, offset="", limit=12 if cheap else 50,
+            sort_by_price=cheap, stars_only=True,
+        ))
+        for item in result.gifts:
+            row = pack(item, name)
+            if row:
+                rows[item.num] = row
+    # Look up selected serials outside both pages. Rotate bounded work between cloud passes.
+    missing = [int(n) for n in exact if str(n).isdigit() and int(n) not in rows]
+    if missing:
+        start = (int(time.time() // 600) * 8) % len(missing)
+        for number in (missing[start:] + missing[:start])[:8]:
+            slug = re.sub("[^A-Za-z0-9]", "", gift.title) + "-" + str(number)
+            try:
+                response = await client(functions.payments.GetUniqueStarGiftRequest(slug=slug))
+            except errors.BadRequestError:
+                continue
+            item = response.gift
+            if (getattr(item, "gift_id", None) != gift_id or item.num != number
+                    or getattr(item, "resale_ton_only", False)):
+                continue
+            row = pack(item, name, targeted=True)
+            if row:
+                rows[number] = row
+    print(json.dumps(post(url, secret, {"action": "snapshot", "collection": name,
+                                       "rows": list(rows.values())})), flush=True)
 
 
 def post(url, secret, payload):
@@ -128,26 +163,27 @@ async def follow_filters(client, url, secret, once=False):
         try:
             if loop.time() >= refresh_at:
                 result = await client(functions.payments.GetStarGiftsRequest(hash=0))
-                catalog = {gift.title.casefold(): gift for gift in result.gifts
+                catalog = {key(gift.title): gift for gift in result.gifts
                            if isinstance(gift, types.StarGift) and gift.title}
                 refresh_at = loop.time() + 3600
-            names = post(url, secret, {"action": "collections"})["collections"]
-            if not names:
-                print("No active Telegram Market filters. Checking again in 90 seconds.", flush=True)
-                if once:
-                    return
-                await asyncio.sleep(90)
-                continue
+            targets = post(url, secret, {"action": "collections", "featured": True})
+            featured = targets.get("featured", [])
+            names = list(dict.fromkeys(targets["collections"] + featured))
+            if once and names:
+                # A large number of watches must not starve the end of the alphabet.
+                offset = (int(time.time() // 600) * 31) % len(names)
+                names = (names[offset:] + names[:offset])[:45]
             for name in names:
-                gift = catalog.get(name.casefold())
+                gift = catalog.get(key(name))
                 if gift:
-                    await publish_collection(client, gift, url, secret)
+                    await publish_collection(client, gift, url, secret, name,
+                                             targets.get("exact", {}).get(name, []), name in featured)
                     await asyncio.sleep(3 if once else max(3, 90 / len(names)))
                 else:
-                    print(f"Collection not found in Telegram catalog: {name}", flush=True)
+                    print("Collection not found in Telegram catalog", flush=True)
             if once:
                 return
-            if not any(name.casefold() in catalog for name in names):
+            if not any(key(name) in catalog for name in names):
                 await asyncio.sleep(90)
         except errors.FloodWaitError as error:
             if once:

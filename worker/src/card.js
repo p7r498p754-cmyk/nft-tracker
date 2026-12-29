@@ -65,7 +65,7 @@ export function cardText(ev, ctx = {}) {
     "🎯 <b>Подарок найден</b>",
     `${giftIcon(ctx.emoji, ev.name)} <b>${esc(ev.name)}</b>${ev.number ? ` #${esc(ev.number)}` : ""}`,
     ctx.premium ? `🏷 Цена объявления: ${money(ev.price)}` : money(ev.price),
-    ...(ctx.premium ? [estimateLine] : []),
+    ...(ctx.premium && ev.market !== "telegram" ? [estimateLine] : []),
     "",
     attr("🎨", "Фон", ev.backdrop, r.backdrop),
     attr("🧩", "Модель", ev.model, r.model),
@@ -123,6 +123,7 @@ export const cardKeyboard = (ev, template = DEFAULT_LINK) => [
 
 // Context shown on the card: exchange rates, collection floor and an estimate from recorded sales.
 export async function context(env, ev, now, salesRows = null) {
+  if (ev.market === "telegram") return { now, emoji: await emojiMap(env, now).catch(() => null) };
   const [rates, floors, crypto] = await Promise.all([kvJson(env, "rates", null), kvJson(env, "floors", null), kvJson(env, "crypto", null)]);
   const ctx = { rates, usd_rub: crypto?.usd_rub > 0 ? crypto.usd_rub : null, now, floor: floors?.map?.[shortName(ev.name)] ?? null, estimate: null, emoji: await emojiMap(env, now).catch(() => null) };
   try {

@@ -32,7 +32,7 @@ h1{font-size:clamp(27px,7vw,33px);margin:0 0 18px}
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
 `;
-export const brand = `<div class="brand"><a href="/app" aria-label="NFT Tracker, коллекции">
+export const brand = `<div class="brand"><a href="/app" aria-label="NFT Tracker, маркет">
 <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#dfe7ff" d="M1 12 9 4h14l8 8-15 17Z"/>
 <path fill="#94aaff" d="M1 12h30L16 29Z"/><path fill="#5d69e8" d="M9 12h14l-7 17Z"/>
 <path fill="#fff" d="m9 12 7-8 7 8Z"/><path fill="#808fff" d="M1 12 9 4v8Zm30 0-8-8v8Z"/></svg>

@@ -25,12 +25,19 @@ const needsAttrs = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discoun
 
 // Name, market and price only: decides whether fetching a lot's attributes is worth a request.
 export const telegramFilter = (f) => Boolean(f.name && !f.paused && !f.discount &&
-  (f.market === "telegram" || (f.market === "any" && !f.max)));
+  (f.market === "telegram" || (f.market === "any" && !f.max && !f.min)));
 
 export function matchesBasic(ev, f) {
   if (f.paused || !marketOk(ev, f)) return false;
   if (ev.market === "telegram" && !telegramFilter(f)) return false;
   if (f.name && norm(ev.name) !== norm(f.name)) return false;
+  if (f.min && ev.price < Number(f.min)) return false;
+  if (f.fromNo || f.toNo || f.pattern) {
+    const n = String(ev.number || "");
+    if (!/^[1-9]\d*$/.test(n) || +n < +f.fromNo || +n > +f.toNo) return false;
+    if (f.pattern === "mirror" && (n.length < 2 || n !== [...n].reverse().join(""))) return false;
+    if (f.pattern === "same" && !/^(\d)\1+$/.test(n)) return false;
+  }
   return !(f.max && ev.price > Number(f.max));
 }
 
@@ -137,7 +144,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
   for (const [sid, ev] of pending) {
     if (!verified.get(`${ev.id}|${ev.price}`)) continue;
     if (teaser) { await enqueue(env, chat, { text: teaserText(ev), keyboard: teaserKeyboard(), preview: nftUrl(ev) }, now, 0); await markSent(env, sid, now); sent++; continue; }
-    const sales = ev.model ? await salesOf(ev.name, ev.model) : [];       // the same rows the discount filter used: no second read
+    const sales = ev.market !== "telegram" && ev.model ? await salesOf(ev.name, ev.model) : [];       // the same rows the discount filter used: no second read
     const text = cardText(ev, { ...await context(env, ev, now, sales), premium: allow.premium });
     await enqueue(env, chat, { text, keyboard: cardKeyboard(ev, template), preview: nftUrl(ev) }, now, allow.premium ? 1 : 0);
     await markSent(env, sid, now);

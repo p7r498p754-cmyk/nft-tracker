@@ -276,10 +276,11 @@ export async function scan(env, now = Date.now(), portals = new Portals(env)) {
 }
 
 // Fragment: separate invocation (own CPU budget), every second minute, only if a filter can match it.
-export async function scanFragment(env, now = Date.now(), listFn = fragment.listings, market = "fragment") {
+export async function scanFragment(env, now = Date.now(), listFn = fragment.listings, market = "fragment", collection = null) {
   await ensureSchema(env);
   await migrateLegacy(env);
-  const users = (await activeUsers(env)).filter((u) => wanted(u.data, market)).slice(0, MAX_USERS_PER_CYCLE);
+  const users = (await activeUsers(env)).filter((u) => wanted(u.data, market) && (!collection ||
+    inspect(u, [], now).live.some(f => telegramFilter(f) && f.name.toLowerCase() === collection.toLowerCase()))).slice(0, MAX_USERS_PER_CYCLE);
   if (!users.length) { await drain(env, 25, now).catch(() => 0); return { skipped: `no ${market} filters` }; }
   const meta = await kvJson(env, market, {});
   const rep = { listings: 0, sent: 0, error: null };
@@ -299,6 +300,24 @@ export async function scanFragment(env, now = Date.now(), listFn = fragment.list
     for (const u of users) {
       const ue = forUser(senv, u.uid, u.data);
       if ((await kvGet(ue, "active", "1")) !== "1") continue;
+      if (market === "telegram") {
+        // Each person starts with an independent baseline for each watched collection.
+        const names = new Set((await loadFilters(ue)).filter(telegramFilter).map(f=>f.name.toLowerCase()));
+        const before = await kvJson(ue,"telegram_init",[]);
+        const ready = new Set(Array.isArray(before) ? before.filter(n=>names.has(n)) : []);
+        const relevant = events.filter(ev=>names.has(ev.name.toLowerCase()));
+        const live = relevant.filter(ev=>ready.has(ev.name.toLowerCase()));
+        for (const ev of relevant) if (!ready.has(ev.name.toLowerCase())) await markSent(ue,sidOf(ev),now);
+        for (const ev of relevant) ready.add(ev.name.toLowerCase());
+        if (collection && names.has(collection.toLowerCase())) ready.add(collection.toLowerCase());
+        if (JSON.stringify([...ready]) !== JSON.stringify(before)) await kvSetJson(ue,"telegram_init",[...ready]);
+        if (live.length) {
+          const out = await runWatch(ue, null, live, salesFor, now, u.uid);
+          rep.sent += out.sent;
+          if (out.error) rep.error = out.error;
+        }
+        continue;
+      }
       const first = (await kvGet(ue, market + "_init", "0")) !== "1";
       const out = await runWatch(ue, null, events, salesFor, now, u.uid, { silent: first });
       rep.sent += out.sent;

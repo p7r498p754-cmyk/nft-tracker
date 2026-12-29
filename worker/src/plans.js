@@ -43,7 +43,7 @@ export async function allowance(env, now = Date.now()) {
 }
 
 const norm = (s) => String(s ?? "").trim().toLowerCase();
-const advanced = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discount);
+const advanced = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discount || f.pattern);
 
 // Filters that count for this tariff: the first `collections` named collections, no "any collection" filter, no model/backdrop/pattern/discount.
 export function usableFilters(items, limits) {

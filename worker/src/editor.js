@@ -64,7 +64,7 @@ export async function add(env, text) {
   }
   items.push(item);
   await saveFilters(env, items);
-  return "✅ Фильтр сохранён: " + describe(item) + "\nНовые подходящие лоты придут в течение минуты." + (await limitNote(env, items, item));
+  return "✅ Фильтр сохранён: " + describe(item) + "\nУведомления придут после проверки маркета с учётом вашего тарифа." + (await limitNote(env, items, item));
 }
 
 export async function remove(env, id) {
@@ -76,7 +76,14 @@ export function describe(item) {
   for (const [f, label] of [["model", "модель"], ["backdrop", "фон"], ["symbol", "узор"]]) {
     if (item[f]) bits.push(`${label} ${esc(item[f])}`);
   }
+  if (item.min) bits.push(`от ${esc(item.min)}`);
   if (item.max) bits.push(`до ${esc(item.max)}`);
+  if (item.fromNo && item.fromNo === item.toNo) bits.push("#" + esc(item.fromNo));
+  else {
+    if (item.fromNo) bits.push("с №" + esc(item.fromNo));
+    if (item.toNo) bits.push("по №" + esc(item.toNo));
+  }
+  if (item.pattern) bits.push(item.pattern === "mirror" ? "зеркальный номер" : "одинаковые цифры");
   if (item.discount) bits.push(`скидка от ${Number(item.discount)}%`);
   if (item.market && item.market !== "portals") bits.push(esc(MARKETS[item.market] ?? item.market));
   return bits.join(" · ");
@@ -182,7 +189,7 @@ export async function onTemplate(env, data) {
   if (same) return listScreen(env, "Такой фильтр уже есть: " + describe(same));
   items.push({ id: rand(), ...fields });
   await saveFilters(env, items);
-  return listScreen(env, `✅ Фильтр добавлен: ${describe(fields)}\nНовые подходящие лоты придут в течение минуты.`);
+  return listScreen(env, `✅ Фильтр добавлен: ${describe(fields)}\nУведомления придут после проверки маркета с учётом вашего тарифа.`);
 }
 
 // --- list screen ----------------------------------------------------------------------------
@@ -223,6 +230,7 @@ export async function listScreen(env, notice = "") {
       { text: "🗑 Удалить", callback_data: "f:del:" + f.id },
     ],
   ]);
+  if (env.APP_URL) kb.unshift([{text:"🔎 Telegram Market · Изменить в приложении",web_app:{url:env.APP_URL+"/app?tab=watch"}}]);
   kb.push([{ text: "➕ Новый фильтр", callback_data: "wf:new" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
     [{ text: "🧪 Пример", callback_data: "watch:example" }, { text: "🔥 Лучшие предложения", callback_data: "m:deals" }]);
   kb.push([{ text: "🏠 Меню", callback_data: "m:home" }]);
@@ -246,14 +254,14 @@ export async function onFilterAction(env, data) {
   }
   if (action === "edit") {
     const { id: fid, paused, ...fields } = items[i];
-    await kvSetJson(env, "watch_draft", { ...fields, market: fields.market ?? "portals", editId: fid, editNo: i + 1 });
+    await kvSetJson(env, "watch_draft", { ...fields, market: fields.market ?? "portals", editId: fid, editNo: i + 1, original: JSON.stringify(items[i]) });
     return editor(env);
   }
   return listScreen(env);
 }
 
 // --- editor -----------------------------------------------------------------------------------
-export const draftOf = async (env) => ({ market: "portals", ...(await kvJson(env, "watch_draft", {})) });
+export const draftOf = async (env) => ({ market: env.TELEGRAM_MARKET_SECRET ? "telegram" : "portals", ...(await kvJson(env, "watch_draft", {})) });
 const saveDraft = (env, d) => kvSetJson(env, "watch_draft", d);
 const BACK = [{ text: "⬅️ Назад", callback_data: "wf:home" }];
 const mark = (on, text) => (on ? "✅ " : "") + text;
@@ -268,6 +276,7 @@ export async function editor(env, notice = "") {
     `🧩 Модель: ${v(d.model, "любая")}`,
     `🎨 Фон: ${v(d.backdrop, "любой")}`,
     `🔹 Узор: ${v(d.symbol, "любой")}`,
+    ...(d.fromNo || d.toNo || d.pattern || d.min ? [`Условия из приложения · ${describe({name:d.name,fromNo:d.fromNo,toNo:d.toNo,pattern:d.pattern,min:d.min})}`] : []),
     `💰 Цена: ${d.max ? `до <b>${esc(d.max)}</b>` : "<i>любая</i>"}`,
     `📉 Скидка: ${d.discount ? `от <b>${d.discount}%</b>` : "<i>не важна</i>"}`,
     `🏪 Маркет: <b>${esc(MARKETS[d.market] ?? "Portals")}</b>`,
@@ -326,8 +335,9 @@ async function picker(env, kind, page, values = null, query = "") {
 
 const priceScreen = (d) => {
   const kb = [];
-  for (let i = 0; i < PRICES.length; i += 3) {
-    kb.push(PRICES.slice(i, i + 3).map((p) => ({ text: mark(Number(d.max) === p, `до ${p}`), callback_data: `wf:p:${p}` })));
+  const prices = d.market === "telegram" ? [100,250,500,750,1000,1500,2500,5000,10000] : PRICES;
+  for (let i = 0; i < prices.length; i += 3) {
+    kb.push(prices.slice(i, i + 3).map((p) => ({ text: mark(Number(d.max) === p, `до ${p}`), callback_data: `wf:p:${p}` })));
   }
   kb.push([{ text: mark(!d.max, "Любая"), callback_data: "wf:p:0" }, { text: "✍️ Своя цена", callback_data: "wf:pcustom" }], BACK);
   return ["💰 Максимальная цена лота (Portals — GRAM, Fragment — TON, Telegram Маркет — Stars):", kb];
@@ -357,12 +367,13 @@ export async function onCallback(env, data) {
   if (data === "wf:price") return priceScreen(await draftOf(env));
   if (p.length === 3 && p[1] === "p" && /^\d+$/.test(p[2])) {
     const d = await draftOf(env);
-    if (PRICES.includes(Number(p[2]))) d.max = p[2]; else delete d.max;
+    if (PRICES.includes(Number(p[2])) || (d.market === "telegram" && Number(p[2]) > 0 && Number(p[2]) <= 1e7)) d.max = p[2]; else delete d.max;
     await saveDraft(env, d);
     return editor(env);
   }
   if (data === "wf:pcustom") {
     await kvSetJson(env, "await", { type: "price", at: Date.now() });
+    if ((await draftOf(env)).market === "telegram") return ["✍️ Напишите максимальную цену в Stars, например <code>500</code>.", [BACK]];
     return ["✍️ Напишите максимальную цену числом, например <code>12.5</code>.", [BACK]];
   }
   if (data === "wf:disc") {
@@ -386,20 +397,24 @@ export async function onCallback(env, data) {
   if (p.length === 3 && p[1] === "m" && MARKETS[p[2]]) {
     if (!AVAILABLE.has(p[2]) && !(p[2] === "telegram" && env.TELEGRAM_MARKET_SECRET)) return editor(env, `⏳ ${MARKETS[p[2]]} пока не подключён.`);
     const d = await draftOf(env);
-    if (p[2] === "telegram" || d.market === "telegram") { delete d.max; delete d.discount; }
+    if (p[2] !== d.market && (p[2] === "telegram" || d.market === "telegram")) { delete d.min; delete d.max; delete d.discount; }
     d.market = p[2];
     await saveDraft(env, d);
     return editor(env);
   }
   if (data === "wf:save") {
     const d = await draftOf(env);
+    if (d.market === "telegram" && (!d.name || d.discount || (d.max && !Number.isInteger(+d.max)))) return editor(env,"Выберите коллекцию и целую цену в Stars без скидки.");
+    if (+d.min > +d.max) return editor(env,"Максимальная цена меньше минимальной.");
     if (!["name", "model", "backdrop", "symbol", "discount", "max"].some((k) => d[k])) {
       return editor(env, "⚠️ Выберите хотя бы одно условие, иначе бот присылал бы каждый лот.");
     }
     const items = await filters(env);
     const fields = {};
-    for (const k of ["name", "model", "backdrop", "symbol", "discount", "max", "market"]) if (d[k]) fields[k] = d[k];
+    for (const k of ["name", "model", "backdrop", "symbol", "discount", "max", "market", "min", "fromNo", "toNo", "pattern"]) if (d[k]) fields[k] = d[k];
     const i = d.editId ? items.findIndex((f) => f.id === d.editId) : -1;
+    if (d.editId && i < 0) return listScreen(env, "Фильтр уже удалён.");
+    if (i >= 0 && d.original && JSON.stringify(items[i]) !== d.original) return listScreen(env, "Фильтр уже изменился. Откройте его заново.");
     if (i >= 0) {
       items[i] = { id: d.editId, ...fields, ...(items[i].paused ? { paused: true } : {}) };
     } else {
@@ -408,7 +423,7 @@ export async function onCallback(env, data) {
     }
     await saveFilters(env, items);
     await kvSet(env, "watch_draft", "{}");
-    return listScreen(env, `✅ ${i >= 0 ? "Изменения сохранены" : "Фильтр сохранён"}: ${describe(fields)}\nНовые подходящие лоты придут в течение минуты.`);
+    return listScreen(env, `✅ ${i >= 0 ? "Изменения сохранены" : "Фильтр сохранён"}: ${describe(fields)}\nУведомления придут после проверки маркета с учётом вашего тарифа.`);
   }
   return null;
 }

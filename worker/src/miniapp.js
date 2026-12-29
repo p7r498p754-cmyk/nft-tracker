@@ -1,3 +1,4 @@
+import { marketApi } from "./market_api.js";
 import { DEAL_PAGE, assess } from "./deal.js";
 // Telegram Mini App: price analytics per collection. Page at /app, data at /api/* (only for people opened from Telegram).
 import { kvJson, kvSetJson, ensureSchema } from "./db.js";
@@ -146,6 +147,7 @@ async function nftApi(url, env, now, uid, request) {
 }
 
 async function api(url, env, now, uid = 0, request = null) {
+  if (url.pathname === "/api/watch") return marketApi(env, uid, request, now);
   if (url.pathname === "/api/deal" || url.pathname === "/api/deal/options") {
     const user = await personEnv(env, uid);
     if (!user || !(await planOf(user, now)).premium) return json({ error: "Оценка доступна с PREMIUM. Подключить подписку можно в меню бота." }, 403);

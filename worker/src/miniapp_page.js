@@ -1,8 +1,9 @@
+import { MARKET_HTML, MARKET_CSS, MARKET_JS } from "./miniapp_market.js";
 import { theme, brand } from "./ui.js";
 import { NFT_CSS, NFT_JS } from "./miniapp_nft.js";
 import { BEST_CSS, BEST_JS } from "./miniapp_best.js";
 export const PAGE = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>NFT Tracker · Аналитика</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
+<title>NFT Tracker · Telegram Market и Аналитика</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
 <style>
 ${theme}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}@keyframes sh{to{background-position:-200% 0}}
@@ -154,6 +155,7 @@ body:has(#sheet[open]){overflow:hidden}
   .lots{white-space:normal}
   #mode button{font-size:9.5px}
 }
+${MARKET_CSS}
 </style></head><body>
 ${brand}
 <header class="hero">
@@ -161,7 +163,9 @@ ${brand}
   <h1 id="title">Коллекции</h1><span id="count" aria-live="polite" hidden></span>
 </header>
 <nav id="mode" aria-label="Разделы аналитики"></nav>
-<div id="home">
+${MARKET_HTML}
+<div id="fxTabs" hidden><button>Курсы</button><button>Конвертер</button></div>
+<div id="home" hidden>
   <section id="market" hidden aria-label="Динамика минимальных цен">
     <strong>Минимальные цены за день</strong>
     <div id="balance" aria-hidden="true"></div>
@@ -182,24 +186,24 @@ ${brand}
   </div>
   <div id="columns" hidden><span>Лоты по площадкам</span><span>Мин. цена · за день</span></div>
   <div class="list" id="list" aria-busy="true"></div></div>
-<section hidden id="converter"></section><div id="crypto" hidden></div><div id="nview" class="nv" hidden></div><div id="bview" class="bv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
+<section hidden id="converter"></section><div id="crypto" hidden></div><div id="nview" class="nv" hidden></div><div id="bview" class="bv" hidden></div><div id="cview" class="cv" hidden></div><div id="view" hidden><div class="head"><div id="bigav"></div><div class="nm"><b id="nm"></b><span id="fl"></span><div class="cur" id="cur"></div></div></div><div class="anim" id="anim"></div><div class="acap" id="acap"></div><div class="filt" id="filt"></div><button class="fill" id="tmTrack">＋ Отслеживать</button><div class="tabs" id="tabs"></div><div class="price"><b id="pv">—</b><span id="pc"></span></div>
 <div class="pers" id="gmode"></div><div class="chart"><canvas id="c"></canvas><div class="tip" id="tip"></div><div class="legend"><span><i style="background:var(--accent)"></i>Медиана продаж</span><span><i style="background:#ffb020"></i>Минимальная цена</span></div></div>
 <div class="stats" id="lotsbox"></div><div class="stats" id="stats"></div><div class="sales" id="sales"></div><div class="note" id="note"></div></div><dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
 <script>
 const reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)");
-const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("#0b0d15")}catch(e){}
+const tg=window.Telegram?.WebApp;try{tg?.ready();tg?.expand();tg?.setHeaderColor?.("#08111d")}catch(e){}
 const $=id=>document.getElementById(id);let flt={m:"",b:"",s:""},attrs=null,cols=[],cur=null,per="all",cur_="GRAM",rate=null,sortBy="name",lotsAt=null,hover=-1,last_d=null,pts=[],fls=[],prog=1,anim=0;
-let tab="cols";const FLAG={USD:"💵"};
+let tab=new URLSearchParams(location.search).get("tab")==="cols"?"cols":"tm";const FLAG={USD:"💵"};
 const sections=[
-  ["cols","Коллекции","M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"],
+  ["tm","Маркет","M3 9l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0 M5 12v9h14v-9 M10 21v-6h4v6"],
+  ["cols","Аналитика","M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"],
   ["crypto","Курсы","M3 4v16h18 M6 15l5-6 4 3 6-8 M16 4h5v5"],
-  ["converter","Конвертер","M3 8h17l-4-4 M21 16H4l4 4"],
-  ["best","Топ продаж","M3 20V11H9V20H3ZM9 20V4H15V20H9ZM15 20V14H21V20H15Z"],
+  ["best","Топ","M3 20V11H9V20H3ZM9 20V4H15V20H9ZM15 20V14H21V20H15Z"],
   ["nft","Мои NFT","M3 7v12a2 2 0 0 0 2 2h16V7H5a2 2 0 0 1 0-4h13v4 M21 12h-5a2 2 0 0 0 0 4h5"]
 ];
 function modeChips(){
   const nav=$("mode");
-  nav.style.setProperty("--offset",sections.findIndex(([key])=>key===tab)*100+"%");
+  nav.style.setProperty("--offset",sections.findIndex(([key])=>key===(tab==="converter"?"crypto":tab))*100+"%");
   nav.replaceChildren();
   for(const [key,label,path] of sections){
     const button=document.createElement("button");
@@ -209,7 +213,7 @@ function modeChips(){
       button.innerHTML+='<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>';
       button.setAttribute("aria-label",label+", Premium");
     }
-    if(key===tab){
+    if(key===tab || (key==="crypto" && tab==="converter")){
       button.className="on";
       button.setAttribute("aria-current","page");
     }
@@ -225,13 +229,21 @@ function modeChips(){
 function showTab(k){
   tab=k;
   modeChips();
-  $("title").textContent=sections.find(item=>item[0]===k)[1];
-  $("title").hidden=k==="nft"||k==="best";
+  $("title").textContent=k==="converter"?"Конвертер":k==="cols"?"Коллекции":sections.find(item=>item[0]===k)[1];
+  $("fxTabs").hidden=k!=="converter"&&k!=="crypto";
+  Array.from($("fxTabs").children).forEach((el,i)=>{
+    const dest=i?"converter":"crypto";
+    el.classList.toggle("on",dest===k);el.onclick=()=>showTab(dest);
+  });
+  $("title").hidden=k==="nft"||k==="best"||k==="tm";
   $("count").hidden=k!=="cols"||!cols.length;
   window.scrollTo(0,0);
-  for(const [id,key] of [["home","cols"],["converter","converter"],["crypto","crypto"],["nview","nft"],["bview","best"]]){
+  for(const [id,key] of [["tm","tm"],["home","cols"],["converter","converter"],["crypto","crypto"],["nview","nft"],["bview","best"]]){
     $(id).hidden=k!==key;
+    if(k===key&&!reducedMotion.matches)$(id).animate([{opacity:.25,transform:"translateY(7px)"},{opacity:1,transform:"none"}],{duration:270,easing:"ease-out"});
   }
+  if(k==="tm")marketUI.enter();
+  if(k==="cols"&&!collectionsStarted){collectionsStarted=true;loadCollections()}
   if(k==="nft")nftTab();
   if(k==="best")bestTab();
   if(k==="crypto")loadCrypto();
@@ -239,6 +251,7 @@ function showTab(k){
 }
 let listScroll=0;
 function detailHeader(open){
+  $("fxTabs").hidden=open||tab!=="crypto";
   $("mode").hidden=open;
   $("title").hidden=open;
   $("count").hidden=open||tab!=="cols";
@@ -563,7 +576,8 @@ const touch=e=>{const c=$("c"),b=c.getBoundingClientRect(),x=(e.touches?e.touche
 const t=pts[0].t+(x-8)/(b.width-16)*(pts[pts.length-1].t-pts[0].t);let bi=0;pts.forEach((p,i)=>{if(Math.abs(p.t-t)<Math.abs(pts[bi].t-t))bi=i});if(bi!==hover){hover=bi;draw()}};
 ["touchstart","touchmove","mousemove"].forEach(ev=>$("c").addEventListener(ev,touch,{passive:true}));
 $("c").addEventListener("touchend",()=>{hover=-1;draw()});$("c").addEventListener("mouseleave",()=>{hover=-1;draw()});
-var me=null;
+var me=null,collectionsStarted=false;
+${MARKET_JS}
 api("/api/me").then(x=>{me=x;modeChips();if($("tabs").children.length)tabs();if(me.premium)document.querySelector(".plan").textContent="✓ Premium";}).catch(()=>{});
 $("q").oninput=list;sortChips();showTab(tab);
 async function loadCollections(){
@@ -591,7 +605,6 @@ async function loadCollections(){
     results.setAttribute("aria-busy","false");
   }
 }
-loadCollections();
 ${NFT_JS}${BEST_JS}
 </script></body></html>`;
 

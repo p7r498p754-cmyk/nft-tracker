@@ -15,7 +15,7 @@ import { answerCallback, esc, reply, send } from "./telegram.js";
 
 export const COMMANDS = [
   ["start", "Главное меню"],
-  ["app", "📈 Аналитика цен (мини-приложение)"],
+  ["app", "Telegram Market, фильтры и аналитика"],
   ["deals", "Лучшие предложения со скидкой"],
   ["watch", "Мои фильтры"],
   ["templates", "Готовые шаблоны фильтров"],
@@ -45,12 +45,14 @@ const inMin = (ms) => { const m = Math.max(1, Math.ceil(ms / 60e3)); return m < 
 async function health(env, now) {
   const meta = await kvJson(env, "cycle", {});
   const fr = await kvJson(env, "fragment", null);
+  const tm = await kvJson(env, "telegram", null);
   const items = await watch.filters(env);
   const usesFragment = items.some((f) => !f.paused && ["fragment", "any"].includes(f.market || "portals"));
   const portalsOk = meta.ok_at && now - meta.ok_at < 5 * 60e3 && !meta.error;
   const fragmentOk = fr?.ok_at && now - fr.ok_at < 6 * 60e3 && !fr.error;
   return {
-    meta, fr, items, usesFragment,
+    meta, fr, items, usesFragment, tm,
+    telegram: !env.TELEGRAM_MARKET_SECRET ? "отключён" : tm?.error ? "⚠️" : !tm?.ok_at ? "⏳" : now - tm.ok_at < 30 * 60e3 ? "✅" : "⚠️",
     portals: portalsOk ? "✅" : meta.ok_at ? "⚠️" : "⏳",
     fragment: !usesFragment ? "💤" : fragmentOk ? "✅" : fr ? "⚠️" : "⏳",
   };
@@ -73,15 +75,16 @@ async function homeScreen(env, now, notice = "") {
     "",
     await notifyLine(env, now),
     `🎯 Фильтров: <b>${active}</b>${h.items.length > active ? ` (+${h.items.length - active} на паузе)` : ""}`,
-    `🏪 Portals ${h.portals} · Fragment ${h.fragment} · Telegram ⏳`,
-    h.meta.ok_at ? `🕒 Последняя проверка: ${minutes(now - h.meta.ok_at)} мин назад` : "🕒 Первая проверка ещё не прошла",
+    `🏪 Telegram Market ${h.telegram} · Portals ${h.portals} · Fragment ${h.fragment}`,
+    h.meta.ok_at ? `🕒 Последняя проверка: ${minutes(now - h.meta.ok_at)} мин назад · Portals` : "🕒 Первая проверка ещё не прошла",
   ];
   if (!h.items.length) lines.push("", "👉 Начните с «⚡ Шаблонов»: готовые фильтры в одно касание.");
   return [lines.join("\n"), [
+    ...(env.APP_URL ? [[{ text: "🔎 Telegram Market · Отслеживание", web_app: { url: env.APP_URL + "/app" } }]] : []),
     [{ text: "🔥 Лучшие предложения", callback_data: "m:deals" }],
     [{ text: "🎯 Мои фильтры", callback_data: "m:filters" }, { text: "⚡ Шаблоны", callback_data: "t:menu" }],
     [{ text: "🔔 Алерты на цену", callback_data: "pa:menu" }, { text: "🧪 Пример", callback_data: "watch:example" }],
-    [env.APP_URL ? { text: "📈 Аналитика цен", web_app: { url: `${env.APP_URL}/app` } } : { text: "📈 Аналитика цен", callback_data: "m:app" }],
+    [env.APP_URL ? { text: "📈 Аналитика цен", web_app: { url: `${env.APP_URL}/app?tab=cols` } } : { text: "📈 Аналитика цен", callback_data: "m:app" }],
     ...(env.APP_URL ? [[{ text: "⚖️ Оценка сделки", web_app: { url: env.APP_URL + "/deal" } }]] : []),
     [{ text: "📊 Статус", callback_data: "m:status" }, { text: "⚙️ Настройки", callback_data: "m:settings" }],
     [{ text: "❓ Помощь", callback_data: "m:help" }, ...(tariffShown ? [env.APP_URL ? { text: "💎 Тариф", web_app: { url: env.APP_URL + "/tariff" } } : { text: "💎 Тариф", callback_data: "p:menu" }] : [])],
@@ -95,6 +98,8 @@ async function statusScreen(env, now) {
   const floors = await kvJson(env, "floors", null);
   const rates = await kvJson(env, "rates", null);
   const lines = ["📊 <b>Состояние</b>", "", await notifyLine(env, now), ""];
+  lines.push(`<b>Telegram Market</b> ${h.telegram}`);
+  if (h.tm?.ok_at) lines.push(`Последняя партия · ${minutes(now - h.tm.ok_at)} мин назад · лотов ${h.tm.listings ?? 0}`);
   lines.push(`<b>Portals</b> ${h.portals}`);
   if (h.meta.ok_at) lines.push(`Проверка ${minutes(now - h.meta.ok_at)} мин назад · объявлений ${h.meta.listings ?? 0} · отправлено ${h.meta.sent ?? 0}`);
   if (h.meta.error) lines.push(`⚠️ ${esc(h.meta.error)} (${h.meta.failures} подряд)`);
@@ -136,7 +141,7 @@ const HELP = [
   "❓ <b>Как пользоваться</b>", "",
   "<b>1. Создайте фильтр.</b> Самое простое — «⚡ Шаблоны» (готовые фильтры в одно касание). Или «➕ Новый фильтр»: коллекция, модель, фон, узор, цена, скидка, маркет → «Сохранить».",
   "🔥 /deals — лучшие предложения со скидкой прямо сейчас, без всяких фильтров.",
-  "<b>2. Ждите уведомлений.</b> Бот проверяет Portals каждую минуту, Fragment — каждые 2 минуты. Подходящий новый лот приходит карточкой «🎯 Подарок найден»: подарок от самого Telegram (с анимацией) прикреплён к сообщению, ниже цена, характеристики и кнопка на сам лот.",
+  "<b>2. Ждите уведомлений.</b> Telegram Market проверяется по расписанию сборщика. Первая проверка коллекции проходит без уведомлений. Бот проверяет Portals каждую минуту, Fragment — каждые 2 минуты. Подходящий новый лот приходит карточкой «🎯 Подарок найден»: подарок от самого Telegram (с анимацией) прикреплён к сообщению, ниже цена, характеристики и кнопка на сам лот.",
   "<b>3. Управляйте.</b> В «🎯 Мои фильтры» фильтр можно изменить ✏️, приостановить ⏸ или удалить 🗑. Под каждой карточкой есть «⏸ Пауза 1 ч».", "",
   "<b>Что значит в карточке</b>",
   "• ≈⭐ — пересчёт по курсу, примерно.",
@@ -338,8 +343,8 @@ export async function handleUpdate(root, update, now = Date.now()) {
   }
   if (!known && command !== "/start" && command !== "/privacy") await send(env, chat, await welcomeText(env));
   if (command === "/app") {
-    await send(env, chat, "📈 <b>Аналитика цен</b>\nГрафики минимальной цены и продаж по любой коллекции: 24 часа, неделя, месяц, год и всё время. История копится с запуска бота.",
-      [[{ text: "📈 Открыть аналитику", web_app: { url: `${env.APP_URL}/app` } }]]);
+    await send(env, chat, "🔎 <b>Telegram Market</b> · Настройте отслеживание в каталоге или вставьте ссылку на подарок.\nГрафики минимальной цены и продаж по любой коллекции: 24 часа, неделя, месяц, год и всё время. История копится с запуска бота.",
+      [[{ text: "🔎 Открыть Telegram Market", web_app: { url: `${env.APP_URL}/app` } }]]);
     return;
   }
   if (command === "/premium" || command === "/plan") { await send(env, chat, ...(await premiumScreen(env, now))); return; }
@@ -518,8 +523,8 @@ async function handleCallback(env, chat, messageId, data, now) {
   }
   // Buttons under a card never edit the card itself: it stays in the chat.
   if (data === "m:app") {
-    await send(env, chat, "📈 <b>Аналитика цен</b>\nГрафики по любой коллекции: 24 часа, неделя, месяц, год и всё время.",
-      [[{ text: "📈 Открыть аналитику", web_app: { url: `${env.APP_URL}/app` } }]]);
+    await send(env, chat, "🔎 <b>Telegram Market</b> · Настройте отслеживание в каталоге или вставьте ссылку на подарок.\nГрафики по любой коллекции: 24 часа, неделя, месяц, год и всё время.",
+      [[{ text: "🔎 Открыть Telegram Market", web_app: { url: `${env.APP_URL}/app` } }]]);
     return;
   }
   if (data === "c:filters") {

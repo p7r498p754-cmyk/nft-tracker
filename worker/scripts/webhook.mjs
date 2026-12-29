@@ -35,7 +35,7 @@ await call("setWebhook", {
 await call("setMyCommands", { scope: { type: "all_private_chats" }, commands: PUBLIC_PREMIUM ? COMMANDS : COMMANDS.filter((c) => !["terms", "paysupport"].includes(c.command)) });
 await call("setMyDescription", { description: PUBLIC_PREMIUM ? DESCRIPTION_PREMIUM : DESCRIPTION_FREE });
 await call("setMyShortDescription", { short_description: PUBLIC_PREMIUM ? SHORT_PREMIUM : SHORT_FREE });
-await call("setChatMenuButton", { menu_button: { type: "web_app", text: "📈 Аналитика", web_app: { url: url.replace(/\/$/, "") + "/app" } } });
+await call("setChatMenuButton", { menu_button: { type: "web_app", text: "Маркет", web_app: { url: url.replace(/\/$/, "") + "/app" } } });
 const info = await call("getWebhookInfo", {});
 console.log("Webhook установлен. Ожидает обновлений:", info.pending_update_count, "Последняя ошибка:", info.last_error_message ?? "нет");
 
