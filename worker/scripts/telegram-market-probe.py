@@ -124,6 +124,7 @@ async def publish_collection(client, gift, url, secret, name=None, exact=(), fea
         for item in result.gifts:
             row = pack(item, name)
             if row:
+                row["floor_sample"] = cheap
                 rows[item.num] = row
     # Look up selected serials outside both pages. Rotate bounded work between cloud passes.
     missing = [int(n) for n in exact if str(n).isdigit() and int(n) not in rows]
@@ -178,7 +179,7 @@ async def follow_filters(client, url, secret, once=False):
                 gift = catalog.get(key(name))
                 if gift:
                     await publish_collection(client, gift, url, secret, name,
-                                             targets.get("exact", {}).get(name, []), name in featured)
+                                             targets.get("exact", {}).get(name, []), name in featured or name in targets.get("discounts", []))
                     await asyncio.sleep(3 if once else max(3, 90 / len(names)))
                 else:
                     print("Collection not found in Telegram catalog", flush=True)

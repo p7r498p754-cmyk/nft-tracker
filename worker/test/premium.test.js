@@ -174,7 +174,8 @@ test("the owner can test as a normal FREE person and then get lifetime PREMIUM b
   assert.equal((await owner()).lifetime, true);
 });
 
-test("price alerts and filters: locked on FREE (limits on), open on PREMIUM", async () => {
+test("price alerts and filters: locked on FREE (limits on), open on PREMIUM", async (t) => {
+  t.mock.method(Date, "now", () => NOW);
   const { env, net } = await ready(555);
   await kvSet(env, "limits", "1");
   await handleUpdate(env, message("/watch Toy Bear", 555), NOW);

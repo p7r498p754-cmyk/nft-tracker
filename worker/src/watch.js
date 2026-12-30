@@ -24,8 +24,8 @@ const marketOk = (ev, f) => (f.market || "portals") === "any" || (f.market || "p
 const needsAttrs = (f) => Boolean(f.model || f.backdrop || f.symbol || f.discount);
 
 // Name, market and price only: decides whether fetching a lot's attributes is worth a request.
-export const telegramFilter = (f) => Boolean(f.name && !f.paused && !f.discount &&
-  (f.market === "telegram" || (f.market === "any" && !f.max && !f.min)));
+export const telegramFilter = (f) => Boolean(f.name && !f.paused &&
+  (f.market === "telegram" || (f.market === "any" && !f.discount && !f.max && !f.min)));
 
 export function matchesBasic(ev, f) {
   if (f.paused || !marketOk(ev, f)) return false;
@@ -45,6 +45,11 @@ export function matches(ev, f, sales, now, margin = 10) {
   if (!matchesBasic(ev, f)) return false;
   for (const field of ["model", "backdrop", "symbol"]) {
     if (f[field] && norm(ev[field]) !== norm(f[field])) return false;
+  }
+  if (ev.market === "telegram" && f.discount) {
+    const pct = Number(f.discount);
+    return Number.isInteger(pct) && pct >= 1 && pct <= 99 && Number.isSafeInteger(ev.otherFloor)
+      && ev.otherFloor > 0 && ev.price * 100 <= ev.otherFloor * (100 - pct);
   }
   // The discount is measured against recent Portals sales (Portals and Fragment price in the same coin).
   if (f.discount && !(sales && evaluate(ev, sales, Number(f.discount), now, margin))) return false;
@@ -87,7 +92,7 @@ export async function run(env, portals, listings, salesFor, now, chat, { maxAgeM
       budget--;
       await enrich(ev);
     }
-    const sales = basic.some((f) => f.discount) && ev.model ? await salesOf(ev.name, ev.model) : null;   // no model → no estimate
+    const sales = ev.market !== "telegram" && basic.some((f) => f.discount) && ev.model ? await salesOf(ev.name, ev.model) : null;   // no model → no estimate
     if (items.some((f) => matches(ev, f, sales, now))) found.set(sid, ev);
   }
   let pending = [...found].slice(0, MAX_PER_CYCLE);

@@ -72,6 +72,10 @@ export function cardText(ev, ctx = {}) {
     attr("🔹", "Узор", ev.symbol, r.symbol),
   ];
   const extra = [];
+  if (ev.market === "telegram" && ev.otherFloor > ev.price) {
+    const pct = Math.floor((ev.otherFloor - ev.price) * 1000 / ev.otherFloor) / 10;
+    extra.push(`📉 На <b>${String(pct).replace(".", ",")}%</b> ниже других лотов · следующий от ${price(ev.otherFloor)} ⭐`);
+  }
   if (ev.market !== "telegram" && ctx.floor > 0) extra.push(`📊 Мин. цена коллекции: ${price(ctx.floor)} ${unit} (${diff(ev.price, ctx.floor)})`);
   if (ev.market !== "telegram" && !ctx.premium && ctx.estimate?.value > 0) extra.push(`💡 Оценка по ${ctx.estimate.sales} продажам: ${price(ctx.estimate.value)} ${unit} (${diff(ev.price, ctx.estimate.value)})`);
   if (extra.length) lines.push("", ...extra);

@@ -203,7 +203,8 @@ test("backup covers the portfolio tables; the scan stays cheap when nobody has a
   await kvSet(env, "x", "1"); await rebuildWatch(env);
 });
 
-test("the Worker entry point routes Mini App POSTs (not only GETs) and still refuses unsigned ones", async () => {
+test("the Worker entry point routes Mini App POSTs (not only GETs) and still refuses unsigned ones", async (t) => {
+  t.mock.method(Date, "now", () => NOW);
   const worker = (await import("../src/index.js")).default;
   const { env } = await ready();
   await makePremium(env, 556);

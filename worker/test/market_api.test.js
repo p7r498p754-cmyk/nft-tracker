@@ -61,9 +61,9 @@ test("watch endpoint enforces signed user identity, ownership, FREE limits and v
   assert.equal(unsigned.status,401);
   const {revision}=await read(env,888);
   const add=filter=>write(env,888,{uid:OWNER,action:"add",revision,filter});
-  for(const filter of [{...base,name:"??"},{...base,min:501},{...base,toNo:726},{...base,max:200.1},{...base,discount:20},{...base,model:"??"}])
+  for(const filter of [{...base,name:"??"},{...base,min:501},{...base,toNo:726},{...base,max:200.1},{...base,discount:100},{...base,model:"??"}])
     assert.equal((await add(filter)).status,400);
-  for(const filter of [{...base,model:"Gold"},{...base,pattern:"same"}])assert.equal((await add(filter)).status,403);
+  for(const filter of [{...base,discount:20},{...base,model:"Gold"},{...base,pattern:"same"}])assert.equal((await add(filter)).status,403);
   const saved=await (await add(base)).json();
   assert.equal(saved.filters.length,1);
   assert.deepEqual(await filters(env),[]);
@@ -170,4 +170,46 @@ test("Mini App pages restrict resource access and unauthenticated writes fail", 
     const res=await worker.fetch(new Request("https://example.org"+path,{method:"POST",body:"{}"}),env);
     assert.equal(res.status,401);
   }
+});
+
+test("Telegram discount works without Portals, ignores stale, targeted and recent-only prices",async()=>{
+  const env=setup();
+  delete env.PORTALS_API_KEY;
+  const net=mockNetwork();
+  const collection="Pet Snake";
+  const revision=(await read(env)).revision;
+  const add=discount=>write(env,OWNER,{action:"add",revision,filter:{market:"telegram",name:collection,discount}});
+  for(const d of [0,100,-1,1.5,true,"invalid"])assert.equal((await add(d)).status,400);
+  assert.equal((await add("20")).status,200);
+  assert.deepEqual((await collect(env,{action:"collections"})).discounts,[collection]);
+  const lot=(id,stars)=>({collection,slug:"PetSnake-"+id,stars,floor_sample:true});
+  let t=NOW;
+  const send=async(...rows)=>(await collect(env,{action:"snapshot",collection,rows},t+=60000)).sent;
+  assert.equal(await send(lot(1,500),lot(2,700)),0);
+  assert.equal(await send(lot(3,401),lot(1,500)),0);
+  assert.equal(await send(lot(4,100)),0);
+  assert.equal(await send(lot(5,300),lot(6,300)),0);
+  assert.equal(await send(lot(7,300),{...lot(8,900),floor_sample:false}),0);
+  assert.equal(await send(lot(9,300),{...lot(10,900),targeted:true}),0);
+  assert.equal(await send(lot(1,500),lot(11,400)),1);
+  assert.equal(await send(lot(1,500),lot(11,400)),0);
+  const card=net.sent().at(-1).payload.text;
+  assert.match(card,/20%/);assert.match(card,/500 ⭐/);assert.match(card,/400 ⭐/);
+  assert.doesNotMatch(card,/Portals|GRAM/);
+});
+
+test("chat editor saves a custom Stars discount, keeps other markets separate",async()=>{
+  const {onText,telegramFilter}=await import("../src/watch.js");
+  const env=setup();
+  await kvSetJson(env,"watch_draft",{market:"telegram",name:"Pet Snake"});
+  assert.match((await onCallback(env,"wf:disc"))[0],/процент/);
+  await onCallback(env,"wf:percent");
+  await onText(env,"17%",Date.now());
+  await onCallback(env,"wf:save");
+  const [f]=await filters(env);
+  assert.equal(f.discount,17);
+  assert.ok(telegramFilter(f));
+  assert.ok(!telegramFilter({...f,market:"any"}));
+  assert.ok(matches({market:"telegram",name:f.name,price:83,otherFloor:100},f));
+  assert.ok(!matches({market:"telegram",name:f.name,price:84,otherFloor:100},f));
 });

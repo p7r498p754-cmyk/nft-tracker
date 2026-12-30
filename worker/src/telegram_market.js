@@ -8,7 +8,7 @@ import { shortName } from "./card.js";
 async function targets(env, now, featured) {
   await ensureSchema(env);
   await migrateLegacy(env);
-  const collections = new Set(), exact = new Map(), shared = scanEnv(env);
+  const collections = new Set(), discounts = new Set(), exact = new Map(), shared = scanEnv(env);
   for (const user of await activeUsers(env)) {
     const e = forUser(shared, user.uid, user.data);
     if (await kvGet(e,"active","1") !== "1") continue;
@@ -17,13 +17,14 @@ async function targets(env, now, featured) {
     for (const f of usableFilters(items,(await allowance(e,now)).limits)) {
       if (!telegramFilter(f)) continue;
       collections.add(f.name);
+      if (f.discount) discounts.add(f.name);
       if (f.fromNo && f.fromNo === f.toNo) {
         if (!exact.has(f.name)) exact.set(f.name,new Set());
         exact.get(f.name).add(f.fromNo);
       }
     }
   }
-  return Response.json({collections:[...collections].sort(), ...(featured ? {featured:FEATURED} : {}), ...(exact.size ?
+  return Response.json({collections:[...collections].sort(), ...(discounts.size ? {discounts:[...discounts]} : {}), ...(featured ? {featured:FEATURED} : {}), ...(exact.size ?
     {exact:Object.fromEntries([...exact].map(([name,set])=>[name,[...set]]))} : {})});
 }
 
@@ -58,7 +59,7 @@ export async function telegramMarketIngest(request, env, now = Date.now()) {
   } catch {
     return new Response("Invalid batch", { status: 400 });
   }
-  const events = [], lots = [], seen = new Set();
+  const events = [], floor = [], lots = [], seen = new Set();
   for (const row of rows) {
     if (!row || typeof row.slug !== "string" || !/^[a-z0-9]{1,80}-[1-9][0-9]{0,8}$/i.test(row.slug) ||
         typeof row.collection !== "string" || !row.collection.trim() || row.collection.length > 80 ||
@@ -71,8 +72,12 @@ export async function telegramMarketIngest(request, env, now = Date.now()) {
       model:attr("model"), backdrop:attr("backdrop"), symbol:attr("symbol"), enriched:true,
       link:"https://t.me/nft/" + row.slug };
     events.push(ev);
+    if (collection && row.floor_sample === true && !row.targeted && shortName(collection) === ev.id.split("-")[0]) floor.push(ev);
     if (!row.targeted) lots.push({slug:row.slug, name:ev.name, price:ev.price, model:ev.model, backdrop:ev.backdrop, symbol:ev.symbol});
   }
+  // Only the price-sorted Stars page can establish the floor. Never mix in recent or targeted results.
+  floor.sort((a,b)=>a.price-b.price);
+  if (floor.length >= 2 && floor[0].price < floor[1].price) floor[0].otherFloor = floor[1].price;
   if (collection && FEATURED.some(n=>shortName(n)===shortName(collection))) {
     await ensureSchema(env);
     await learn(env, events);

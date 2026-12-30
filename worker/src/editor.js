@@ -281,6 +281,7 @@ export async function editor(env, notice = "") {
     `📉 Скидка: ${d.discount ? `от <b>${d.discount}%</b>` : "<i>не важна</i>"}`,
     `🏪 Маркет: <b>${esc(MARKETS[d.market] ?? "Portals")}</b>`,
     "",
+    d.market === "telegram" ? "<i>Цена в Stars. Скидка считается от самого дешёвого другого лота этой коллекции в Telegram Market.</i>" :
     "<i>Скидка — к медиане недавних продаж такой же модели на Portals. Цена — в валюте маркета: Portals GRAM, Fragment TON, Telegram Stars. В «Все маркеты» Telegram Маркет ищет по выбранной коллекции без лимита цены и скидки. Для лимита в Stars выберите Telegram Маркет отдельно.</i>",
   ].filter((l, i) => i || l);
   const kb = [
@@ -378,10 +379,18 @@ export async function onCallback(env, data) {
   }
   if (data === "wf:disc") {
     const d = await draftOf(env);
-    if (d.market === "telegram") return editor(env, "Для Telegram Маркета задайте максимальную цену в Stars.");
+
     const kb = [[{ text: mark(!d.discount, "Не важна"), callback_data: "wf:d:0" }],
       ...[0, 3].map((i) => DISCOUNTS.slice(i, i + 3).map((v) => ({ text: mark(d.discount === v, `от ${v}%`), callback_data: `wf:d:${v}` }))), BACK];
+    if (d.market === "telegram") {
+      kb.splice(-1,0,[{text:"✍️ Свой процент",callback_data:"wf:percent"}]);
+      return ["📉 На сколько процентов дешевле остальных лотов коллекции? Если следующий стоит 500 ⭐, при 20% подойдут цены до 400 ⭐ включительно.", kb];
+    }
     return ["📉 Минимальная скидка к рыночной оценке (медиана недавних продаж такой же модели):", kb];
+  }
+  if (data === "wf:percent" && (await draftOf(env)).market === "telegram") {
+    await kvSetJson(env,"await",{type:"percent",at:Date.now()});
+    return ["Введите целое число от 1 до 99, например 15.",[BACK]];
   }
   if (p.length === 3 && p[1] === "d" && /^\d+$/.test(p[2])) {
     const d = await draftOf(env);
@@ -404,7 +413,7 @@ export async function onCallback(env, data) {
   }
   if (data === "wf:save") {
     const d = await draftOf(env);
-    if (d.market === "telegram" && (!d.name || d.discount || (d.max && !Number.isInteger(+d.max)))) return editor(env,"Выберите коллекцию и целую цену в Stars без скидки.");
+    if (d.market === "telegram" && (!d.name || (d.max && !Number.isInteger(+d.max)))) return editor(env,"Выберите коллекцию и целую цену в Stars.");
     if (+d.min > +d.max) return editor(env,"Максимальная цена меньше минимальной.");
     if (!["name", "model", "backdrop", "symbol", "discount", "max"].some((k) => d[k])) {
       return editor(env, "⚠️ Выберите хотя бы одно условие, иначе бот присылал бы каждый лот.");
@@ -433,6 +442,15 @@ export async function onText(env, text, now = Date.now()) {
   const waiting = await kvJson(env, "await", null);
   if (!waiting || now - Number(waiting.at ?? 0) > AWAIT_TTL) return null;
   await kvSet(env, "await", "null");
+  if (waiting.type === "percent") {
+    const d = await draftOf(env);
+    if (d.market !== "telegram") return editor(env);
+    const value = String(text).trim().replace(/%$/, "").trim();
+    if (!/^[1-9]\d?$/.test(value)) return editor(env,"Укажите целый процент от 1 до 99 через «Скидка».");
+    d.discount = Number(value);
+    await saveDraft(env,d);
+    return editor(env);
+  }
   if (waiting.type === "price") {
     const n = Number(String(text).trim().replace(",", "."));
     if (!Number.isFinite(n) || n <= 0 || n > 1e7) return editor(env, "⚠️ Нужна цена положительным числом, например 12.5.");

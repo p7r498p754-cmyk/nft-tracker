@@ -146,9 +146,9 @@ export async function quietCommand(env, arg, now) {
 }
 
 // ---- night stash and the morning summary ----------------------------------------------------------
-const packNight = (e) => [e.market, e.id, e.name, e.model, e.backdrop, e.symbol, e.price, e.at, e.number ?? "", e.link ?? ""];
+const packNight = (e) => [e.market, e.id, e.name, e.model, e.backdrop, e.symbol, e.price, e.at, e.number ?? "", e.link ?? "", e.otherFloor ?? null];
 const unpackNight = (t) => ({ market: t[0], id: t[1], name: t[2], model: t[3], backdrop: t[4], symbol: t[5], price: t[6], at: t[7],
-                              number: t[8], link: t[9] || null, type: "listing" });
+                              number: t[8], link: t[9] || null, otherFloor:t[10], type: "listing" });
 
 export async function stash(env, events) {
   const saved = await kvJson(env, "night", []);
@@ -182,6 +182,11 @@ export async function flushNight(env, portals, now, chat) {
     `Под ваши фильтры подошло лотов: <b>${events.length}</b>, ещё продаётся: <b>${alive.length}</b>.`];
   if (top.length) lines.push("");
   top.forEach((e, i) => {
+    if (e.market === "telegram") {
+      const off = e.otherFloor > e.price ? " · −" + Math.floor((e.otherFloor-e.price)*100/e.otherFloor) + "%" : "";
+      lines.push(`${i+1}. <b>${esc(e.name)}</b> #${esc(e.number)} · ${fmt(e.price)} ⭐${off} · Telegram Market`);
+      return;
+    }
     const st = e.market === "portals" ? stars(e.price, rates) : null;
     lines.push(`${i + 1}. <b>${esc(e.name)}</b>${e.number ? ` #${esc(e.number)}` : ""} · ${fmt(e.price)} ${e.market === "fragment" ? "TON" : "GRAM"}${st ? ` (≈${grouped(st)} ⭐)` : ""} · ${e.market === "fragment" ? "Fragment" : "Portals"}`);
   });

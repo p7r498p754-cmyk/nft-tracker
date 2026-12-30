@@ -63,6 +63,11 @@ export const MARKET_CSS = `
 #tmSheet #tmPresets{padding:7px 0 0}
 #tmSheet #tmPresets .picked{background:var(--accent);color:var(--on)}
 #tmSheet .tmRule{background:var(--raised);border-radius:18px}
+#tmDiscount{padding:0 12px 10px;background:var(--surface);border:1px solid var(--line);border-radius:18px;margin:12px 0}
+#tmPercents{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:9px 0}
+#tmSheet #tmPercents button{min-width:0;font-size:13px;padding:0;min-height:39px;border-radius:12px;color:var(--accent)}
+#tmSheet #tmPercents button[aria-pressed=true]{background:var(--action);color:var(--on)}
+@media(max-width:355px){#tmPercents{grid-template-columns:repeat(3,1fr)}}
 #tmSheet #tmPreview{padding:10px 0;font-size:13px;color:#b1e6ff;overflow-wrap:anywhere}
 #tmSheet footer{box-shadow:0 -8px 12px var(--bg)}
 #tm .tmRow button{flex:1}
@@ -192,7 +197,7 @@ const marketUI = (()=>{
       note.textContent=!data.active?"Отправьте /start боту, чтобы включить отслеживание.":!data.notifications?"Уведомления приостановлены в боте.": "Фильтры синхронизированы с /watch · "+data.filters.length+" из "+data.limit;
       if(!data.filters.length)return empty("Здесь появятся ваши фильтры.","Выбрать подарок",()=>go(1));
       rows.innerHTML=data.filters.map((f,i)=>{
-        const state=f.locked?"Нужен PREMIUM":f.paused?"Пауза":!data.portals && (!f.market || f.market==="portals" || f.discount)?"Portals на паузе":f.market==="telegram"&&!data.connected?"Сборщик отключён":
+        const state=f.locked?"Нужен PREMIUM":f.paused?"Пауза":!data.portals && (!f.market || f.market==="portals" || (f.market!=="telegram" && f.discount))?"Portals на паузе":f.market==="telegram"&&!data.connected?"Сборщик отключён":
           data.muted.some(n=>n.toLowerCase()===f.name?.toLowerCase())?"Скрыто в боте":"";
         return '<article class="tmRule"'+delay(i)+'><div class="tmRow"><section>'+picture(f.name||"Все")+'</section><div><b>'+esc(f.name||"Любая коллекция")+'</b><div class="tmSub">'+esc(markets[f.market||"portals"])+(state?" · "+state:"")+'</div></div></div><p>'+esc(describe(f))+'</p><div class="tmRow"><button data-edit="'+i+'">Изменить</button><button class="'+(f.paused?"active":"")+'" data-pause="'+i+'">'+(f.paused?"Включить":"Пауза")+'</button><button class="del" data-delete="'+i+'">Удалить</button></div></article>';
       }).join("");return;
@@ -306,11 +311,12 @@ const marketUI = (()=>{
       '<div class="tmRule tmRow"><section>'+picture(f.name,number)+'</section><div><b>'+esc(f.name)+'</b><div class="tmSub">'+(number?"Подарок #"+number:"Вся коллекция")+'</div></div></div>'+
       '<label>Площадка<select name="market">'+opts(choices,selected)+'</select></label><div id="tmUnit" class="tmSub"></div>'+
       '<button class="tmToggle" id="tmNumber" type="button"></button>'+ranges(f)+
-      (advanced?'<details '+(f.model||f.backdrop||f.symbol||f.pattern||f.discount?"open":"")+'><summary>Модель, фон, узор и тип номера</summary>'+
+      (advanced?'<div id="tmDiscount"></div>':'')+
+      (advanced?'<details '+(f.model||f.backdrop||f.symbol||f.pattern?"open":"")+'><summary>Модель, фон, узор и тип номера</summary>'+
       '<label>Тип номера<select name="pattern">'+opts({"":"Любой",mirror:"Зеркальный · 1221",same:"Одинаковые цифры · 777"},f.pattern)+'</select></label>'+
       '<div id="tmTraits" class="tmSub">Загружаем варианты…</div>'+
-      '<label id="tmDiscount">Скидка к продажам Portals<select name="discount">'+option("","Любая")+[10,20,30,40,50,60].map(n=>option(n,"От "+n+"%",f.discount)).join("")+'</select></label></details>':
-      '<p class="tmSub">Модель, фон, узор и тип номера доступны в PREMIUM.</p>')+
+      '</details>':
+      '<p class="tmSub">Скидка, модель, фон, узор и тип номера доступны в PREMIUM.</p>')+
       '<div class="tmSub" id="tmHint"></div><div id="tmPreview"></div>' ,f.id?"Сохранить":"Добавить в отслеживание");
     const form=sheet.querySelector("form"), fields=form.elements;
     let exact=Boolean(number);
@@ -330,7 +336,22 @@ const marketUI = (()=>{
       const m=fields.market.value, isTg=m==="telegram";
       $("tmUnit").textContent="Цена в "+units[m]+(m==="any"?" · С ценой или скидкой поиск только на Portals и Fragment.":"");
       for(const k of ["min","max"])fields[k].inputMode=isTg?"numeric":"decimal";
-      if(advanced){$("tmDiscount").hidden=isTg||!data.portals&&!f.discount;fields.discount.disabled=$("tmDiscount").hidden}
+      if(advanced){
+        const box=$("tmDiscount");
+        const val=m===selected?f.discount:"";
+        box.hidden=!isTg && !data.portals && !val;
+        box.innerHTML=box.hidden?"":isTg?
+          '<label>Скидка от, %<input type="number" min="1" max="99" step="1" inputmode="numeric" name="discount" placeholder="Без ограничения" value="'+esc(val)+'"></label>'+
+          '<div id="tmPercents">'+[5,10,15,20,30,50].map(n=>'<button type="button" data-pct="'+n+'">'+n+'%</button>').join("")+'</div>'+
+          '<div class="tmSub" id="tmExample"></div>':
+          '<label>Скидка к продажам Portals<select name="discount">'+option("","Любая")+[10,20,30,40,50,60].map(n=>option(n,"От "+n+"%",val)).join("")+'</select></label>';
+        box.onclick=e=>{
+          const pct=e.target.dataset.pct;
+          if(!pct)return;
+          fields.discount.value=fields.discount.value===pct?"":pct;
+          haptic();preview();
+        };
+      }
       $("tmHint").textContent=!data.active?"Сначала отправьте /start боту.":isTg?"Сборщик проверяет новые лоты в Stars. Первая проверка коллекции проходит без уведомлений.":"Уведомления придут в чат с ботом.";
     }
     const prices=fields.min.parentElement.parentElement;
@@ -340,6 +361,12 @@ const marketUI = (()=>{
       const v=values(form);
       if(exact)v.toNo=v.fromNo;
       $("tmPreview").textContent=describe(v);
+      if($("tmExample")){
+        const pct=Number(v.discount);
+        const example=Number.isInteger(pct)&&pct>0&&pct<100?" При следующем лоте за 500 ⭐ порог — "+(500-5*pct)+" ⭐.":"";
+        $("tmExample").textContent="Сравниваем с самым дешёвым другим лотом коллекции в Telegram Market."+example;
+        for(const b of $("tmPercents").children)b.setAttribute("aria-pressed",String(+b.dataset.pct===pct));
+      }
       for(const b of $("tmPresets").children)b.classList.toggle("picked",b.dataset.max===fields.max.value);
     }
     function presets(){
@@ -353,8 +380,8 @@ const marketUI = (()=>{
       haptic();preview();
     };
     form.oninput=preview;
-    presets();
-    unit();fields.market.onchange=()=>{fields.min.value=fields.max.value="";if(advanced)fields.discount.value="";unit();presets()};
+    unit();presets();
+    fields.market.onchange=()=>{fields.min.value=fields.max.value="";unit();presets()};
     sheet.onsubmit=e=>{
       e.preventDefault();
       const filter={name:f.name,...values(form)};

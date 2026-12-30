@@ -34,8 +34,9 @@ async function parseFilter(env, input, names, old) {
     if (!["mirror","same"].includes(input.pattern)) return "Неизвестный тип номера.";
     item.pattern = input.pattern;
   }
-  if (input.discount) {
-    if (market === "telegram" || !DISCOUNTS.includes(Number(input.discount))) return "Недоступная скидка.";
+  if (input.discount != null && input.discount !== "") {
+    if (!["number","string"].includes(typeof input.discount) || !/^[1-9]\d?$/.test(String(input.discount)) ||
+        (market !== "telegram" && !DISCOUNTS.includes(Number(input.discount)))) return "Недоступная скидка.";
     item.discount = Number(input.discount);
   }
   for (const [k,kind] of [["model","mdl"],["backdrop","bd"],["symbol","sym"]]) {
@@ -111,7 +112,7 @@ export async function marketApi(env, uid, request, now) {
     if (!edit && items.length >= MAX_FILTERS) return fail("Достигнут лимит фильтров.");
     changed = await parseFilter(env,b.filter,names,edit ? items[i] : null);
     if (typeof changed === "string") return fail(changed);
-    if (!portals && !edit && (changed.market === "portals" || changed.discount))
+    if (!portals && !edit && (changed.market === "portals" || (changed.market !== "telegram" && changed.discount)))
       return fail("Portals на паузе. Выберите Telegram Market или Fragment без скидки.");
     if (items.some((f,j)=>(!edit || j!==i) && fingerprint(f) === fingerprint(changed))) return fail("Такой фильтр уже есть.");
     if (edit) next[i]=changed;
